@@ -11,7 +11,7 @@
    - 玩家安裝包與本機正式服（`D:\server_v2`，Port `25565`，永不自動啟動）於 Phase 0 一次接通。
 
 ## 二、單線推進階段表（嚴禁跨階段同時施工，每階段獨立開新對話）
-- [ ] **Phase 0｜新 Git、安裝包管線、核心存檔與生死帳本**：初始化新專案與新 Git Repo、打通玩家安裝包匯出與正式服部署腳本、1 秒純 Java 單元快測框架；實作強型別 `CampaignSavedData`、最小化選址定錨開局、核心暫停與黎明快照回溯、純 Java 倒地救援／散兵坑遺物箱復活、三資源帳本、關閉原版一般動物生成。
+- [x] **Phase 0｜新 Git、安裝包管線、核心存檔與生死帳本**：初始化新專案與新 Git Repo、打通玩家安裝包匯出與正式服部署腳本、1 秒純 Java 單元快測框架；實作強型別 `CampaignSavedData`、最小化選址定錨開局、核心暫停與黎明快照回溯、純 Java 倒地救援／散兵坑遺物箱復活、三資源帳本、關閉原版一般動物生成。
 - [ ] **Phase 1｜建築系統重製**：Java 極速施工與整地引擎、外部藍圖載入器、空間邊界／掛載點註冊表 `StructureRegistry`，完成主基地（平原／山地／海基＋四向門＋槽位）、前哨站、敵主堡與多級道路網無感生成。
 - [ ] **Phase 2｜快速建造系統重製**：180m 戰線走廊判定、建築槌／維修槌（全息預覽、拉線築牆、受損虛影修復、支路鋪設、長按回收、載具翻正）、工兵鏟／斧與重貨箱（散兵坑／重機槍／野戰砲）架設。
 - [ ] **Phase 3｜露天礦脈與純 Java 補給車隊**：R1/R2/R3 鑽礦機出箱、雙手搬箱、玩家車隊管理，移入純 Java 單軌版補給車隊（基地 A* 避障過門、斷路繞道與掉頭、哨站排隊上下貨動畫、3D 貨箱顯示、後座機槍位）。
@@ -25,4 +25,10 @@
 - [ ] **Phase 11｜科技平衡重塑（壓軸封版）**：以 `config/starfall/balance/*.json` 統一調校 Tier 1–5 科技樹、三資源產出造價比、各單位／武器強度與「80% 基地前哨規模＋20% 天數」四難度曲線。
 
 ## 三、階段封版紀錄 (Phase Seal Log)
-*(每階段封版時自動追加入口模組、Tag 與驗證紀錄)*
+
+### Phase 0 (`v0.1.0-phase0`)
+- **GitHub Repo**：`leacender01/2026_Starfall_Bastion_v2`（Tag：`v0.1.0-phase0`、`packwiz` Pages：`https://leacender01.github.io/2026_Starfall_Bastion_v2/`）
+- **核心入口模組 (`com.starfall.bastion`)**：`StarfallBastionMod`、`registry.StarfallRegistry`、`state.CampaignSavedData`、`core.{CoreCampaignManager, DownedAndRelicManager, DownedLogic, SitePlanner, LedgerState, SpawnSuppressionHandler, RecipeFilterService, LootFilterHandler, StarfallUpdateChecker}`、`config.StarfallConfig`、`command.StarfallCommands`
+- **工具鏈 (`tools/`)**：`build_core_mod.py`、`build_pack.py`、`run_unit_tests.py`、`export_github_release.py`、`deploy_live_server.ps1`、`update_server.ps1`
+- **Phase 1 預留掛鉤**：`CampaignSavedData.hqAnchor` / `citadelAnchor`（定址鎖定點）、`CoreCampaignManager.registerDawnRestoreHook(...)`（建築/結構與環境黎明復原掛鉤）
+- **驗證紀錄**：193/193 純 Java 單元測試全綠、4/4 獨立 NeoForge 1.21.1 伺服器隔離探針（含冷重啟持久化與 3 種子）通過、`R1–R5` 盲測審查收斂至 `0 CRITICAL / 0 HIGH`，且本機 `D:\server_v2` 與 Prism 實例實測通過。
