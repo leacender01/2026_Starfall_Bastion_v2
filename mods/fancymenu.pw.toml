@@ -1,0 +1,8 @@
+name = "FancyMenu"
+filename = "fancymenu_neoforge_3.11.0_MC_1.21.1.jar"
+side = "client"
+
+[download]
+url = "https://edge.forgecdn.net/files/9764/735/fancymenu_neoforge_3.11.0_MC_1.21.1.jar"
+hash-format = "sha1"
+hash = "b03946fa6cf74b3245a16c5b90f4358e3333059f"

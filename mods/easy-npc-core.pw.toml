@@ -1,0 +1,8 @@
+name = "Easy NPC: Core"
+filename = "easy_npc-neoforge-1.21.1-7.21.0.jar"
+side = "both"
+
+[download]
+url = "https://cdn.modrinth.com/data/Epm6R3P2/versions/YWjPHx6A/easy_npc-neoforge-1.21.1-7.21.0.jar"
+hash-format = "sha1"
+hash = "af20f15ae1cee67699c255cf584e572672a1d6df"

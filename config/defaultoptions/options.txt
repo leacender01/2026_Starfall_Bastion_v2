@@ -1,0 +1,2 @@
+lang:zh_tw
+resourcePacks:["vanilla","mod_resources","file/Factory_TW_Lang","file/FreshAnimations_v1.11.2_1.20+.zip"]

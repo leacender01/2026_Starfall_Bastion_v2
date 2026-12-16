@@ -1,0 +1,8 @@
+name = "EMI"
+filename = "emi-1.1.24+1.21.1+neoforge.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/8081/408/emi-1.1.24%2b1.21.1%2bneoforge.jar"
+hash-format = "sha1"
+hash = "3fd494b37027dfbc7f78414d7cbf251c9eb6738a"

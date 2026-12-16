@@ -1,0 +1,8 @@
+name = "Adorn"
+filename = "Adorn-6.3.1+1.21.1-neoforge.jar"
+side = "both"
+
+[download]
+url = "https://cdn.modrinth.com/data/E6FUtRJh/versions/QbzMhTAO/Adorn-6.3.1%2B1.21.1-neoforge.jar"
+hash-format = "sha1"
+hash = "bc117d78ce7a76ce3013497587f93d35f2a73d2f"

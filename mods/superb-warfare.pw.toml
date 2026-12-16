@@ -1,0 +1,8 @@
+name = "Superb Warfare"
+filename = "superbwarfare-0.8.9.2-hotfix-mc1.21.1-e0c2b27f.jar"
+side = "both"
+
+[download]
+url = "https://cdn.modrinth.com/data/Cd3DYqzn/versions/izD7dnxq/superbwarfare-0.8.9.2-hotfix-mc1.21.1-e0c2b27f.jar"
+hash-format = "sha1"
+hash = "e62188c36582bf17c968593061bec7de2e3a9649"

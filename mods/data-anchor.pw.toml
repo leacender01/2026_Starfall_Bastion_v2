@@ -1,0 +1,8 @@
+name = "Data Anchor"
+filename = "Data_Anchor-neoforge-1.21.1-2.0.0.18.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/9372/693/Data_Anchor-neoforge-1.21.1-2.0.0.18.jar"
+hash-format = "sha1"
+hash = "cb04d2f1ecbe5ecbca3b1ea4d7a6cc1fa74e3aee"

@@ -1,0 +1,8 @@
+name = "Modular Force Field Systems (MFFS)"
+filename = "mffs-5.4.44.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/8512/536/mffs-5.4.44.jar"
+hash-format = "sha1"
+hash = "b53874c0a6c4454ebd9ede32c8a27d2d42924f93"

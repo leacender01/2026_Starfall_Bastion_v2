@@ -1,0 +1,8 @@
+name = "Better Advanced Tooltips"
+filename = "better-advanced-tooltips-2101.1.0-build.5.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/8576/77/better-advanced-tooltips-2101.1.0-build.5.jar"
+hash-format = "sha1"
+hash = "5b73537b908764f2d3fd593a0f56a8b1b034bc50"

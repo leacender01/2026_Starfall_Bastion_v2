@@ -1,0 +1,8 @@
+name = "Starfall Bastion Core"
+filename = "starfall_bastion-0.1.0.jar"
+side = "both"
+
+[download]
+url = "https://github.com/leacender01/2026_Starfall_Bastion_v2/releases/download/v0.1.0-phase0/starfall_bastion-0.1.0.jar"
+hash-format = "sha1"
+hash = "410cce6877a600ff8783a6f11f8f85e929438693"

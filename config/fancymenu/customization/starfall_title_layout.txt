@@ -1,0 +1,68 @@
+type = fancymenu_layout
+
+layout-meta {
+  identifier = title_screen
+  render_custom_elements_behind_vanilla = false
+  last_edited_time = 1733500000000
+  is_enabled = true
+  randommode = false
+  randomgroup = 1
+  randomonlyfirsttime = false
+  layout_index = 0
+}
+
+menu_background {
+  color = #090D14FF
+  background_type = color_fancymenu
+}
+
+customization {
+  preserve_background_aspect_ratio = true
+  show_screen_background_overlay_on_custom_background = false
+  apply_vanilla_background_blur = false
+  action = backgroundoptions
+}
+
+vanilla_button {
+  button_element_executable_block_identifier = starfall-realms-hide
+  instance_identifier = mc_titlescreen_realms_button
+  is_hidden = true
+}
+
+element {
+  element_type = text_v2
+  instance_identifier = starfall-title-banner
+  appearance_delay = no_delay
+  fade_in = false
+  anchor_point = top-centered
+  x = -160
+  y = 26
+  width = 320
+  height = 42
+  text_border = 0
+  alignment = centered
+  shadow = true
+  base_color = #38BDF8FF
+  scale = 1.6
+  source_mode = direct
+  source = STARFALL BASTION — 星殞堡壘戰術指揮系統
+}
+
+element {
+  element_type = text_v2
+  instance_identifier = starfall-title-subtitle
+  appearance_delay = no_delay
+  fade_in = false
+  anchor_point = top-centered
+  x = -180
+  y = 54
+  width = 360
+  height = 20
+  text_border = 0
+  alignment = centered
+  shadow = true
+  base_color = #F59E0BFF
+  scale = 1.0
+  source_mode = direct
+  source = TACTICAL CORRIDOR · MINE OUTPOST CONVOY · MODULAR CITADEL
+}

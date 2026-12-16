@@ -1,0 +1,35 @@
+{
+  "blockedNamespaces": [
+    "create",
+    "createbigcannons",
+    "ritchiesprojectilelib",
+    "bridge_maker",
+    "ae2",
+    "easy_npc"
+  ],
+  "allowlistedOutputRegexByNamespace": {
+    "mffs": "^mffs:(projector|coercion_deriver|fortron_capacitor|frequency_card|blank_card|scale_module|speed_module|capacity_module|dome_module)$",
+    "oritech": "^oritech:(exo_.*|iron_plating_block|carbon_plating_block)$",
+    "celestech": "^celestech:(combat_drone|holotablet|drone_hangar|neural_visor|advanced_neural_visor|surveillance_radar|security_console|telemetry_chip_1|rocket_part)$"
+  },
+  "blockedOutputRegex": [
+    "^mcwdoors:.*(japanese|paper|barn|cottage|western|mystic|nether|bamboo|tropical|swamp|whispering|four_panel|classic_door|beach_door)",
+    "^mcwdoors:wooden_portcullis$",
+    "^mcwlights:.*(framed_torch|candle_holder|chandelier|ceiling_fan_light|soul_classic_street_lamp|soul_double_street_lamp)",
+    "^superbwarfare:(a_10a|j_16|ac_130h|ju_87|kv_16|tom_6)$",
+    "^framedblocks:(framed_wrench|framed_screwdriver|framed_hammer|framed_key|framed_blueprint)$"
+  ],
+  "blockedRecipeIdRegex": [
+    "^superbwarfare:.*(a_10a|j_16|ac_130h|ju_87|kv_16|tom_6)"
+  ],
+  "blockedPlayerItemNamespaces": [
+    "create",
+    "createbigcannons",
+    "ritchiesprojectilelib",
+    "bridge_maker"
+  ],
+  "blockedPlayerItemRegex": [
+    "^superbwarfare:(a_10a|j_16|ac_130h|ju_87|kv_16|tom_6)$",
+    "^framedblocks:(framed_wrench|framed_screwdriver|framed_hammer|framed_key|framed_blueprint)$"
+  ]
+}

@@ -1,0 +1,8 @@
+name = "[TACZ] LesRaisins Tactical Equipements"
+filename = "lrtactical-neoforge-1.21.1-0.4.4.jar"
+side = "both"
+
+[download]
+url = "https://cdn.modrinth.com/data/AiwNM9O0/versions/8PKufdk5/lrtactical-neoforge-1.21.1-0.4.4.jar"
+hash-format = "sha1"
+hash = "3131b5a815e02cc1c7eaaa4322797ff49e7b913e"

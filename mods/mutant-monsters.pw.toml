@@ -1,0 +1,8 @@
+name = "Mutant Monsters"
+filename = "MutantMonsters-v21.1.1-1.21.1-NeoForge.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/7232/511/MutantMonsters-v21.1.1-1.21.1-NeoForge.jar"
+hash-format = "sha1"
+hash = "c9981cf323d5e0fd49387ad20dafec1f58b2c88d"

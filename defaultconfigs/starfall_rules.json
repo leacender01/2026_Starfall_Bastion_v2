@@ -1,0 +1,27 @@
+{
+  "pack": "2026_Starfall_Bastion_v2",
+  "version": "0.1.0",
+  "frontline_corridor_half_width": 180,
+  "downed_bleed_ticks": 1500,
+  "day_seconds": 1080,
+  "night_seconds": 420,
+  "endgame_nuke_holdout_sec": 180,
+  "enemy_citadel_mode": "seed_axial_1000_1300m",
+  "friendly_fire": false,
+  "no_underground_dungeons": true,
+  "thin_crust_meters": 6,
+  "sky_bridge_max_height_above_surface": 18,
+  "citadel_aa_radius": 240,
+  "tri_domain_siege": true,
+  "weather_hazards_by_difficulty": true,
+  "vehicles_enabled": [
+    "superbwarfare",
+    "fcp"
+  ],
+  "difficulty_presets": [
+    "relaxed",
+    "standard",
+    "nightmare",
+    "apocalypse"
+  ]
+}

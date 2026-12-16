@@ -1,0 +1,8 @@
+name = "Enhanced Celestials - Blood, Blue, & Harvest (Super) Moons"
+filename = "Enhanced-Celestials-NeoForge-1.21.1-6.0.2.6.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/8592/330/Enhanced-Celestials-NeoForge-1.21.1-6.0.2.6.jar"
+hash-format = "sha1"
+hash = "fa59a7bb69e3973980f525083897a2d5d74fea10"

@@ -1,0 +1,8 @@
+name = "CelesTech"
+filename = "celestech-0.1.12-alpha-1.21.1-neoforge.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/9886/908/celestech-0.1.12-alpha-1.21.1-neoforge.jar"
+hash-format = "sha1"
+hash = "5b3bc066b00cfeb90e7965502515a2cb02534aac"

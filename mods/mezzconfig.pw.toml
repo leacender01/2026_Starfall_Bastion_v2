@@ -1,0 +1,8 @@
+name = "MezzConfig"
+filename = "mezz_config-1.21.1-neoforge-0.7.1-standalone.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/9527/937/mezz_config-1.21.1-neoforge-0.7.1-standalone.jar"
+hash-format = "sha1"
+hash = "2382e29c9a0f44d4f4b9baa4cb3f6a356e048e60"

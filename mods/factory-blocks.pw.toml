@@ -1,0 +1,8 @@
+name = "Factory Blocks"
+filename = "factory_blocks-neoforge-1.4.0+mc1.21.1.jar"
+side = "both"
+
+[download]
+url = "https://cdn.modrinth.com/data/ht0eTMEs/versions/7ugThhI5/factory_blocks-neoforge-1.4.0%2Bmc1.21.1.jar"
+hash-format = "sha1"
+hash = "40ef3f6013e189298fa0a332f05e2cc3ce4665a7"

@@ -1,0 +1,8 @@
+name = "CreativeCore"
+filename = "CreativeCore_NEOFORGE_v2.13.56_mc1.21.1.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/9788/664/CreativeCore_NEOFORGE_v2.13.56_mc1.21.1.jar"
+hash-format = "sha1"
+hash = "820f9d39efac80b25feb72639dc35e21c748fe71"

@@ -1,0 +1,7 @@
+# ServerCore optimizations for Starfall Bastion (v0.38.0)
+
+reduce-sync-loads: true
+cache-ticking-chunks: true
+optimize-command-blocks: false
+fast-biome-lookups: true
+cancel-duplicate-fluid-ticks: true

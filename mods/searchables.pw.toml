@@ -1,0 +1,8 @@
+name = "Searchables"
+filename = "Searchables-neoforge-1.21.1-1.0.2.jar"
+side = "client"
+
+[download]
+url = "https://edge.forgecdn.net/files/5831/692/Searchables-neoforge-1.21.1-1.0.2.jar"
+hash-format = "sha1"
+hash = "5b8a0b43a474c066371b2e16f9bfb88622552a74"

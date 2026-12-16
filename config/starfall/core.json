@@ -1,0 +1,40 @@
+{
+  "coreMaxHp": 1000,
+  "dawnSnapshotKeepDays": 3,
+  "pauseDaytimeMaxTick": 12500,
+  "pauseCombatRadius": 48,
+  "downedBleedoutSeconds": 75,
+  "reviveDurationSeconds": 5,
+  "selfReviveCooldownSeconds": 180,
+  "selfReviveHealHp": 8.0,
+  "citadelMinDistance": 800,
+  "citadelMaxDistance": 1200,
+  "startingCredits": 120,
+  "startingTechCores": 0,
+  "difficulties": {
+    "relaxed": {
+      "label": "休閒前哨 (Relaxed)",
+      "mobHpMult": 0.75,
+      "mobCountMult": 0.75,
+      "creditDropMult": 1.25
+    },
+    "standard": {
+      "label": "標準圍城 (Standard)",
+      "mobHpMult": 1.0,
+      "mobCountMult": 1.0,
+      "creditDropMult": 1.0
+    },
+    "nightmare": {
+      "label": "噩夢星蝕 (Nightmare)",
+      "mobHpMult": 1.5,
+      "mobCountMult": 1.35,
+      "creditDropMult": 1.15
+    },
+    "apocalypse": {
+      "label": "末日極端 (Apocalypse)",
+      "mobHpMult": 2.2,
+      "mobCountMult": 1.75,
+      "creditDropMult": 1.4
+    }
+  }
+}

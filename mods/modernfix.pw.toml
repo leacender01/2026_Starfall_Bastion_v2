@@ -1,0 +1,8 @@
+name = "ModernFix"
+filename = "modernfix-neoforge-5.28.0-mc1.21.1.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/9861/439/modernfix-neoforge-5.28.0-mc1.21.1.jar"
+hash-format = "sha1"
+hash = "394ceee6751bb4139972337828d6b2fb61272a85"

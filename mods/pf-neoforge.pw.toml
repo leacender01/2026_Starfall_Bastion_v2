@@ -1,0 +1,8 @@
+name = "Presence Footsteps NeoForge"
+filename = "PresenceFootsteps-1.21.1-1.12.0-beta.1-1.21NeoForge.jar"
+side = "client"
+
+[download]
+url = "https://cdn.modrinth.com/data/JIEwmDVI/versions/f3SxKzof/PresenceFootsteps-1.21.1-1.12.0-beta.1-1.21NeoForge.jar"
+hash-format = "sha1"
+hash = "71bd6de2b01441d92be1e109879b76b7750bd787"

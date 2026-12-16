@@ -1,0 +1,8 @@
+name = "Controlling"
+filename = "Controlling-neoforge-1.21.1-19.0.7.jar"
+side = "client"
+
+[download]
+url = "https://edge.forgecdn.net/files/9874/881/Controlling-neoforge-1.21.1-19.0.7.jar"
+hash-format = "sha1"
+hash = "64b06920d5af018ae39f95fb32543e25f620e093"

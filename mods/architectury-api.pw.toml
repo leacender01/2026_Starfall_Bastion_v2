@@ -1,0 +1,8 @@
+name = "Architectury API"
+filename = "architectury-13.0.12-neoforge.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/9608/861/architectury-13.0.12-neoforge.jar"
+hash-format = "sha1"
+hash = "646dace27624ac08ad8d229fe15f6601a8b7fbb2"

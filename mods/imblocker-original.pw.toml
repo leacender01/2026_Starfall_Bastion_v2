@@ -1,0 +1,8 @@
+name = "IMBlocker"
+filename = "IMBlocker-5.6.3-neoforge+1.20.6-1.21.8.jar"
+side = "client"
+
+[download]
+url = "https://cdn.modrinth.com/data/WMDesFsZ/versions/8WsuiiAC/IMBlocker-5.6.3-neoforge%2B1.20.6-1.21.8.jar"
+hash-format = "sha1"
+hash = "0ff5b44c7d4bed17c5ecb8cdec5c24c9059f6597"

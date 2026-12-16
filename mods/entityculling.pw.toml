@@ -1,0 +1,8 @@
+name = "Entity Culling"
+filename = "entityculling-neoforge-1.12.2-mc1.21.1.jar"
+side = "client"
+
+[download]
+url = "https://cdn.modrinth.com/data/NNAgCjsB/versions/8uamSG2K/entityculling-neoforge-1.12.2-mc1.21.1.jar"
+hash-format = "sha1"
+hash = "c99da414f58cf75b97a9e6f0f688a12e3b6ae01b"

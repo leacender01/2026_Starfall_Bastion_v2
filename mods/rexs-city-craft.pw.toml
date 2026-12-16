@@ -1,0 +1,8 @@
+name = "City Craft"
+filename = "CityCraft-1.21.1-(v.2.11.2-NEO).jar"
+side = "both"
+
+[download]
+url = "https://cdn.modrinth.com/data/94iqI5Ec/versions/mQH1e5Po/CityCraft-1.21.1-%28v.2.11.2-NEO%29.jar"
+hash-format = "sha1"
+hash = "c36f95d057e7d94242be9b3e9e3802fd3edc87b2"

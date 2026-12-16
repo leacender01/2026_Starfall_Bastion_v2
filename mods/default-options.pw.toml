@@ -1,0 +1,8 @@
+name = "Default Options"
+filename = "defaultoptions-neoforge-1.21.1-21.1.8.jar"
+side = "client"
+
+[download]
+url = "https://edge.forgecdn.net/files/8498/229/defaultoptions-neoforge-1.21.1-21.1.8.jar"
+hash-format = "sha1"
+hash = "d682687ec41236092c5206a21e2ed34bdb7f6b79"

@@ -1,0 +1,8 @@
+name = "[TACZ Addons] Daffa's Arsenal"
+filename = "daffasarsenal-3.8.0.2_neoforge.jar"
+side = "both"
+
+[download]
+url = "https://cdn.modrinth.com/data/11K9aTv9/versions/l77ZM81L/daffasarsenal-3.8.0.2_neoforge.jar"
+hash-format = "sha1"
+hash = "178e1cef56061c6ecad5cf5c6fdf322c5c4dd337"

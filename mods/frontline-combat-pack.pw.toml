@@ -1,0 +1,8 @@
+name = "[SBW] Frontline Combat Pack"
+filename = "fcp-2.0.0-neoforge.jar"
+side = "both"
+
+[download]
+url = "https://cdn.modrinth.com/data/TnzHcrvV/versions/adeBOGl0/fcp-2.0.0-neoforge.jar"
+hash-format = "sha1"
+hash = "6fd4c4326b4dcb42c12df305183f0623929d0f2b"

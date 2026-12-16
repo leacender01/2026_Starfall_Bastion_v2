@@ -1,0 +1,245 @@
+# ServerCore main configuration for Starfall Bastion (v1.0.0)
+# Preserves full activity for friendly EasyNPC units, turrets, vehicles, and bosses
+# while throttling distant background mobs and smoothing MSPT spikes.
+
+features:
+  prevent-moving-into-unloaded-chunks: true
+  autosave-interval-seconds: 300
+  xp-merge-fraction: 40
+  xp-merge-radius: 0.5
+  item-merge-radius: 0.75
+  lobotomize-villagers:
+    enabled: false
+    tick-interval: 20
+
+dynamic:
+  enabled: true
+  target-mspt: 40
+  default-values:
+    CHUNK_TICK_DISTANCE: 8
+    SIMULATION_DISTANCE: 8
+    VIEW_DISTANCE: 10
+    MOBCAP_PERCENTAGE: 100
+
+  dynamic-settings:
+    - setting: 'CHUNK_TICK_DISTANCE'
+      max: 8
+      min: 6
+      increment: 1
+      interval: 15
+
+    - setting: 'MOBCAP_PERCENTAGE'
+      max: 100
+      min: 60
+      increment: 10
+      interval: 15
+
+    - setting: 'SIMULATION_DISTANCE'
+      max: 8
+      min: 6
+      increment: 1
+      interval: 15
+
+    - setting: 'CHUNK_TICK_DISTANCE'
+      max: 6
+      min: 4
+      increment: 1
+      interval: 15
+
+    - setting: 'MOBCAP_PERCENTAGE'
+      max: 60
+      min: 40
+      increment: 10
+      interval: 15
+
+    - setting: 'VIEW_DISTANCE'
+      max: 12
+      min: 10
+      increment: 1
+      interval: 150
+
+breeding-cap:
+  enabled: false
+  villagers:
+    limit: 32
+    range: 64
+    unlimited-height: false
+  animals:
+    limit: 32
+    range: 64
+    unlimited-height: false
+
+mob-spawning:
+  zombie-reinforcements:
+    enforce-mobcap: false
+    additional-capacity: 32
+  nether-portal-randomticks:
+    enforce-mobcap: false
+    additional-capacity: 32
+  monster-spawners:
+    enforce-mobcap: false
+    additional-capacity: 32
+  infested:
+    enforce-mobcap: false
+    additional-capacity: 32
+  categories:
+    - category: 'MONSTER'
+      mobcap: 70
+      spawn-interval: 2
+      despawn-distance: 128
+    - category: 'CREATURE'
+      mobcap: 0
+      spawn-interval: 400
+      despawn-distance: 128
+    - category: 'AMBIENT'
+      mobcap: 0
+      spawn-interval: 400
+      despawn-distance: 128
+    - category: 'AXOLOTLS'
+      mobcap: 0
+      spawn-interval: 400
+      despawn-distance: 128
+    - category: 'UNDERGROUND_WATER_CREATURE'
+      mobcap: 0
+      spawn-interval: 400
+      despawn-distance: 128
+    - category: 'WATER_CREATURE'
+      mobcap: 0
+      spawn-interval: 200
+      despawn-distance: 128
+    - category: 'WATER_AMBIENT'
+      mobcap: 0
+      spawn-interval: 200
+      despawn-distance: 64
+
+commands:
+  status-enabled: true
+  mobcaps-enabled: true
+  colors:
+    primary: 'dark_aqua'
+    secondary: 'green'
+    tertiary: 'aqua'
+
+activation-range:
+  enabled: true
+  tick-new-entities: true
+  use-vertical-range: false
+  skip-non-immune: false
+  villager-tick-panic: true
+  villager-work-immunity-after: 20
+  villager-work-immunity-for: 20
+  excluded-entity-types:
+    - 'minecraft:ghast'
+    - 'minecraft:warden'
+    - 'minecraft:hopper_minecart'
+    - 'minecraft:villager'
+    - 'minecraft:iron_golem'
+    - 'tacz_turrets:turret'
+    - 'tacz_turrets:sentry_turret'
+    - 'easy_npc:humanoid'
+    - 'celestech:combat_drone'
+    - 'superbwarfare:lav_150'
+    - 'superbwarfare:bmp_2'
+    - 'superbwarfare:ah_6'
+    - 'superbwarfare:yx_100'
+    - 'superbwarfare:speedboat'
+    - 'superbwarfare:wheel_chair'
+    - 'superbwarfare:ztz_99a'
+    - 'superbwarfare:m_1a_2'
+    - 'superbwarfare:mi_28'
+    - 'superbwarfare:lav_ad'
+    - 'superbwarfare:sodayo_pick_up_hmg'
+    - 'superbwarfare:drone'
+  default-activation-type:
+    activation-range: 24
+    tick-interval: 20
+    wakeup-interval: -1
+    extra-height-up: false
+    extra-height-down: false
+  custom-activation-types:
+    - name: 'raider'
+      activation-range: 64
+      tick-interval: 10
+      wakeup-interval: 10
+      extra-height-up: true
+      extra-height-down: false
+      entity-matcher:
+        - 'typeof:raider'
+
+    - name: 'water'
+      activation-range: 16
+      tick-interval: 20
+      wakeup-interval: 60
+      extra-height-up: false
+      extra-height-down: false
+      entity-matcher:
+        - 'typeof:water_animal'
+
+    - name: 'villager'
+      activation-range: 32
+      tick-interval: 10
+      wakeup-interval: 15
+      extra-height-up: false
+      extra-height-down: false
+      entity-matcher:
+        - 'typeof:villager'
+
+    - name: 'zombie'
+      activation-range: 48
+      tick-interval: 10
+      wakeup-interval: 10
+      extra-height-up: true
+      extra-height-down: false
+      entity-matcher:
+        - 'minecraft:zombie'
+        - 'minecraft:husk'
+
+    - name: 'monster-below'
+      activation-range: 40
+      tick-interval: 10
+      wakeup-interval: 15
+      extra-height-up: true
+      extra-height-down: true
+      entity-matcher:
+        - 'minecraft:creeper'
+        - 'minecraft:slime'
+        - 'minecraft:magma_cube'
+        - 'minecraft:hoglin'
+
+    - name: 'flying-monster'
+      activation-range: 64
+      tick-interval: 10
+      wakeup-interval: 10
+      extra-height-up: true
+      extra-height-down: false
+      entity-matcher:
+        - 'minecraft:ghast'
+        - 'minecraft:phantom'
+
+    - name: 'monster'
+      activation-range: 48
+      tick-interval: 10
+      wakeup-interval: 10
+      extra-height-up: true
+      extra-height-down: false
+      entity-matcher:
+        - 'typeof:monster'
+
+    - name: 'animal'
+      activation-range: 16
+      tick-interval: 20
+      wakeup-interval: 60
+      extra-height-up: false
+      extra-height-down: false
+      entity-matcher:
+        - 'typeof:animal'
+        - 'typeof:ambient'
+
+    - name: 'creature'
+      activation-range: 32
+      tick-interval: 15
+      wakeup-interval: 20
+      extra-height-up: false
+      extra-height-down: false
+      entity-matcher:
+        - 'typeof:mob'

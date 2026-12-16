@@ -1,0 +1,8 @@
+name = "Improved Mobs (Forge, NeoForge)"
+filename = "improvedmobs-1.21.1-1.16.1-neoforge.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/9703/675/improvedmobs-1.21.1-1.16.1-neoforge.jar"
+hash-format = "sha1"
+hash = "565b27efe698f88773400ed12948417e5b55e950"

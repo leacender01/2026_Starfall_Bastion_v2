@@ -1,0 +1,8 @@
+name = "Let Me Despawn"
+filename = "letmedespawn-neoforge-1.21.1-1.26.11.1.jar"
+side = "both"
+
+[download]
+url = "https://cdn.modrinth.com/data/vE2FN5qn/versions/83U4ROV4/letmedespawn-neoforge-1.21.1-1.26.11.1.jar"
+hash-format = "sha1"
+hash = "59f0390eb44ccb90a7d188143125b4d64a96b7e5"

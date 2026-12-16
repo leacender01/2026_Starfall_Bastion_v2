@@ -1,0 +1,8 @@
+name = "CorgiLib"
+filename = "Corgilib-NeoForge-1.21.1-5.0.0.10.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/9113/612/Corgilib-NeoForge-1.21.1-5.0.0.10.jar"
+hash-format = "sha1"
+hash = "78a1b2f0b4e2b816aeffb0e6a2cc0062aa343e46"

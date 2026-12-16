@@ -1,0 +1,8 @@
+name = "Oritech"
+filename = "oritech-neoforge-1.21.1-1.2.14.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/9872/30/oritech-neoforge-1.21.1-1.2.14.jar"
+hash-format = "sha1"
+hash = "f597244b7bfe23820f4b2ed9efc50fe3c32921eb"

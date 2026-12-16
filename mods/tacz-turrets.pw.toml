@@ -1,0 +1,8 @@
+name = "TACZ Turrets"
+filename = "tacz_turrets-neoforge-4.4.1-1.21.1.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/9820/703/tacz_turrets-neoforge-4.4.1-1.21.1.jar"
+hash-format = "sha1"
+hash = "8473406148a54804a1379460998fddfdf40f874e"

@@ -1,0 +1,8 @@
+name = "Day Counter 🌞✅"
+filename = "simple-day-display-48.jar"
+side = "client"
+
+[download]
+url = "https://cdn.modrinth.com/data/suiPCM19/versions/ZWyGIifd/simple-day-display-48.jar"
+hash-format = "sha1"
+hash = "b4fc15860eee0d7a525c8470360022650233149e"

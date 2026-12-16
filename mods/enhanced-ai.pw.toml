@@ -1,0 +1,8 @@
+name = "Enhanced AI"
+filename = "enhancedai-4.3.4.0.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/9842/952/enhancedai-4.3.4.0.jar"
+hash-format = "sha1"
+hash = "ef1237e96e74323d0f6e422e88eb813f30dbae71"

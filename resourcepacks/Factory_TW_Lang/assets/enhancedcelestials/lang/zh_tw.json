@@ -1,0 +1,14 @@
+{
+  "block.enhancedcelestials.meteor": "隕石",
+  "block.enhancedcelestials.space_moss_block": "太空苔蘚方塊",
+  "block.enhancedcelestials.space_moss_carpet": "太空苔蘚地毯",
+  "block.enhancedcelestials.space_moss_grass": "太空苔蘚草",
+  "enhancedcelestials.notification.blood_moon.rise": "注意: \"血月\" 正在升起...",
+  "enhancedcelestials.notification.blood_moon.set": "注意: \"血月\" 正在落下...",
+  "enhancedcelestials.notification.harvest_moon.rise": "注意: \"豐收之月\" 正在升起...",
+  "enhancedcelestials.notification.harvest_moon.set": "注意: \"豐收之月\" 正在落下...",
+  "enhancedcelestials.sleep.fail": "你現在不能休息, 當前月相為 \"血月\"",
+  "entity.enhancedcelestials.meteor": "隕石",
+  "entity.enhancedcelestials.space_moss_bug": "太空苔蘚蟲",
+  "item.enhancedcelestials.space_moss_bug_spawn_egg": "太空苔蘚蟲 生怪蛋"
+}

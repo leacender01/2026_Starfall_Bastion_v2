@@ -1,0 +1,8 @@
+name = "TaCZ Tweaks"
+filename = "tacz-tweaks-3.0.0-alpha.12+1.21.1-neoforge.jar"
+side = "both"
+
+[download]
+url = "https://cdn.modrinth.com/data/H8peNuJG/versions/yHf0OCxW/tacz-tweaks-3.0.0-alpha.12%2B1.21.1-neoforge.jar"
+hash-format = "sha1"
+hash = "98409b065b0a1597c1be948cc1e121147d66bf00"

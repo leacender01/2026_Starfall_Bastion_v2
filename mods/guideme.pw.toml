@@ -1,0 +1,8 @@
+name = "GuideME"
+filename = "guideme-21.1.22.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/9366/366/guideme-21.1.22.jar"
+hash-format = "sha1"
+hash = "eb2f531c91566a0f119b4b3a3acd927b48b6b27e"

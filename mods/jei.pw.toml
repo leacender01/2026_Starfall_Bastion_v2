@@ -1,0 +1,8 @@
+name = "Just Enough Items (JEI)"
+filename = "jei-1.21.1-neoforge-19.76.1.484.jar"
+side = "both"
+
+[download]
+url = "https://edge.forgecdn.net/files/9882/346/jei-1.21.1-neoforge-19.76.1.484.jar"
+hash-format = "sha1"
+hash = "fddcd847175d82282d6f406c9efa3ff1a95b71de"
