@@ -1,0 +1,17 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "celestech:deepslate_pentlandite_ore",
+      "required": false
+    },
+    {
+      "id": "celestech:deepslate_spodumene_ore",
+      "required": false
+    },
+    {
+      "id": "celestech:deepslate_ilmenite_ore",
+      "required": false
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "starfall_bastion:block/medical_supply_crate"
+  }
+}

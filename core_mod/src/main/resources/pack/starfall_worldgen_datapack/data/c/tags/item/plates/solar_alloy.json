@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "celestech:solar_alloy_plate",
+      "required": false
+    }
+  ]
+}

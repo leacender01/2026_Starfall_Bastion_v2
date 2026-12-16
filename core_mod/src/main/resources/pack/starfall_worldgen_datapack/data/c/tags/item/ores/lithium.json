@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "celestech:spodumene_ore",
+      "required": false
+    },
+    {
+      "id": "celestech:deepslate_spodumene_ore",
+      "required": false
+    }
+  ]
+}

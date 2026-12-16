@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "starfall_bastion:block/ammo_supply_crate"
+    }
+  }
+}

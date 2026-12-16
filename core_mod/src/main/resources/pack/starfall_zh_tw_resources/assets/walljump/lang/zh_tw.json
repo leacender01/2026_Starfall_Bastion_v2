@@ -1,0 +1,12 @@
+{
+  "enchantment.walljump.double_jump": "二段跳躍",
+  "enchantment.walljump.double_jump.desc": "於空中再次跳躍以施展二段跳",
+  "enchantment.walljump.speed_boost": "衝刺加速",
+  "enchantment.walljump.speed_boost.desc": "提升疾跑衝刺時的移動速度",
+  "enchantment.walljump.wall_jump": "蹬牆跳躍",
+  "enchantment.walljump.wall_jump.desc": "可攀附牆面並在牆壁之間連續蹬跳",
+  "key.categories.walljump": "Wall-Jump 戰術蹬牆跳",
+  "key.walljump.walljump": "蹬牆跳／攀牆抓附",
+  "pack.walljump.enchantments.description": "啟用 Wall-Jump 戰術機動附魔",
+  "pack.walljump.enchantments.title": "Wall-Jump 戰術機動附魔包"
+}

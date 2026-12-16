@@ -1,0 +1,368 @@
+package com.starfall.bastion.registry;
+
+import com.starfall.bastion.core.CoreCampaignManager;
+import com.starfall.bastion.core.DownedAndRelicManager;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Rarity;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Explosion;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.PushReaction;
+import net.minecraft.world.phys.BlockHitResult;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.registries.DeferredBlock;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredItem;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+public final class StarfallRegistry {
+    public static final String MOD_ID = "starfall_bastion";
+
+    public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MOD_ID);
+    public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MOD_ID);
+    public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
+            DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, MOD_ID);
+    public static final DeferredRegister<CreativeModeTab> CREATIVE_TABS =
+            DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MOD_ID);
+
+    // --- Items (ported from legacy startup_scripts + Phase 0 injector) ---
+    public static final DeferredItem<Item> REPAIR_HAMMER = ITEMS.register("repair_hammer",
+            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+    public static final DeferredItem<Item> SAPPER_SHOVEL = ITEMS.register("sapper_shovel",
+            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+    public static final DeferredItem<Item> SAPPER_AXE = ITEMS.register("sapper_axe",
+            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+    public static final DeferredItem<Item> REFINED_ALLOY_INGOT = ITEMS.register("refined_alloy_ingot",
+            () -> new Item(new Item.Properties().stacksTo(64).rarity(Rarity.UNCOMMON)));
+    public static final DeferredItem<Item> AIRDROP_BEACON = ITEMS.register("airdrop_beacon",
+            () -> new Item(new Item.Properties().stacksTo(16).rarity(Rarity.RARE)));
+    public static final DeferredItem<Item> ARTILLERY_BEACON = ITEMS.register("artillery_beacon",
+            () -> new Item(new Item.Properties().stacksTo(16).rarity(Rarity.RARE)));
+    public static final DeferredItem<Item> TACTICAL_PHONE = ITEMS.register("tactical_phone",
+            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
+    public static final DeferredItem<Item> TIMED_C4 = ITEMS.register("timed_c4",
+            () -> new Item(new Item.Properties().stacksTo(8).rarity(Rarity.RARE)));
+    public static final DeferredItem<Item> RATION_CAN = ITEMS.register("ration_can",
+            () -> new Item(new Item.Properties().stacksTo(16).rarity(Rarity.COMMON)
+                    .food(new FoodProperties.Builder().nutrition(6).saturationModifier(0.8f).build())));
+    public static final DeferredItem<Item> FLARE = ITEMS.register("flare",
+            () -> new Item(new Item.Properties().stacksTo(16).rarity(Rarity.UNCOMMON)));
+    public static final DeferredItem<Item> NVG_GOGGLES = ITEMS.register("nvg_goggles",
+            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
+    public static final DeferredItem<Item> RIG_ASSAULT = ITEMS.register("rig_assault",
+            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+    public static final DeferredItem<Item> RIG_SAPPER = ITEMS.register("rig_sapper",
+            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+    public static final DeferredItem<Item> RIG_MEDIC = ITEMS.register("rig_medic",
+            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+    public static final DeferredItem<Item> RIG_HEAVY = ITEMS.register("rig_heavy",
+            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+    public static final DeferredItem<Item> SELF_REVIVE_INJECTOR = ITEMS.register("self_revive_injector",
+            () -> new SelfReviveInjectorItem(new Item.Properties().stacksTo(4).rarity(Rarity.RARE)));
+
+    // --- Blocks ---
+    public static final DeferredBlock<Block> REFINED_ALLOY_CRATE = registerCrateBlock("refined_alloy_crate", SoundType.METAL, 2.0f, 6.0f, 1, false);
+    public static final DeferredBlock<Block> AMMO_SUPPLY_CRATE = registerCrateBlock("ammo_supply_crate", SoundType.METAL, 2.0f, 6.0f, 1, false);
+    public static final DeferredBlock<Block> MEDICAL_SUPPLY_CRATE = registerCrateBlock("medical_supply_crate", SoundType.METAL, 1.8f, 5.0f, 1, false);
+    public static final DeferredBlock<Block> FOXHOLE_CRATE = registerCrateBlock("foxhole_crate", SoundType.WOOD, 1.5f, 4.0f, 1, false);
+    public static final DeferredBlock<Block> FORT_FRAME = registerCrateBlock("fort_frame", SoundType.METAL, 1.5f, 4.0f, 16, true);
+    public static final DeferredBlock<Block> MG_EMPLACEMENT = registerCrateBlock("mg_emplacement", SoundType.METAL, 2.5f, 8.0f, 1, false);
+    public static final DeferredBlock<Block> FIELD_ARTILLERY = registerCrateBlock("field_artillery", SoundType.METAL, 3.0f, 10.0f, 1, false);
+
+    public static final DeferredBlock<BastionCoreBlock> BASTION_CORE = BLOCKS.register("bastion_core",
+            () -> new BastionCoreBlock(BlockBehaviour.Properties.of()
+                    .sound(SoundType.METAL)
+                    .strength(-1.0f, 3600000.0f)
+                    .pushReaction(PushReaction.BLOCK)
+                    .noLootTable()));
+    public static final DeferredItem<BlockItem> BASTION_CORE_ITEM = ITEMS.register("bastion_core",
+            () -> new BlockItem(BASTION_CORE.get(), new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)));
+
+    public static final DeferredBlock<FoxholeRelicCrateBlock> FOXHOLE_RELIC_CRATE = BLOCKS.register("foxhole_relic_crate",
+            () -> new FoxholeRelicCrateBlock(BlockBehaviour.Properties.of()
+                    .sound(SoundType.METAL)
+                    .strength(-1.0f, 3600000.0f)
+                    .pushReaction(PushReaction.BLOCK)
+                    .noLootTable()));
+    public static final DeferredItem<BlockItem> FOXHOLE_RELIC_CRATE_ITEM = ITEMS.register("foxhole_relic_crate",
+            () -> new BlockItem(FOXHOLE_RELIC_CRATE.get(), new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<FoxholeRelicCrateBlockEntity>> FOXHOLE_RELIC_CRATE_BE =
+            BLOCK_ENTITIES.register("foxhole_relic_crate",
+                    () -> BlockEntityType.Builder.of(FoxholeRelicCrateBlockEntity::new, FOXHOLE_RELIC_CRATE.get()).build(null));
+
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> MAIN_TAB = CREATIVE_TABS.register("main",
+            () -> CreativeModeTab.builder()
+                    .title(Component.translatable("itemGroup.starfall_bastion"))
+                    .icon(() -> new ItemStack(REFINED_ALLOY_INGOT.get()))
+                    .displayItems((params, output) -> {
+                        output.accept(REPAIR_HAMMER.get());
+                        output.accept(SAPPER_SHOVEL.get());
+                        output.accept(SAPPER_AXE.get());
+                        output.accept(REFINED_ALLOY_INGOT.get());
+                        output.accept(REFINED_ALLOY_CRATE.get());
+                        output.accept(AMMO_SUPPLY_CRATE.get());
+                        output.accept(MEDICAL_SUPPLY_CRATE.get());
+                        output.accept(FOXHOLE_CRATE.get());
+                        output.accept(FORT_FRAME.get());
+                        output.accept(MG_EMPLACEMENT.get());
+                        output.accept(FIELD_ARTILLERY.get());
+                        output.accept(SELF_REVIVE_INJECTOR.get());
+                        output.accept(AIRDROP_BEACON.get());
+                        output.accept(ARTILLERY_BEACON.get());
+                        output.accept(TACTICAL_PHONE.get());
+                        output.accept(TIMED_C4.get());
+                        output.accept(RATION_CAN.get());
+                        output.accept(FLARE.get());
+                        output.accept(NVG_GOGGLES.get());
+                        output.accept(RIG_ASSAULT.get());
+                        output.accept(RIG_SAPPER.get());
+                        output.accept(RIG_MEDIC.get());
+                        output.accept(RIG_HEAVY.get());
+                    })
+                    .build());
+
+    private StarfallRegistry() {}
+
+    public static void register(IEventBus modBus) {
+        BLOCKS.register(modBus);
+        ITEMS.register(modBus);
+        BLOCK_ENTITIES.register(modBus);
+        CREATIVE_TABS.register(modBus);
+    }
+
+    private static DeferredBlock<Block> registerCrateBlock(
+            String name,
+            SoundType sound,
+            float hardness,
+            float resistance,
+            int stackSize,
+            boolean noCollision
+    ) {
+        DeferredBlock<Block> blk = BLOCKS.register(name, () -> {
+            BlockBehaviour.Properties props = BlockBehaviour.Properties.of()
+                    .sound(sound)
+                    .strength(hardness, resistance);
+            if (noCollision) {
+                props = props.noCollission().noOcclusion();
+            }
+            return new Block(props);
+        });
+        ITEMS.register(name, () -> new BlockItem(blk.get(), new Item.Properties().stacksTo(stackSize)));
+        return blk;
+    }
+
+    // --- Custom Block & Item Classes ---
+
+    public static final class SelfReviveInjectorItem extends Item {
+        public SelfReviveInjectorItem(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+            ItemStack stack = player.getItemInHand(hand);
+            if (!level.isClientSide() && player instanceof ServerPlayer sp) {
+                if (DownedAndRelicManager.didJustSelfReviveThisTick(sp)) {
+                    return InteractionResultHolder.consume(stack);
+                }
+                boolean revived = DownedAndRelicManager.tryUseSelfReviveInjector(sp, stack);
+                if (revived) {
+                    return InteractionResultHolder.consume(stack);
+                }
+            }
+            return InteractionResultHolder.pass(stack);
+        }
+    }
+
+    public static final class BastionCoreBlock extends Block {
+        public BastionCoreBlock(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+            if (level.isClientSide()) {
+                return InteractionResult.SUCCESS;
+            }
+            if (level instanceof ServerLevel sl && player instanceof ServerPlayer sp) {
+                CoreCampaignManager.interactCoreBlock(sl, sp);
+            }
+            return InteractionResult.CONSUME;
+        }
+
+        @Override
+        public boolean canEntityDestroy(BlockState state, BlockGetter level, BlockPos pos, Entity entity) {
+            return false;
+        }
+
+        @Override
+        public float getExplosionResistance(BlockState state, BlockGetter level, BlockPos pos, Explosion explosion) {
+            return 3600000.0f;
+        }
+    }
+
+    public static final class FoxholeRelicCrateBlock extends Block implements EntityBlock {
+        public FoxholeRelicCrateBlock(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+            return new FoxholeRelicCrateBlockEntity(pos, state);
+        }
+
+        @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+            if (level.isClientSide()) {
+                return InteractionResult.SUCCESS;
+            }
+            if (level instanceof ServerLevel sl && player instanceof ServerPlayer sp) {
+                DownedAndRelicManager.interactRelicCrate(sl, pos, sp);
+            }
+            return InteractionResult.CONSUME;
+        }
+
+        @Override
+        public boolean canEntityDestroy(BlockState state, BlockGetter level, BlockPos pos, Entity entity) {
+            return false;
+        }
+
+        @Override
+        public float getExplosionResistance(BlockState state, BlockGetter level, BlockPos pos, Explosion explosion) {
+            return 3600000.0f;
+        }
+    }
+
+    public static final class FoxholeRelicCrateBlockEntity extends BlockEntity {
+        public static final int SLOT_COUNT = 54;
+        private NonNullList<ItemStack> items = NonNullList.withSize(SLOT_COUNT, ItemStack.EMPTY);
+        private UUID ownerUuid = null;
+        private String ownerName = "";
+        private int deathDay = 1;
+        private UUID crateId = UUID.randomUUID();
+
+        public FoxholeRelicCrateBlockEntity(BlockPos pos, BlockState state) {
+            super(FOXHOLE_RELIC_CRATE_BE.get(), pos, state);
+        }
+
+        public void populate(UUID crateId, UUID ownerUuid, String ownerName, int deathDay, List<ItemStack> captured) {
+            this.crateId = crateId != null ? crateId : UUID.randomUUID();
+            this.ownerUuid = ownerUuid;
+            this.ownerName = ownerName != null ? ownerName : "";
+            this.deathDay = deathDay;
+            this.items = NonNullList.withSize(SLOT_COUNT, ItemStack.EMPTY);
+            int idx = 0;
+            for (ItemStack st : captured) {
+                if (st == null || st.isEmpty()) continue;
+                if (idx < SLOT_COUNT) {
+                    this.items.set(idx++, st.copy());
+                }
+            }
+            setChanged();
+        }
+
+        public UUID getCrateId() {
+            return crateId;
+        }
+
+        public UUID getOwnerUuid() {
+            return ownerUuid;
+        }
+
+        public String getOwnerName() {
+            return ownerName;
+        }
+
+        public int getDeathDay() {
+            return deathDay;
+        }
+
+        public NonNullList<ItemStack> getItems() {
+            return items;
+        }
+
+        public int countNonEmptySlots() {
+            int c = 0;
+            for (ItemStack st : items) {
+                if (!st.isEmpty()) c++;
+            }
+            return c;
+        }
+
+        public boolean isEmpty() {
+            return countNonEmptySlots() == 0;
+        }
+
+        public List<ItemStack> drainToPlayer(ServerPlayer player) {
+            List<ItemStack> leftover = new ArrayList<>();
+            for (int i = 0; i < items.size(); i++) {
+                ItemStack st = items.get(i);
+                if (st.isEmpty()) continue;
+                ItemStack copy = st.copy();
+                if (player.getInventory().add(copy)) {
+                    if (copy.isEmpty()) {
+                        items.set(i, ItemStack.EMPTY);
+                    } else {
+                        items.set(i, copy);
+                        leftover.add(copy.copy());
+                    }
+                } else {
+                    leftover.add(st.copy());
+                }
+            }
+            setChanged();
+            return leftover;
+        }
+
+        @Override
+        protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+            super.saveAdditional(tag, registries);
+            ContainerHelper.saveAllItems(tag, items, registries);
+            if (crateId != null) tag.putUUID("CrateId", crateId);
+            if (ownerUuid != null) tag.putUUID("OwnerUuid", ownerUuid);
+            tag.putString("OwnerName", ownerName == null ? "" : ownerName);
+            tag.putInt("DeathDay", deathDay);
+        }
+
+        @Override
+        protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+            super.loadAdditional(tag, registries);
+            items = NonNullList.withSize(SLOT_COUNT, ItemStack.EMPTY);
+            ContainerHelper.loadAllItems(tag, items, registries);
+            crateId = tag.hasUUID("CrateId") ? tag.getUUID("CrateId") : UUID.randomUUID();
+            ownerUuid = tag.hasUUID("OwnerUuid") ? tag.getUUID("OwnerUuid") : null;
+            ownerName = tag.getString("OwnerName");
+            deathDay = tag.getInt("DeathDay");
+        }
+    }
+}

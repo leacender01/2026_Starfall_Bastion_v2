@@ -1,0 +1,10 @@
+type = fancymenu_customization_item
+item_identifier = factory_watermark_text
+[customization]
+  action = addtext
+  text = 2026_Starfall_Bastion
+  anchor = top_left
+  x = 8
+  y = 8
+  scale = 1.0
+  shadow = true

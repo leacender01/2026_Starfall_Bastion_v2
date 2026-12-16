@@ -1,0 +1,39 @@
+{
+  "_doc": "Live-server update classes for Starfall Bastion v2 (pure Java + external config/starfall/*.json).",
+  "hot": [
+    "config/starfall/*",
+    "config/[!/]*-server.toml",
+    "config/enhancedai/server.toml",
+    "defaultconfigs/*",
+    "tools/update_server.ps1"
+  ],
+  "cold": [
+    "mods/*",
+    "datapacks/*",
+    "tacz/*"
+  ],
+  "client": [
+    "resourcepacks/*",
+    "shaderpacks/*",
+    "config/[!/]*-client.toml",
+    "config/[!/]*-client.snbt",
+    "config/[!/]*-client.txt",
+    "config/*/client.toml",
+    "config/*/clientconfig.toml",
+    "config/defaultoptions/*",
+    "config/defaultoptions-common.toml",
+    "config/fancymenu/*",
+    "config/iris.properties",
+    "config/entityculling.json",
+    "config/immediatelyfast.json",
+    "config/sound_physics_remastered/*"
+  ],
+  "ignore": [
+    "config/starfall_build_meta.json",
+    "config/*-backup-*.json",
+    "config/*/.gitignore"
+  ],
+  "hot_prune_dirs": [
+    "config/starfall"
+  ]
+}

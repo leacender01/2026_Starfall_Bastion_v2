@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "celestech:iridium_plate",
+      "required": false
+    }
+  ]
+}

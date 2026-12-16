@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "celestech:pentlandite_ore",
+      "required": false
+    },
+    {
+      "id": "celestech:deepslate_pentlandite_ore",
+      "required": false
+    }
+  ]
+}

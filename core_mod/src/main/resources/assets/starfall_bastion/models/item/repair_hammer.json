@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "starfall_bastion:item/repair_hammer"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "ftbbackups2.backup.starting": "開始進行伺服器備份",
+  "ftbbackups2.backup.failed": "無法建立備份",
+  "ftbbackups2.backup.finished": "已完成備份"
+}

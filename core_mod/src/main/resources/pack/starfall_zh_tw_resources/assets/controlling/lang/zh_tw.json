@@ -1,0 +1,14 @@
+{
+  "options.showAll": "顯示全部",
+  "options.showConflicts": "顯示衝突",
+  "options.showNone": "顯示未綁定",
+  "options.availableKeys": "可用按鍵",
+  "options.sort": "排序",
+  "options.sortNone": "無",
+  "options.sortAZ": "A 至 Z",
+  "options.sortZA": "Z 至 A",
+  "options.toggleFree": "自由綁定",
+  "options.confirmReset": "確認？",
+  "options.sortKeyAZ": "鍵位 A->Z",
+  "options.sortKeyZA": "鍵位 Z->A"
+}

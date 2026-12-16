@@ -1,0 +1,7 @@
+n = "false"
+
+[vehicles]
+	multicrew_vehicles = false
+
+[stugna]
+	link_range = 16

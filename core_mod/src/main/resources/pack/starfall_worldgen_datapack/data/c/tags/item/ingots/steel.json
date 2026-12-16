@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "celestech:steel_ingot",
+      "required": false
+    }
+  ]
+}

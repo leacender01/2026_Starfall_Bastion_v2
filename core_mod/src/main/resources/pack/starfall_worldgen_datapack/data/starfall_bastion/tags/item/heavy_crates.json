@@ -1,0 +1,29 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "starfall_bastion:refined_alloy_crate",
+      "required": false
+    },
+    {
+      "id": "starfall_bastion:ammo_supply_crate",
+      "required": false
+    },
+    {
+      "id": "starfall_bastion:medical_supply_crate",
+      "required": false
+    },
+    {
+      "id": "starfall_bastion:foxhole_crate",
+      "required": false
+    },
+    {
+      "id": "starfall_bastion:mg_emplacement",
+      "required": false
+    },
+    {
+      "id": "starfall_bastion:field_artillery",
+      "required": false
+    }
+  ]
+}

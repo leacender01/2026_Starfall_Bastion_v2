@@ -1,0 +1,15 @@
+# Compiled instances, caches, and release outputs
+03_instance/
+dist_release/
+packwiz_site/
+core_mod/_build_cls/
+core_mod/dist/
+tests_e2e/_tmp_*/
+tests_e2e/artifacts/
+tools/.cache/
+**/__pycache__/
+*.pyc
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db

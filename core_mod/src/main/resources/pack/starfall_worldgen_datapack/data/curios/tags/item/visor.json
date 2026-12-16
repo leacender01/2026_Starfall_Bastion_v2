@@ -1,0 +1,17 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "celestech:neural_visor",
+      "required": false
+    },
+    {
+      "id": "celestech:advanced_neural_visor",
+      "required": false
+    },
+    {
+      "id": "celestech:hyperadvanced_neural_visor",
+      "required": false
+    }
+  ]
+}

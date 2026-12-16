@@ -1,0 +1,17 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "celestech:pentlandite_ore",
+      "required": false
+    },
+    {
+      "id": "celestech:spodumene_ore",
+      "required": false
+    },
+    {
+      "id": "celestech:ilmenite_ore",
+      "required": false
+    }
+  ]
+}

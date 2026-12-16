@@ -1,0 +1,17 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "starfall_bastion:sapper_shovel",
+      "required": false
+    },
+    {
+      "id": "starfall_bastion:sapper_axe",
+      "required": false
+    },
+    {
+      "id": "starfall_bastion:repair_hammer",
+      "required": false
+    }
+  ]
+}

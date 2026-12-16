@@ -1,0 +1,24 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.starfall.bastion.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "CreateObbNullGuardMixin",
+    "MffsProjectorLightDeadlockMixin",
+    "MffsInterdictionThreadGuardMixin",
+    "PlayerPoseMixin"
+  ],
+  "client": [
+    "EditBoxImeMixin",
+    "KeyboardHandlerImeMixin",
+    "XaeroMinimapProcessorMixin",
+    "XaeroWaypointTeleportMixin",
+    "XaeroWorldMapCaveTpMixin",
+    "XaeroWorldMapPlayerTeleporterMixin",
+    "NeatHealthBarRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,0 +1,1096 @@
+package com.starfall.bastion.command;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.mojang.authlib.GameProfile;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.LongArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.starfall.bastion.config.StarfallConfig;
+import com.starfall.bastion.core.CoreCampaignManager;
+import com.starfall.bastion.core.DownedAndRelicManager;
+import com.starfall.bastion.core.DownedLogic;
+import com.starfall.bastion.core.RecipeFilterService;
+import com.starfall.bastion.core.SitePlanner;
+import com.starfall.bastion.core.StarfallUpdateChecker;
+import com.starfall.bastion.registry.StarfallRegistry;
+import com.starfall.bastion.state.CampaignPhase;
+import com.starfall.bastion.state.CampaignSavedData;
+import com.starfall.bastion.state.CitadelAnchor;
+import com.starfall.bastion.state.DifficultyId;
+import com.starfall.bastion.state.SiteAnchor;
+import com.starfall.bastion.state.TerrainMode;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Phantom;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.damagesource.DamageContainer;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.living.FinalizeSpawnEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Unified /starfall Brigadier command tree (zero legacy filler commands).
+ */
+public final class StarfallCommands {
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Logger LOGGER = LoggerFactory.getLogger("StarfallSelftest");
+
+    private static PendingPart1 pendingPart1 = null;
+
+    private static final class PendingPart1 {
+        final CommandSourceStack src;
+        final List<Map<String, Object>> checks;
+        boolean allPass;
+        int ticksWaited = 0;
+
+        PendingPart1(CommandSourceStack src, List<Map<String, Object>> checks, boolean allPass) {
+            this.src = src;
+            this.checks = checks;
+            this.allPass = allPass;
+        }
+    }
+
+    private StarfallCommands() {}
+
+    public static void onRegisterCommands(RegisterCommandsEvent event) {
+        CommandDispatcher<CommandSourceStack> d = event.getDispatcher();
+        d.register(
+                Commands.literal("starfall")
+                        .then(Commands.literal("status").executes(ctx -> cmdStatus(ctx.getSource())))
+                        .then(Commands.literal("reload")
+                                .requires(s -> s.hasPermission(2))
+                                .executes(ctx -> cmdReload(ctx.getSource())))
+                        .then(Commands.literal("update")
+                                .then(Commands.literal("check").executes(ctx -> cmdUpdateCheck(ctx.getSource()))))
+                        .then(Commands.literal("site")
+                                .then(Commands.literal("reroll")
+                                        .executes(ctx -> cmdSiteReroll(ctx.getSource(), null))
+                                        .then(Commands.argument("mode", StringArgumentType.word())
+                                                .executes(ctx -> cmdSiteReroll(ctx.getSource(), StringArgumentType.getString(ctx, "mode")))))
+                                .then(Commands.literal("difficulty")
+                                        .then(Commands.argument("level", StringArgumentType.word())
+                                                .executes(ctx -> cmdSiteDifficulty(ctx.getSource(), StringArgumentType.getString(ctx, "level")))))
+                                .then(Commands.literal("confirm")
+                                        .executes(ctx -> cmdSiteConfirm(ctx.getSource()))))
+                        .then(Commands.literal("core")
+                                .then(Commands.literal("start").executes(ctx -> cmdCoreAction(ctx.getSource(), "start")))
+                                .then(Commands.literal("pause").executes(ctx -> cmdCoreAction(ctx.getSource(), "pause")))
+                                .then(Commands.literal("resume").executes(ctx -> cmdCoreAction(ctx.getSource(), "resume")))
+                                .then(Commands.literal("status").executes(ctx -> cmdStatus(ctx.getSource())))
+                                .then(Commands.literal("damage")
+                                        .requires(s -> s.hasPermission(2))
+                                        .then(Commands.argument("amount", IntegerArgumentType.integer(1, 100000))
+                                                .executes(ctx -> cmdCoreDamage(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "amount"))))))
+                        .then(Commands.literal("ledger")
+                                .executes(ctx -> cmdLedger(ctx.getSource()))
+                                .then(Commands.literal("grant")
+                                        .requires(s -> s.hasPermission(2))
+                                        .then(Commands.argument("resource", StringArgumentType.word())
+                                                .then(Commands.argument("target", EntityArgument.player())
+                                                        .then(Commands.argument("amount", LongArgumentType.longArg(1, 10_000_000L))
+                                                                .executes(ctx -> cmdLedgerGrant(
+                                                                        ctx.getSource(),
+                                                                        StringArgumentType.getString(ctx, "resource"),
+                                                                        EntityArgument.getPlayer(ctx, "target"),
+                                                                        LongArgumentType.getLong(ctx, "amount"))))))))
+                        .then(Commands.literal("pay")
+                                .then(Commands.argument("target", EntityArgument.player())
+                                        .then(Commands.argument("amount", LongArgumentType.longArg(1, 10_000_000L))
+                                                .executes(ctx -> cmdPay(
+                                                        ctx.getSource(),
+                                                        EntityArgument.getPlayer(ctx, "target"),
+                                                        LongArgumentType.getLong(ctx, "amount"))))))
+                        .then(Commands.literal("treasury")
+                                .then(Commands.literal("deposit")
+                                        .then(Commands.argument("amount", LongArgumentType.longArg(1, 10_000_000L))
+                                                .executes(ctx -> cmdTreasury(ctx.getSource(), true, LongArgumentType.getLong(ctx, "amount")))))
+                                .then(Commands.literal("withdraw")
+                                        .then(Commands.argument("amount", LongArgumentType.longArg(1, 10_000_000L))
+                                                .executes(ctx -> cmdTreasury(ctx.getSource(), false, LongArgumentType.getLong(ctx, "amount"))))))
+                        .then(Commands.literal("giveup").executes(ctx -> cmdGiveup(ctx.getSource())))
+                        .then(Commands.literal("drop").executes(ctx -> cmdDrop(ctx.getSource())))
+                        .then(Commands.literal("crates").executes(ctx -> cmdCrates(ctx.getSource())))
+                        .then(Commands.literal("selftest")
+                                .requires(s -> s.hasPermission(2))
+                                .then(Commands.literal("phase0")
+                                        .executes(ctx -> cmdSelftestPhase0(ctx.getSource(), "part1"))
+                                        .then(Commands.argument("stage", StringArgumentType.word())
+                                                .executes(ctx -> cmdSelftestPhase0(ctx.getSource(), StringArgumentType.getString(ctx, "stage"))))))
+        );
+    }
+
+    private static int cmdStatus(CommandSourceStack src) {
+        MinecraftServer srv = src.getServer();
+        CampaignSavedData data = CampaignSavedData.get(srv.overworld());
+        SiteAnchor hq = data.getHqAnchor();
+        CitadelAnchor cit = data.getCitadelAnchor();
+        String hqStr = hq == null ? "未定" : String.format("(%d, %d, %d)", hq.x(), hq.y(), hq.z());
+        String citStr = cit == null ? "未定" : String.format("(%d, %d)", cit.x(), cit.z());
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[星殞狀態] §f階段:%s | 模式:%s | 難度:%s | Day %d | 核心:%d/%d | 快照:%d/3 | HQ:%s | Citadel:%s",
+                data.getPhase().zhLabel(), data.getTerrainMode().zhLabel(), data.getDifficulty().zhLabel(),
+                data.getDayNumber(), data.getCoreHp(), data.getCoreMaxHp(),
+                data.getDawnSnapshots().size(), hqStr, citStr
+        )), false);
+        return 1;
+    }
+
+    private static int cmdReload(CommandSourceStack src) {
+        MinecraftServer srv = src.getServer();
+        Path cfgDir = FMLPaths.CONFIGDIR.get().resolve("starfall");
+        StarfallConfig.ReloadResult res = StarfallConfig.reload(cfgDir);
+        if (!res.ok()) {
+            src.sendFailure(Component.literal("§c[熱重載失敗] §f保留舊設定：" + String.join("; ", res.errors())));
+            return 0;
+        }
+        int removed = RecipeFilterService.reapplyOnConfigReload(srv);
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§a[熱重載完成] §f已重載 %s（配方封鎖過濾 %d 條）。",
+                String.join(", ", res.loadedFiles()), removed
+        )), true);
+        return 1;
+    }
+
+    private static int cmdUpdateCheck(CommandSourceStack src) {
+        MinecraftServer srv = src.getServer();
+        boolean started = StarfallUpdateChecker.checkAsync(srv, res ->
+                src.sendSuccess(() -> Component.literal((res.ok() ? "§b[版本檢查] §f" : "§e[版本檢查] §f") + res.message()), false));
+        if (!started) {
+            src.sendFailure(Component.literal("§e[版本檢查] §f正在進行版本檢查，請稍候再試。"));
+            return 0;
+        }
+        return 1;
+    }
+
+    private static int cmdSiteReroll(CommandSourceStack src, String modeRaw) {
+        TerrainMode mode = null;
+        if (modeRaw != null && !modeRaw.isBlank()) {
+            mode = TerrainMode.parseStrict(modeRaw);
+            if (mode == null) {
+                src.sendFailure(Component.literal("§c未知地形模式：" + modeRaw + "（可用：plains / mountain / sea）"));
+                return 0;
+            }
+        }
+        CoreCampaignManager.ActionResult res = CoreCampaignManager.rerollSite(src.getServer(), mode);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdSiteDifficulty(CommandSourceStack src, String levelRaw) {
+        DifficultyId diff = DifficultyId.parseStrict(levelRaw);
+        if (diff == null) {
+            src.sendFailure(Component.literal("§c未知難度：" + levelRaw + "（可用：relaxed / standard / nightmare / apocalypse）"));
+            return 0;
+        }
+        CoreCampaignManager.ActionResult res = CoreCampaignManager.setDifficulty(src.getServer(), diff);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdSiteConfirm(CommandSourceStack src) {
+        CoreCampaignManager.ActionResult res = CoreCampaignManager.confirmSite(src.getServer());
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdCoreAction(CommandSourceStack src, String op) {
+        MinecraftServer srv = src.getServer();
+        CoreCampaignManager.ActionResult res = switch (op) {
+            case "start" -> CoreCampaignManager.startCampaign(srv);
+            case "pause" -> CoreCampaignManager.pauseCampaign(srv);
+            case "resume" -> CoreCampaignManager.resumeCampaign(srv);
+            default -> new CoreCampaignManager.ActionResult(false, "未知操作");
+        };
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdCoreDamage(CommandSourceStack src, int amount) {
+        CoreCampaignManager.ActionResult res = CoreCampaignManager.damageCore(src.getServer(), amount);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdLedger(CommandSourceStack src) {
+        CampaignSavedData data = CampaignSavedData.get(src.getServer().overworld());
+        long myCredits = src.getPlayer() != null ? data.getLedger().getCredits(src.getPlayer().getUUID()) : 0L;
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[三資源帳本] §f個人信用幣: %d | 隊伍公庫信用幣: %d | 團隊科技核心: %d | 精煉合金: 100%% 實體物品/貨箱（無無線共享池）",
+                myCredits, data.getLedger().getTeamTreasuryCredits(), data.getLedger().getTeamTechCores()
+        )), false);
+        return 1;
+    }
+
+    private static int cmdLedgerGrant(CommandSourceStack src, String resource, ServerPlayer target, long amount) {
+        CampaignSavedData data = CampaignSavedData.get(src.getServer().overworld());
+        if ("credits".equalsIgnoreCase(resource)) {
+            if (data.getLedger().grantCredits(target.getUUID(), amount)) {
+                data.setDirty();
+                src.sendSuccess(() -> Component.literal("§a已發放 " + amount + " 戰術信用幣給 " + target.getScoreboardName()), true);
+                return 1;
+            }
+        } else if ("tech_cores".equalsIgnoreCase(resource)) {
+            if (data.getLedger().grantTechCores(amount)) {
+                data.setDirty();
+                src.sendSuccess(() -> Component.literal("§a已發放 " + amount + " 科技核心至團隊帳本"), true);
+                return 1;
+            }
+        } else {
+            src.sendFailure(Component.literal("§c未知資源類型：" + resource + "（可用：credits / tech_cores；精煉合金為實體物品）"));
+            return 0;
+        }
+        return 0;
+    }
+
+    private static int cmdPay(CommandSourceStack src, ServerPlayer target, long amount) {
+        ServerPlayer sender = src.getPlayer();
+        if (sender == null) {
+            src.sendFailure(Component.literal("§c僅玩家可執行轉帳。"));
+            return 0;
+        }
+        CampaignSavedData data = CampaignSavedData.get(src.getServer().overworld());
+        if (!data.getLedger().transferCredits(sender.getUUID(), target.getUUID(), amount)) {
+            src.sendFailure(Component.literal("§c轉帳失敗（餘額不足、對象無效或金額非法）。"));
+            return 0;
+        }
+        data.setDirty();
+        src.sendSuccess(() -> Component.literal("§a已轉帳 " + amount + " 戰術信用幣給 " + target.getScoreboardName()), false);
+        target.sendSystemMessage(Component.literal("§a[轉帳] §f收到來自 " + sender.getScoreboardName() + " 的 " + amount + " 戰術信用幣。"));
+        return 1;
+    }
+
+    private static int cmdTreasury(CommandSourceStack src, boolean deposit, long amount) {
+        ServerPlayer sender = src.getPlayer();
+        if (sender == null) {
+            src.sendFailure(Component.literal("§c僅玩家可存取公庫。"));
+            return 0;
+        }
+        CampaignSavedData data = CampaignSavedData.get(src.getServer().overworld());
+        boolean ok = deposit
+                ? data.getLedger().depositToTreasury(sender.getUUID(), amount)
+                : data.getLedger().withdrawFromTreasury(sender.getUUID(), amount);
+        if (!ok) {
+            src.sendFailure(Component.literal(deposit ? "§c個人信用幣餘額不足。" : "§c隊伍公庫信用幣餘額不足。"));
+            return 0;
+        }
+        data.setDirty();
+        src.sendSuccess(() -> Component.literal(
+                (deposit ? "§a已投入公庫 " : "§a已提領 ") + amount + " 信用幣（公庫餘額：" + data.getLedger().getTeamTreasuryCredits() + "）。"
+        ), false);
+        return 1;
+    }
+
+    private static int cmdGiveup(CommandSourceStack src) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendFailure(Component.literal("§c僅玩家可放棄救援。"));
+            return 0;
+        }
+        if (!DownedAndRelicManager.giveUp(sp)) {
+            src.sendFailure(Component.literal("§c你目前並非倒地狀態。"));
+            return 0;
+        }
+        return 1;
+    }
+
+    private static int cmdDrop(CommandSourceStack src) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendFailure(Component.literal("§c僅玩家可放下傷員。"));
+            return 0;
+        }
+        if (!DownedAndRelicManager.dropCarriedTeammate(sp)) {
+            src.sendFailure(Component.literal("§7你目前沒有扛起任何傷員。"));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.literal("§e[救援] §f已將傷員安全放下。"), false);
+        return 1;
+    }
+
+    private static int cmdCrates(CommandSourceStack src) {
+        CampaignSavedData data = CampaignSavedData.get(src.getServer().overworld());
+        if (data.getRelicCrates().isEmpty()) {
+            src.sendSuccess(() -> Component.literal("§7[遺物箱] §f目前地圖上沒有未回收的散兵坑遺物箱。"), false);
+            return 1;
+        }
+        StringBuilder sb = new StringBuilder("§e[散兵坑遺物箱清單]§f");
+        for (CampaignSavedData.RelicCrateRecord r : data.getRelicCrates().values()) {
+            sb.append(String.format("\n - %s (Day %d): (%d, %d, %d)", r.ownerName(), r.dayNumber(), r.x(), r.y(), r.z()));
+        }
+        src.sendSuccess(() -> Component.literal(sb.toString()), false);
+        return 1;
+    }
+
+    private static void replyAction(CommandSourceStack src, CoreCampaignManager.ActionResult res) {
+        if (res.ok()) {
+            src.sendSuccess(() -> Component.literal("§a" + res.message()), true);
+        } else {
+            src.sendFailure(Component.literal("§c" + res.message()));
+        }
+    }
+
+    // --- Real Isolated World Diagnostic Self-Test (used by tests_e2e/run_phase0_probe.py) ---
+
+    private static int cmdSelftestPhase0(CommandSourceStack src, String stage) {
+        MinecraftServer srv = src.getServer();
+        ServerLevel ow = srv.overworld();
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("stage", stage);
+        report.put("worldSeed", ow.getSeed());
+
+        List<Map<String, Object>> checks = new ArrayList<>();
+        boolean allPass = true;
+
+        if ("part1".equalsIgnoreCase(stage)) {
+            allPass &= runCheck(checks, "thin_crust_worldgen", () -> verifyThinCrust(ow));
+            allPass &= runCheck(checks, "recipe_filter_enforcement", () -> verifyRecipeFilter(srv));
+            allPass &= runCheck(checks, "passive_spawn_suppression", () -> verifySpawnSuppression(ow));
+
+            // Verify STAGING damage guard blocks normal damage yet lets BYPASSES_INVULNERABILITY (/kill) through
+            FakePlayer stagingVictim = FakePlayerFactory.get(ow, new GameProfile(UUID.nameUUIDFromBytes("ProbeStagingKill".getBytes(StandardCharsets.UTF_8)), "ProbeStagingKill"));
+            LivingDamageEvent.Pre stagingNormalDmg = new LivingDamageEvent.Pre(stagingVictim, new DamageContainer(ow.damageSources().mobAttack(stagingVictim), 10.0f));
+            NeoForge.EVENT_BUS.post(stagingNormalDmg);
+            LivingDamageEvent.Pre stagingKillDmg = new LivingDamageEvent.Pre(stagingVictim, new DamageContainer(ow.damageSources().genericKill(), 100.0f));
+            NeoForge.EVENT_BUS.post(stagingKillDmg);
+            if (stagingNormalDmg.getNewDamage() != 0.0f || stagingKillDmg.getNewDamage() <= 0.0f) {
+                throw new AssertionError("STAGING damage guard failed kill bypass check: normal=" + stagingNormalDmg.getNewDamage() + ", kill=" + stagingKillDmg.getNewDamage());
+            }
+
+            // Prepare site & force-load 3x3 chunks around HQ, then continue once real server ticks promote chunks to ENTITY_TICKING
+            if (!CoreCampaignManager.rerollSite(srv, TerrainMode.PLAINS).ok()
+                    || !CoreCampaignManager.setDifficulty(srv, DifficultyId.NIGHTMARE).ok()
+                    || !CoreCampaignManager.confirmSite(srv).ok()) {
+                allPass = false;
+                Map<String, Object> failItem = new LinkedHashMap<>();
+                failItem.put("name", "site_core_pause_rollback_lifecycle");
+                failItem.put("ok", false);
+                failItem.put("error", "Site setup failed before async tick wait");
+                checks.add(failItem);
+                return finishSelftestReport(src, srv, stage, checks, allPass);
+            }
+            SiteAnchor hq = CampaignSavedData.get(ow).getHqAnchor();
+            int hqCx = hq.x() >> 4;
+            int hqCz = hq.z() >> 4;
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    ow.setChunkForced(hqCx + dx, hqCz + dz, true);
+                }
+            }
+            pendingPart1 = new PendingPart1(src, checks, allPass);
+            return 1;
+        } else if ("part2".equalsIgnoreCase(stage)) {
+            allPass &= runCheck(checks, "post_restart_persistence_and_crate_drain", () -> verifyPostRestartPersistence(srv, ow));
+        } else if ("worldgen_only".equalsIgnoreCase(stage)) {
+            allPass &= runCheck(checks, "thin_crust_worldgen", () -> verifyThinCrust(ow));
+            allPass &= runCheck(checks, "passive_spawn_suppression", () -> verifySpawnSuppression(ow));
+            allPass &= runCheck(checks, "site_reroll_and_confirm", () -> {
+                var r1 = CoreCampaignManager.rerollSite(srv, TerrainMode.MOUNTAIN);
+                if (!r1.ok()) throw new AssertionError(r1.message());
+                var r2 = CoreCampaignManager.confirmSite(srv);
+                if (!r2.ok()) throw new AssertionError(r2.message());
+                CampaignSavedData d = CampaignSavedData.get(ow);
+                double dist = SitePlanner.horizontalDistance(d.getHqAnchor().x(), d.getHqAnchor().z(), d.getCitadelAnchor());
+                if (dist < 800.0 || dist > 1200.0) throw new AssertionError("Citadel dist out of range: " + dist);
+                return "dist=" + Math.round(dist) + ",hq=" + d.getHqAnchor();
+            });
+        } else {
+            throw new IllegalArgumentException("Unknown selftest stage: " + stage);
+        }
+
+        return finishSelftestReport(src, srv, stage, checks, allPass);
+    }
+
+    public static void onServerTickPost(ServerTickEvent.Post event) {
+        PendingPart1 p = pendingPart1;
+        if (p == null) return;
+        MinecraftServer srv = event.getServer();
+        ServerLevel ow = srv.overworld();
+        SiteAnchor hq = CampaignSavedData.get(ow).getHqAnchor();
+        p.ticksWaited++;
+        BlockPos probePos = hq == null ? BlockPos.ZERO : new BlockPos(hq.x() + 6, hq.y() + 1, hq.z() + 6);
+        boolean ticking = ow.isPositionEntityTicking(probePos);
+        if (!ticking && p.ticksWaited < 60) {
+            return;
+        }
+        pendingPart1 = null;
+        if (!ticking) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", "site_core_pause_rollback_lifecycle");
+            item.put("ok", false);
+            item.put("error", "Chunk around HQ did not reach ENTITY_TICKING within 60 ticks");
+            p.checks.add(item);
+            p.allPass = false;
+        } else {
+            p.allPass &= runCheck(p.checks, "site_core_pause_rollback_lifecycle", () -> verifySiteCorePauseRollback(srv, ow));
+            p.allPass &= runCheck(p.checks, "downed_revive_carry_injector_relic", () -> verifyDownedAndRelicFlow(srv, ow));
+            p.allPass &= runCheck(p.checks, "loot_and_hot_reload", () -> verifyLootAndHotReload(srv, ow));
+        }
+        finishSelftestReport(p.src, srv, "part1", p.checks, p.allPass);
+    }
+
+    private static int finishSelftestReport(
+            CommandSourceStack src,
+            MinecraftServer srv,
+            String stage,
+            List<Map<String, Object>> checks,
+            boolean allPass
+    ) {
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("stage", stage);
+        report.put("worldSeed", srv.overworld().getSeed());
+        report.put("ok", allPass);
+        report.put("checks", checks);
+
+        try {
+            Path outPath = srv.getServerDirectory().resolve("phase0_world_report_" + stage + ".json");
+            Files.writeString(outPath, GSON.toJson(report) + "\n", StandardCharsets.UTF_8);
+        } catch (Exception ex) {
+            src.sendFailure(Component.literal("Failed writing selftest report: " + ex.getMessage()));
+            LOGGER.error("[SELFTEST_FAIL] stage={} writeError={}", stage, ex.getMessage());
+            return 0;
+        }
+
+        if (allPass) {
+            String msg = "[SELFTEST_PASS] stage=" + stage + " checks=" + checks.size();
+            src.sendSuccess(() -> Component.literal(msg), false);
+            LOGGER.info(msg);
+            return 1;
+        } else {
+            String msg = "[SELFTEST_FAIL] stage=" + stage;
+            src.sendFailure(Component.literal(msg));
+            LOGGER.error(msg);
+            return 0;
+        }
+    }
+
+    @FunctionalInterface
+    private interface CheckFn {
+        String run() throws Exception;
+    }
+
+    private static boolean runCheck(List<Map<String, Object>> out, String name, CheckFn fn) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("name", name);
+        try {
+            String detail = fn.run();
+            item.put("ok", true);
+            item.put("detail", detail);
+            out.add(item);
+            return true;
+        } catch (Throwable t) {
+            item.put("ok", false);
+            item.put("error", t.getClass().getSimpleName() + ": " + t.getMessage());
+            out.add(item);
+            return false;
+        }
+    }
+
+    private static String verifyThinCrust(ServerLevel ow) {
+        int minY = ow.getMinBuildHeight();
+        ow.getChunk(0, 0);
+        int bedrockAt48 = 0;
+        int bedrockAtNeg64 = 0;
+        for (int dx = -16; dx <= 16; dx += 16) {
+            for (int dz = -16; dz <= 16; dz += 16) {
+                ow.getChunk(dx >> 4, dz >> 4);
+                if (ow.getBlockState(new BlockPos(dx, 48, dz)).is(Blocks.BEDROCK)) bedrockAt48++;
+                if (ow.getBlockState(new BlockPos(dx, -64, dz)).is(Blocks.BEDROCK)) bedrockAtNeg64++;
+            }
+        }
+        String b47 = BuiltInRegistries.BLOCK.getKey(ow.getBlockState(new BlockPos(0, 47, 0)).getBlock()).toString();
+        String b48 = BuiltInRegistries.BLOCK.getKey(ow.getBlockState(new BlockPos(0, 48, 0)).getBlock()).toString();
+        String b52 = BuiltInRegistries.BLOCK.getKey(ow.getBlockState(new BlockPos(0, 52, 0)).getBlock()).toString();
+        String bNeg64 = BuiltInRegistries.BLOCK.getKey(ow.getBlockState(new BlockPos(0, -64, 0)).getBlock()).toString();
+        int surf0 = ow.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, 0, 0);
+        if (bedrockAt48 < 9) {
+            throw new AssertionError("Missing bedrock at y=48 (" + bedrockAt48 + "/9); minBuild=" + minY
+                    + " b[-64]=" + bNeg64 + " b[47]=" + b47 + " b[48]=" + b48 + " b[52]=" + b52 + " surf=" + surf0 + " bedrockAt-64=" + bedrockAtNeg64);
+        }
+        int caveAirCount = 0;
+        for (int dx = -16; dx <= 16; dx += 16) {
+            for (int dz = -16; dz <= 16; dz += 16) {
+                int surf = ow.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, dx, dz);
+                for (int y = 49; y <= Math.min(54, surf - 2); y++) {
+                    if (ow.getBlockState(new BlockPos(dx, y, dz)).isAir()) {
+                        caveAirCount++;
+                    }
+                }
+            }
+        }
+        if (caveAirCount > 0) {
+            throw new AssertionError("Found underground cave air blocks below crust: " + caveAirCount);
+        }
+        return "minBuild=" + minY + ",bedrock48=" + bedrockAt48 + "/9,b47=" + b47 + ",surf0=" + surf0 + ",caves=0";
+    }
+
+    private static String verifyRecipeFilter(MinecraftServer srv) {
+        int bannedFound = 0;
+        for (RecipeHolder<?> rh : srv.getRecipeManager().getRecipes()) {
+            String rid = rh.id().toString();
+            if (rid.contains("a_10a") || rid.contains("ac_130h")) {
+                bannedFound++;
+            }
+            var res = rh.value().getResultItem(srv.registryAccess());
+            if (!res.isEmpty()) {
+                var key = BuiltInRegistries.ITEM.getKey(res.getItem());
+                if (key != null) {
+                    String ns = key.getNamespace();
+                    String full = key.toString();
+                    if (ns.equals("create") || ns.equals("createbigcannons")
+                            || ns.equals("ritchiesprojectilelib") || ns.equals("bridge_maker")
+                            || ns.equals("ae2") || ns.equals("easy_npc")
+                            || full.equals("superbwarfare:a_10a")
+                            || full.equals("framedblocks:framed_wrench")) {
+                        bannedFound++;
+                    }
+                }
+            }
+        }
+        if (bannedFound > 0) {
+            throw new AssertionError("Banned recipes still present in RecipeManager: " + bannedFound);
+        }
+
+        // Verify RightClickBlock & EntityInteract block banned non-block items (jets / framed_wrench)
+        ServerLevel ow = srv.overworld();
+        FakePlayer tester = FakePlayerFactory.get(ow, new GameProfile(UUID.nameUUIDFromBytes("ProbeRecipeGuard".getBytes(StandardCharsets.UTF_8)), "ProbeRecipeGuard"));
+        for (String bannedId : List.of("superbwarfare:a_10a", "framedblocks:framed_wrench")) {
+            Item item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(bannedId));
+            if (item != Items.AIR) {
+                tester.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(item));
+                var rcb = new PlayerInteractEvent.RightClickBlock(
+                        tester, InteractionHand.MAIN_HAND, BlockPos.ZERO,
+                        new BlockHitResult(Vec3.ZERO, Direction.UP, BlockPos.ZERO, false));
+                NeoForge.EVENT_BUS.post(rcb);
+                if (!rcb.isCanceled()) {
+                    throw new AssertionError("RightClickBlock did NOT cancel banned item: " + bannedId);
+                }
+                Villager dummy = EntityType.VILLAGER.create(ow);
+                if (dummy != null) {
+                    var eis = new PlayerInteractEvent.EntityInteractSpecific(tester, InteractionHand.MAIN_HAND, dummy, Vec3.ZERO);
+                    NeoForge.EVENT_BUS.post(eis);
+                    var ei = new PlayerInteractEvent.EntityInteract(tester, InteractionHand.MAIN_HAND, dummy);
+                    NeoForge.EVENT_BUS.post(ei);
+                    dummy.discard();
+                    if (!eis.isCanceled() || !ei.isCanceled()) {
+                        throw new AssertionError("EntityInteract(Specific) did NOT cancel banned item: " + bannedId);
+                    }
+                }
+            }
+        }
+        tester.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        return "totalKept=" + srv.getRecipeManager().getRecipes().size() + ",removed=" + RecipeFilterService.getLastRemovedCount() + ",rightClickBlockGuard=ok";
+    }
+
+    private static String verifySpawnSuppression(ServerLevel ow) {
+        Cow cowNatEntity = EntityType.COW.create(ow);
+        Cow cowEggEntity = EntityType.COW.create(ow);
+        Villager villager = EntityType.VILLAGER.create(ow);
+        Zombie zombie = EntityType.ZOMBIE.create(ow);
+        if (cowNatEntity == null || cowEggEntity == null || villager == null || zombie == null) {
+            throw new AssertionError("Failed to instantiate test entities");
+        }
+        cowNatEntity.setPos(8, 70, 8);
+        cowEggEntity.setPos(8, 70, 8);
+        villager.setPos(8, 70, 8);
+        zombie.setPos(8, 70, 8);
+
+        FinalizeSpawnEvent cowNat = new FinalizeSpawnEvent(cowNatEntity, ow, 8, 70, 8, ow.getCurrentDifficultyAt(new BlockPos(8, 70, 8)), MobSpawnType.NATURAL, null, null);
+        NeoForge.EVENT_BUS.post(cowNat);
+        if (!cowNat.isSpawnCancelled()) {
+            throw new AssertionError("Natural Cow spawn was NOT suppressed!");
+        }
+
+        FinalizeSpawnEvent cowEgg = new FinalizeSpawnEvent(cowEggEntity, ow, 8, 70, 8, ow.getCurrentDifficultyAt(new BlockPos(8, 70, 8)), MobSpawnType.SPAWN_EGG, null, null);
+        NeoForge.EVENT_BUS.post(cowEgg);
+        if (cowEgg.isSpawnCancelled()) {
+            throw new AssertionError("Spawn-egg Cow spawn should be allowed!");
+        }
+
+        FinalizeSpawnEvent vilNat = new FinalizeSpawnEvent(villager, ow, 8, 70, 8, ow.getCurrentDifficultyAt(new BlockPos(8, 70, 8)), MobSpawnType.NATURAL, null, null);
+        NeoForge.EVENT_BUS.post(vilNat);
+        if (vilNat.isSpawnCancelled()) {
+            throw new AssertionError("Natural Villager spawn should be exempt!");
+        }
+        cowNatEntity.discard();
+        cowEggEntity.discard();
+        villager.discard();
+        zombie.discard();
+        return "cowNatural=blocked,cowEgg=allowed,villager=allowed";
+    }
+
+    private static String verifySiteCorePauseRollback(MinecraftServer srv, ServerLevel ow) {
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        SiteAnchor hq = data.getHqAnchor();
+        if (!ow.getBlockState(new BlockPos(hq.x(), hq.y(), hq.z())).is(StarfallRegistry.BASTION_CORE.get())) {
+            throw new AssertionError("bastion_core block not placed at HQ");
+        }
+        double dist = SitePlanner.horizontalDistance(hq.x(), hq.z(), data.getCitadelAnchor());
+        if (dist < 800.0 || dist > 1200.0) {
+            throw new AssertionError("Citadel distance out of bounds: " + dist);
+        }
+        // Test BastionCoreBlock right-click starts campaign (READY -> ACTIVE)
+        BlockPos corePos = new BlockPos(hq.x(), hq.y(), hq.z());
+        FakePlayer coreUser = FakePlayerFactory.get(ow, new GameProfile(UUID.nameUUIDFromBytes("ProbeCoreUser".getBytes(StandardCharsets.UTF_8)), "ProbeCoreUser"));
+        ow.getBlockState(corePos).useWithoutItem(ow, coreUser, new BlockHitResult(Vec3.atCenterOf(corePos), Direction.UP, corePos, false));
+        if (data.getPhase() != CampaignPhase.ACTIVE || data.getDayNumber() != 1 || data.getDawnSnapshots().size() != 1) {
+            throw new AssertionError("BastionCoreBlock click did not start Day 1 campaign!");
+        }
+
+        // Negative pause check: night time
+        ow.setDayTime(15000L);
+        if (CoreCampaignManager.pauseCampaign(srv).ok()) {
+            throw new AssertionError("Pause should be denied at night!");
+        }
+
+        // Negative pause check: daytime with Enemy non-Monster (Phantom) near core
+        ow.setDayTime(2000L);
+        Phantom phantomThreat = EntityType.PHANTOM.create(ow);
+        if (phantomThreat == null) throw new AssertionError("Phantom create failed");
+        phantomThreat.setPos(hq.x() + 6.0, hq.y() + 4.0, hq.z() + 6.0);
+        ow.addFreshEntity(phantomThreat);
+        if (CoreCampaignManager.pauseCampaign(srv).ok()) {
+            throw new AssertionError("Pause should be denied when Phantom (Enemy) is near Core!");
+        }
+        phantomThreat.discard();
+
+        // Valid daytime non-combat pause & resume via BastionCoreBlock click
+        ow.getBlockState(corePos).useWithoutItem(ow, coreUser, new BlockHitResult(Vec3.atCenterOf(corePos), Direction.UP, corePos, false));
+        if (data.getPhase() != CampaignPhase.PAUSED) {
+            throw new AssertionError("BastionCoreBlock click did not pause daytime non-combat campaign");
+        }
+        // While paused, natural Phantom spawn (Enemy, non-Monster) must be suppressed
+        Phantom pausedPhantom = EntityType.PHANTOM.create(ow);
+        FinalizeSpawnEvent pausedEvt = new FinalizeSpawnEvent(pausedPhantom, ow, hq.x(), hq.y(), hq.z(), ow.getCurrentDifficultyAt(BlockPos.ZERO), MobSpawnType.NATURAL, null, null);
+        NeoForge.EVENT_BUS.post(pausedEvt);
+        if (pausedPhantom != null) pausedPhantom.discard();
+        if (!pausedEvt.isSpawnCancelled()) {
+            throw new AssertionError("Natural Phantom (Enemy) spawn was NOT suppressed while paused!");
+        }
+        ow.getBlockState(corePos).useWithoutItem(ow, coreUser, new BlockHitResult(Vec3.atCenterOf(corePos), Direction.UP, corePos, false));
+        if (data.getPhase() != CampaignPhase.ACTIVE) {
+            throw new AssertionError("BastionCoreBlock click did not resume campaign");
+        }
+
+        // Advance days 2, 3, 4 -> verify 3-day ring buffer cap & multi-day offline PendingRollback preservation across repeated core_zero
+        UUID p1 = UUID.nameUUIDFromBytes("ProbeP1".getBytes(StandardCharsets.UTF_8));
+        UUID pOff = UUID.nameUUIDFromBytes("ProbeOfflineP2".getBytes(StandardCharsets.UTF_8));
+        UUID pOffDay2 = UUID.nameUUIDFromBytes("ProbeOfflineDay2".getBytes(StandardCharsets.UTF_8));
+        data.getLedger().ensurePlayerInitialized(p1, 100L);
+        data.getLedger().ensurePlayerInitialized(pOff, 200L);
+        ow.setDayTime(24000L);
+        CoreCampaignManager.onServerTickPost(new net.neoforged.neoforge.event.tick.ServerTickEvent.Post(() -> true, srv));
+        ow.setDayTime(48000L);
+        CoreCampaignManager.onServerTickPost(new net.neoforged.neoforge.event.tick.ServerTickEvent.Post(() -> true, srv));
+        data.getLedger().grantCredits(p1, 50L);
+        data.getLedger().grantTechCores(3L);
+        ow.setDayTime(72000L); // Day 4 dawn snapshot captures p1=150 credits, techCores=3
+        CoreCampaignManager.onServerTickPost(new net.neoforged.neoforge.event.tick.ServerTickEvent.Post(() -> true, srv));
+        if (data.getDayNumber() != 4 || data.getDawnSnapshots().size() != 3) {
+            throw new AssertionError("Expected Day 4 & 3 snapshots, got day=" + data.getDayNumber() + " snaps=" + data.getDawnSnapshots().size());
+        }
+
+        // Verify player inventory/XP/health snapshot round-trip + Day 4 crate invalidation + prior Day 2 PendingRollback preservation
+        FakePlayer snapPlayer = FakePlayerFactory.get(ow, new GameProfile(p1, "ProbeP1"));
+        snapPlayer.getInventory().clearContent();
+        snapPlayer.getInventory().setItem(0, new ItemStack(Items.EMERALD, 9));
+        snapPlayer.experienceLevel = 5;
+        byte[] p1SnapBytes = CoreCampaignManager.encodePlayerSnapshot(snapPlayer);
+        if (p1SnapBytes == null || p1SnapBytes.length == 0) {
+            throw new AssertionError("encodePlayerSnapshot returned empty bytes");
+        }
+        data.getDawnSnapshots().push(data.getDawnSnapshots().latest().withPlayerSnapshot(p1, 150L, p1SnapBytes));
+        data.putPendingRollback(pOff, new CampaignSavedData.PendingRollback(4, 200L, p1SnapBytes));
+        data.putPendingRollback(pOffDay2, new CampaignSavedData.PendingRollback(2, 333L, p1SnapBytes));
+
+        // Simulate giveup creating a Day 4 crate before core_zero
+        snapPlayer.getInventory().setItem(0, new ItemStack(Items.EMERALD, 9));
+        snapPlayer.setPos(hq.x() + 3.0, hq.y() + 1.0, hq.z());
+        NeoForge.EVENT_BUS.post(new LivingDeathEvent(snapPlayer, ow.damageSources().generic()));
+        if (!DownedAndRelicManager.giveUp(snapPlayer) || data.getRelicCrates().isEmpty()) {
+            throw new AssertionError("Pre-rollback giveup did not spawn crate");
+        }
+        CampaignSavedData.RelicCrateRecord day4Crate = data.getRelicCrates().values().iterator().next();
+        BlockPos day4CratePos = new BlockPos(day4Crate.x(), day4Crate.y(), day4Crate.z());
+
+        // Mutate state mid-day 4, spawn a Phantom (non-Monster Enemy), then trigger core_zero
+        ow.setDayTime(78000L);
+        data.getLedger().spendCredits(p1, 120L);
+        data.getLedger().spendTechCores(2L);
+        Phantom waveMob = EntityType.PHANTOM.create(ow);
+        if (waveMob != null) {
+            waveMob.setPos(hq.x() + 12.0, hq.y() + 3.0, hq.z());
+            ow.addFreshEntity(waveMob);
+        }
+        var dmgRes = CoreCampaignManager.damageCore(srv, 5000);
+        if (!dmgRes.ok() || data.getPhase() != CampaignPhase.ACTIVE || data.getDayNumber() != 4
+                || ow.getDayTime() != 72000L || data.getCoreHp() != data.getCoreMaxHp()
+                || data.getLedger().getCredits(p1) != 150L || data.getLedger().getTeamTechCores() != 3L
+                || (waveMob != null && waveMob.isAlive())) {
+            throw new AssertionError("core_zero rollback failed to restore exact Day 4 dawn state!");
+        }
+        if (!data.getRelicCrates().isEmpty() || !ow.getBlockState(day4CratePos).isAir()) {
+            throw new AssertionError("core_zero rollback failed to remove Day 4 Foxhole Relic Crate (duplication risk)!");
+        }
+        if (data.snapshotPendingRollbacks().get(pOffDay2) == null) {
+            throw new AssertionError("Repeated core_zero erased unconsumed earlier-day PendingRollback!");
+        }
+        CoreCampaignManager.restoreSinglePlayerFromBytes(srv, data, snapPlayer, data.getDawnSnapshots().latest().copyPlayerNbt(p1));
+        if (!snapPlayer.getInventory().getItem(0).is(Items.EMERALD) || snapPlayer.getInventory().getItem(0).getCount() != 9 || snapPlayer.experienceLevel != 5) {
+            throw new AssertionError("restoreSinglePlayerFromBytes failed to restore inventory/XP");
+        }
+        data.putPendingRollback(pOff, new CampaignSavedData.PendingRollback(4, 200L, p1SnapBytes));
+        return "day=4,snaps=3,rollback=verified,antiDupe=ok,multiDayPending=ok,citadelDist=" + Math.round(dist);
+    }
+
+    private static String verifyDownedAndRelicFlow(MinecraftServer srv, ServerLevel ow) {
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        SiteAnchor hq = data.getHqAnchor();
+        FakePlayer wounded = FakePlayerFactory.get(ow, new GameProfile(UUID.nameUUIDFromBytes("ProbeWounded".getBytes(StandardCharsets.UTF_8)), "ProbeWounded"));
+        FakePlayer rescuer = FakePlayerFactory.get(ow, new GameProfile(UUID.nameUUIDFromBytes("ProbeRescuer".getBytes(StandardCharsets.UTF_8)), "ProbeRescuer"));
+        wounded.setPos(hq.x() + 4.0, hq.y() + 1.0, hq.z());
+        rescuer.setPos(hq.x() + 5.0, hq.y() + 1.0, hq.z());
+
+        // 1. Trigger lethal LivingDeathEvent while riding a Pig -> dismounts & enters downed 75s + blocks interaction
+        Pig mount = EntityType.PIG.create(ow);
+        if (mount != null) {
+            mount.setPos(hq.x() + 4.0, hq.y() + 1.0, hq.z());
+            ow.addFreshEntity(mount);
+            wounded.startRiding(mount, true);
+        }
+        LivingDeathEvent deathEvt = new LivingDeathEvent(wounded, ow.damageSources().mobAttack(wounded));
+        NeoForge.EVENT_BUS.post(deathEvt);
+        if (mount != null) mount.discard();
+        if (!deathEvt.isCanceled() || !data.getDownedLogic().isDowned(wounded.getUUID()) || wounded.isPassenger()) {
+            throw new AssertionError("LivingDeathEvent did not dismount & enter downed state");
+        }
+        var coreBlockClick = new PlayerInteractEvent.RightClickBlock(
+                wounded, InteractionHand.MAIN_HAND, new BlockPos(hq.x(), hq.y(), hq.z()),
+                new BlockHitResult(Vec3.ZERO, Direction.UP, new BlockPos(hq.x(), hq.y(), hq.z()), false));
+        NeoForge.EVENT_BUS.post(coreBlockClick);
+        if (!coreBlockClick.isCanceled()) {
+            throw new AssertionError("Downed player RightClickBlock was NOT canceled!");
+        }
+        Villager testVillager = EntityType.VILLAGER.create(ow);
+        if (testVillager != null) {
+            var entClick = new PlayerInteractEvent.EntityInteract(wounded, InteractionHand.MAIN_HAND, testVillager);
+            NeoForge.EVENT_BUS.post(entClick);
+            testVillager.discard();
+            if (!entClick.isCanceled()) {
+                throw new AssertionError("Downed player EntityInteract on non-player was NOT canceled!");
+            }
+        }
+
+        // Verify downed damage guard blocks normal damage yet allows BYPASSES_INVULNERABILITY (/kill) through
+        LivingDamageEvent.Pre downedMobDmg = new LivingDamageEvent.Pre(wounded, new DamageContainer(ow.damageSources().mobAttack(wounded), 10.0f));
+        NeoForge.EVENT_BUS.post(downedMobDmg);
+        LivingDamageEvent.Pre downedKillDmg = new LivingDamageEvent.Pre(wounded, new DamageContainer(ow.damageSources().genericKill(), 100.0f));
+        NeoForge.EVENT_BUS.post(downedKillDmg);
+        if (downedMobDmg.getNewDamage() != 0.0f || downedKillDmg.getNewDamage() <= 0.0f) {
+            throw new AssertionError("Downed damage guard blocked genericKill or failed mob block");
+        }
+
+        // Simulate real client dual-packet + fallthrough RightClickItem while rescuer holds an item in MAIN_HAND
+        rescuer.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_SWORD));
+        rescuer.setShiftKeyDown(true);
+        NeoForge.EVENT_BUS.post(new PlayerInteractEvent.EntityInteractSpecific(rescuer, InteractionHand.MAIN_HAND, wounded, Vec3.ZERO));
+        NeoForge.EVENT_BUS.post(new PlayerInteractEvent.EntityInteract(rescuer, InteractionHand.MAIN_HAND, wounded));
+        var fallthroughRci = new PlayerInteractEvent.RightClickItem(rescuer, InteractionHand.MAIN_HAND);
+        NeoForge.EVENT_BUS.post(fallthroughRci);
+        if (!data.getDownedLogic().isBeingCarried(wounded.getUUID()) || !fallthroughRci.isCanceled()) {
+            throw new AssertionError("Shift+RightClick carry with held item was dropped on same-tick RightClickItem!");
+        }
+        rescuer.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        if (!DownedAndRelicManager.dropCarriedTeammate(rescuer) || data.getDownedLogic().isBeingCarried(wounded.getUUID())) {
+            throw new AssertionError("dropCarriedTeammate failed");
+        }
+        rescuer.setShiftKeyDown(false);
+
+        // 3. Teammate 0-cost revive 0 -> 100%: verify dual-event per click advances by EXACTLY 1 step (not 2!)
+        int steps = StarfallConfig.get().core().reviveDurationSeconds();
+        for (int i = 0; i < steps - 1; i++) {
+            NeoForge.EVENT_BUS.post(new PlayerInteractEvent.EntityInteractSpecific(rescuer, InteractionHand.MAIN_HAND, wounded, Vec3.ZERO));
+            NeoForge.EVENT_BUS.post(new PlayerInteractEvent.EntityInteract(rescuer, InteractionHand.MAIN_HAND, wounded));
+        }
+        if (!data.getDownedLogic().isDowned(wounded.getUUID())) {
+            throw new AssertionError("Teammate revive double-ticked and finished early before " + steps + " clicks!");
+        }
+        NeoForge.EVENT_BUS.post(new PlayerInteractEvent.EntityInteractSpecific(rescuer, InteractionHand.MAIN_HAND, wounded, Vec3.ZERO));
+        NeoForge.EVENT_BUS.post(new PlayerInteractEvent.EntityInteract(rescuer, InteractionHand.MAIN_HAND, wounded));
+        if (data.getDownedLogic().isDowned(wounded.getUUID())) {
+            throw new AssertionError("Teammate revive failed to bring player up at " + steps + " clicks");
+        }
+
+        // 4. Solo self-revive injector works in OFF_HAND aiming at block + MAIN_HAND aiming at entity + cooldown rejection + /kill cleanup
+        NeoForge.EVENT_BUS.post(new LivingDeathEvent(wounded, ow.damageSources().generic()));
+        if (!data.getDownedLogic().isDowned(wounded.getUUID())) {
+            throw new AssertionError("Failed re-entering downed for injector test");
+        }
+        ItemStack inj = new ItemStack(StarfallRegistry.SELF_REVIVE_INJECTOR.get(), 2);
+        wounded.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        wounded.setItemInHand(InteractionHand.OFF_HAND, inj);
+        var injOffhandBlock = new PlayerInteractEvent.RightClickBlock(
+                wounded, InteractionHand.OFF_HAND, new BlockPos(hq.x(), hq.y(), hq.z()),
+                new BlockHitResult(Vec3.ZERO, Direction.UP, new BlockPos(hq.x(), hq.y(), hq.z()), false));
+        NeoForge.EVENT_BUS.post(injOffhandBlock);
+        if (!injOffhandBlock.isCanceled() || data.getDownedLogic().isDowned(wounded.getUUID()) || inj.getCount() != 1) {
+            throw new AssertionError("Offhand self-revive injector aiming at block failed!");
+        }
+        wounded.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        wounded.setItemInHand(InteractionHand.MAIN_HAND, inj);
+        // Reset cooldown to past tick (1L) cleanly and test EntityInteract + trailing RightClickItem suppression
+        data.getDownedLogic().setSelfReviveCooldownUntil(wounded.getUUID(), 1L);
+        NeoForge.EVENT_BUS.post(new LivingDeathEvent(wounded, ow.damageSources().generic()));
+        NeoForge.EVENT_BUS.post(new PlayerInteractEvent.EntityInteract(wounded, InteractionHand.MAIN_HAND, rescuer));
+        var injTrailingRci = new PlayerInteractEvent.RightClickItem(wounded, InteractionHand.MAIN_HAND);
+        NeoForge.EVENT_BUS.post(injTrailingRci);
+        if (data.getDownedLogic().isDowned(wounded.getUUID()) || !DownedAndRelicManager.didJustSelfReviveThisTick(wounded) || !injTrailingRci.isCanceled()) {
+            throw new AssertionError("Entity-aimed self-revive injector or trailing RightClickItem suppression failed!");
+        }
+        wounded.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(StarfallRegistry.SELF_REVIVE_INJECTOR.get(), 1));
+        ItemStack injAfter = wounded.getMainHandItem();
+        // Re-down immediately -> injector must be rejected on cooldown without consuming item
+        NeoForge.EVENT_BUS.post(new LivingDeathEvent(wounded, ow.damageSources().generic()));
+        if (DownedAndRelicManager.tryUseSelfReviveInjector(wounded, injAfter) || injAfter.getCount() != 1) {
+            throw new AssertionError("Self-revive cooldown check failed");
+        }
+        // Verify BYPASSES_INVULNERABILITY (/kill) clears downed state cleanly
+        NeoForge.EVENT_BUS.post(new LivingDeathEvent(wounded, ow.damageSources().genericKill()));
+        if (data.getDownedLogic().isDowned(wounded.getUUID())) {
+            throw new AssertionError("genericKill failed to clear downed state!");
+        }
+        // Verify multiplayer party wipe: empty wipeP1 spawns 0 crates, item-holding wipeP2 spawns 1 crate
+        FakePlayer wipeP1 = FakePlayerFactory.get(ow, new GameProfile(UUID.nameUUIDFromBytes("ProbeWipe1".getBytes(StandardCharsets.UTF_8)), "ProbeWipe1"));
+        FakePlayer wipeP2 = FakePlayerFactory.get(ow, new GameProfile(UUID.nameUUIDFromBytes("ProbeWipe2".getBytes(StandardCharsets.UTF_8)), "ProbeWipe2"));
+        wipeP1.setPos(hq.x() + 8.0, hq.y() + 1.0, hq.z());
+        wipeP2.setPos(hq.x() + 10.0, hq.y() + 1.0, hq.z());
+        wipeP1.getInventory().clearContent();
+        wipeP2.getInventory().clearContent();
+        wipeP2.getInventory().setItem(0, new ItemStack(Items.IRON_INGOT, 3));
+        NeoForge.EVENT_BUS.post(new LivingDeathEvent(wipeP1, ow.damageSources().generic()));
+        NeoForge.EVENT_BUS.post(new LivingDeathEvent(wipeP2, ow.damageSources().generic()));
+        boolean wiped = false;
+        for (int t = 0; t < 65; t++) {
+            if (DownedAndRelicManager.evaluatePartyWipeRoster(srv, ow, data.getDownedLogic(), List.of(wipeP1, wipeP2))) {
+                wiped = true;
+                break;
+            }
+        }
+        if (!wiped || data.getDownedLogic().isDowned(wipeP1.getUUID()) || data.getDownedLogic().isDowned(wipeP2.getUUID())
+                || data.getRelicCrates().size() != 1) {
+            throw new AssertionError("Multiplayer party wipe did not resolve cleanly (crates=" + data.getRelicCrates().size() + ")");
+        }
+        // Clean up wipeP2's crate so Part 2 only tests wounded's item crate
+        for (var r : new ArrayList<>(data.getRelicCrates().values())) {
+            BlockPos rp = new BlockPos(r.x(), r.y(), r.z());
+            ow.setBlock(rp, Blocks.AIR.defaultBlockState(), 3);
+            data.removeRelicCrate(r.crateId());
+        }
+
+        // Re-down for final giveUp test -> leaves crate with 2 item stacks for Part 2 partial/full drain & cold restart
+        NeoForge.EVENT_BUS.post(new LivingDeathEvent(wounded, ow.damageSources().generic()));
+
+        // 5. Give up -> creates Foxhole Relic Crate with player's inventory & ZERO day rollback!
+        wounded.getInventory().clearContent();
+        wounded.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+        wounded.getInventory().setItem(1, new ItemStack(StarfallRegistry.REFINED_ALLOY_INGOT.get(), 12));
+        int dayBeforeGiveup = data.getDayNumber();
+        if (!DownedAndRelicManager.giveUp(wounded)) {
+            throw new AssertionError("giveUp failed");
+        }
+        if (data.getDayNumber() != dayBeforeGiveup) {
+            throw new AssertionError("giveUp must NOT roll back dayNumber!");
+        }
+        if (data.getRelicCrates().isEmpty()) {
+            throw new AssertionError("No Foxhole Relic Crate registered after giveUp");
+        }
+        CampaignSavedData.RelicCrateRecord rec = data.getRelicCrates().values().iterator().next();
+        BlockPos cratePos = new BlockPos(rec.x(), rec.y(), rec.z());
+        if (!ow.getBlockState(cratePos).is(StarfallRegistry.FOXHOLE_RELIC_CRATE.get())) {
+            throw new AssertionError("Foxhole Relic Crate block missing at " + cratePos);
+        }
+        BlockEntity be = ow.getBlockEntity(cratePos);
+        if (!(be instanceof StarfallRegistry.FoxholeRelicCrateBlockEntity crateBe) || crateBe.countNonEmptySlots() < 2) {
+            throw new AssertionError("Foxhole Relic Crate inventory empty");
+        }
+        return "revive=ok,carry=ok,injector=ok,cratePos=" + cratePos.toShortString() + ",dayKept=" + dayBeforeGiveup;
+    }
+
+    private static String verifyLootAndHotReload(MinecraftServer srv, ServerLevel ow) {
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        UUID killerId = UUID.nameUUIDFromBytes("ProbeLootKiller".getBytes(StandardCharsets.UTF_8));
+        FakePlayer killer = FakePlayerFactory.get(ow, new GameProfile(killerId, "ProbeLootKiller"));
+        long beforeCredits = data.getLedger().getCredits(killerId);
+        long beforeTech = data.getLedger().getTeamTechCores();
+
+        Zombie mob = EntityType.ZOMBIE.create(ow);
+        if (mob == null) throw new AssertionError("Failed creating Zombie for loot check");
+        mob.addTag("starfall_boss");
+        List<ItemEntity> drops = new ArrayList<>();
+        drops.add(new ItemEntity(ow, 0, 70, 0, new ItemStack(Items.ROTTEN_FLESH)));
+        drops.add(new ItemEntity(ow, 0, 70, 0, new ItemStack(Items.IRON_SWORD)));
+        drops.add(new ItemEntity(ow, 0, 70, 0, new ItemStack(Items.DIAMOND)));
+        NeoForge.EVENT_BUS.post(new LivingDropsEvent(mob, ow.damageSources().playerAttack(killer), drops, false));
+        mob.discard();
+        if (drops.size() != 1 || !drops.get(0).getItem().is(Items.DIAMOND)) {
+            throw new AssertionError("LootFilterHandler failed clearing junk drops cleanly: remaining=" + drops.size());
+        }
+        long afterCredits = data.getLedger().getCredits(killerId);
+        long afterTech = data.getLedger().getTeamTechCores();
+        if (afterCredits <= beforeCredits || afterTech != beforeTech + StarfallConfig.get().loot().bossTechCoreDrop()) {
+            throw new AssertionError("LootFilterHandler credit/boss TechCore reward mismatch: credDelta="
+                    + (afterCredits - beforeCredits) + " techDelta=" + (afterTech - beforeTech));
+        }
+        // Test real /starfall reload command execution
+        srv.getCommands().performPrefixedCommand(srv.createCommandSourceStack(), "starfall reload");
+        String cfgStr = verifyConfigHotReload(srv);
+        return "junkCleared=ok,bossTech=" + (afterTech - beforeTech) + ",cmdReload=ok," + cfgStr;
+    }
+
+    private static String verifyConfigHotReload(MinecraftServer srv) {
+        Path cfgDir = FMLPaths.CONFIGDIR.get().resolve("starfall");
+        Path corePath = cfgDir.resolve("core.json");
+        try {
+            String orig = Files.readString(corePath, StandardCharsets.UTF_8);
+            // Valid hot-reload
+            String modified = orig.replace("\"startingCredits\": 120", "\"startingCredits\": 250");
+            Files.writeString(corePath, modified, StandardCharsets.UTF_8);
+            var okRes = StarfallConfig.reload(cfgDir);
+            if (!okRes.ok() || StarfallConfig.get().core().startingCredits() != 250L) {
+                throw new AssertionError("Hot-reload valid update failed");
+            }
+            // Malformed JSON must fail cleanly and keep startingCredits=250
+            Files.writeString(corePath, "{ broken json !!!", StandardCharsets.UTF_8);
+            var badRes = StarfallConfig.reload(cfgDir);
+            if (badRes.ok() || StarfallConfig.get().core().startingCredits() != 250L) {
+                throw new AssertionError("Malformed JSON corrupted previous active config snapshot");
+            }
+            // Restore original
+            Files.writeString(corePath, orig, StandardCharsets.UTF_8);
+            StarfallConfig.reload(cfgDir);
+            return "hotReload=ok,malformedGuard=ok";
+        } catch (Exception ex) {
+            throw new RuntimeException(ex);
+        }
+    }
+
+    private static String verifyPostRestartPersistence(MinecraftServer srv, ServerLevel ow) {
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        if (data.getPhase() != CampaignPhase.ACTIVE || data.getDayNumber() != 4) {
+            throw new AssertionError("Post-restart phase/day lost: phase=" + data.getPhase() + " day=" + data.getDayNumber());
+        }
+        if (data.getDawnSnapshots().size() != 3) {
+            throw new AssertionError("Post-restart dawn snapshots lost: " + data.getDawnSnapshots().size());
+        }
+        SiteAnchor hq = data.getHqAnchor();
+        if (hq == null || !ow.getBlockState(new BlockPos(hq.x(), hq.y(), hq.z())).is(StarfallRegistry.BASTION_CORE.get())) {
+            throw new AssertionError("Post-restart bastion_core block missing at HQ");
+        }
+        UUID p1 = UUID.nameUUIDFromBytes("ProbeP1".getBytes(StandardCharsets.UTF_8));
+        if (data.getLedger().getCredits(p1) != 150L || data.getLedger().getTeamTechCores() < 3L) {
+            throw new AssertionError("Post-restart ledger mismatch: credits=" + data.getLedger().getCredits(p1)
+                    + " techCores=" + data.getLedger().getTeamTechCores());
+        }
+        UUID pOff = UUID.nameUUIDFromBytes("ProbeOfflineP2".getBytes(StandardCharsets.UTF_8));
+        CampaignSavedData.PendingRollback pendingOff = data.consumePendingRollback(pOff);
+        if (pendingOff == null || pendingOff.dayNumber() != 4 || pendingOff.credits() != 200L || pendingOff.nbtBytes().length == 0) {
+            throw new AssertionError("Post-restart PendingRollback for offline player lost or corrupted");
+        }
+        UUID pOffDay2 = UUID.nameUUIDFromBytes("ProbeOfflineDay2".getBytes(StandardCharsets.UTF_8));
+        CampaignSavedData.PendingRollback pendingDay2 = data.consumePendingRollback(pOffDay2);
+        if (pendingDay2 == null || pendingDay2.dayNumber() != 2 || pendingDay2.credits() != 333L) {
+            throw new AssertionError("Post-restart Day 2 PendingRollback lost across repeated core_zero!");
+        }
+        FakePlayer pOffPlayer = FakePlayerFactory.get(ow, new GameProfile(pOff, "ProbeOfflineP2"));
+        pOffPlayer.getInventory().clearContent();
+        CoreCampaignManager.restoreSinglePlayerFromBytes(srv, data, pOffPlayer, pendingOff.nbtBytes());
+        if (!pOffPlayer.getInventory().getItem(0).is(Items.EMERALD) || pOffPlayer.getInventory().getItem(0).getCount() != 9) {
+            throw new AssertionError("Post-restart offline player inventory restoration failed");
+        }
+        if (data.getRelicCrates().isEmpty()) {
+            throw new AssertionError("Post-restart relic crate record lost");
+        }
+        CampaignSavedData.RelicCrateRecord rec = data.getRelicCrates().values().iterator().next();
+        BlockPos cratePos = new BlockPos(rec.x(), rec.y(), rec.z());
+        if (!ow.getBlockState(cratePos).is(StarfallRegistry.FOXHOLE_RELIC_CRATE.get())) {
+            throw new AssertionError("Relic crate block missing after cold restart at " + cratePos);
+        }
+
+        // Test partial crate drain when collector inventory is nearly full (leaves 1 slot in crate, crate stays!)
+        FakePlayer collector = FakePlayerFactory.get(ow, new GameProfile(UUID.nameUUIDFromBytes("ProbeCollector".getBytes(StandardCharsets.UTF_8)), "ProbeCollector"));
+        collector.getInventory().clearContent();
+        for (int i = 0; i < collector.getInventory().items.size(); i++) {
+            collector.getInventory().items.set(i, new ItemStack(Items.STICK, 64));
+        }
+        collector.getInventory().items.set(0, ItemStack.EMPTY); // Leave exactly 1 main slot open
+        ow.getBlockState(cratePos).useWithoutItem(ow, collector, new BlockHitResult(Vec3.atCenterOf(cratePos), Direction.UP, cratePos, false));
+        if (!ow.getBlockState(cratePos).is(StarfallRegistry.FOXHOLE_RELIC_CRATE.get()) || data.getRelicCrates().isEmpty()) {
+            throw new AssertionError("Partial crate drain prematurely removed crate!");
+        }
+
+        // Now clear collector inventory & drain remaining item -> verify auto-removal!
+        int firstSlotDiamonds = collector.getInventory().items.get(0).is(Items.DIAMOND) ? collector.getInventory().items.get(0).getCount() : 0;
+        int firstSlotAlloy = collector.getInventory().items.get(0).is(StarfallRegistry.REFINED_ALLOY_INGOT.get()) ? collector.getInventory().items.get(0).getCount() : 0;
+        collector.getInventory().clearContent();
+        ow.getBlockState(cratePos).useWithoutItem(ow, collector, new BlockHitResult(Vec3.atCenterOf(cratePos), Direction.UP, cratePos, false));
+        int diamonds = firstSlotDiamonds;
+        int alloy = firstSlotAlloy;
+        for (int i = 0; i < collector.getInventory().getContainerSize(); i++) {
+            ItemStack st = collector.getInventory().getItem(i);
+            if (st.is(Items.DIAMOND)) diamonds += st.getCount();
+            if (st.is(StarfallRegistry.REFINED_ALLOY_INGOT.get())) alloy += st.getCount();
+        }
+        if (diamonds != 7 || alloy != 12) {
+            throw new AssertionError("Drained crate items mismatch: diamonds=" + diamonds + " alloy=" + alloy);
+        }
+        if (!ow.getBlockState(cratePos).isAir() || !data.getRelicCrates().isEmpty()) {
+            throw new AssertionError("Crate block or record was NOT auto-removed after draining");
+        }
+        return "persistedDay=4,snaps=3,partialDrain=ok,drainedDiamonds=7,drainedAlloy=12,crateRemoved=true";
+    }
+}

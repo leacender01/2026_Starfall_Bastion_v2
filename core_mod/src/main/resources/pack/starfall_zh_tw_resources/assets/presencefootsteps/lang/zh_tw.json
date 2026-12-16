@@ -1,0 +1,22 @@
+{
+  "key.category.presencefootsteps": "Presence Footsteps 擬真腳步聲",
+  "key.presencefootsteps.toggle": "切換擬真腳步聲",
+  "key.presencefootsteps.toggle.disabled": "擬真腳步聲已停用",
+  "key.presencefootsteps.toggle.enabled": "擬真腳步聲已啟用",
+  "menu.pf.disable_mod": "停用所有擬真腳步音效",
+  "menu.pf.footwear.off": "鞋具材質音效：關閉",
+  "menu.pf.footwear.on": "鞋具材質音效：開啟",
+  "menu.pf.group.debugging": "除錯工具",
+  "menu.pf.group.footsteps": "腳步聲細節",
+  "menu.pf.group.sound_packs": "音效資源包",
+  "menu.pf.group.volume": "音量控制",
+  "menu.pf.report.acoustics": "匯出聲學診斷報告",
+  "menu.pf.volume.foliage": "草叢植被摩擦音：%s%%",
+  "menu.pf.volume.foliage.tooltip": "調整穿越灌木、花草與高草叢時的摩擦音量。",
+  "menu.pf.volume.hostile_entities": "敵對生物腳步聲：%d%%",
+  "menu.pf.volume.hostile_entities.tooltip": "調整敵軍與感染者接近時的腳步音量。",
+  "menu.pf.volume.passive_entities": "友好生物腳步聲：%d%%",
+  "menu.pf.volume.passive_entities.tooltip": "調整一般動物移動時的腳步音量。",
+  "mod.presencefootsteps.name": "Presence Footsteps 擬真腳步聲",
+  "pf.default_sounds.missing": "未偵測到腳步音效包，請前往資源包選單啟用 %s 以生效。"
+}

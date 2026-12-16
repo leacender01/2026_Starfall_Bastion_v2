@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "celestech:degenerate_plate",
+      "required": false
+    }
+  ]
+}

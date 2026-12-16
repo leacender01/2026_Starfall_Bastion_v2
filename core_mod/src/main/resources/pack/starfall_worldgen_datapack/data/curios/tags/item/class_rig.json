@@ -1,0 +1,21 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "starfall_bastion:rig_assault",
+      "required": false
+    },
+    {
+      "id": "starfall_bastion:rig_sapper",
+      "required": false
+    },
+    {
+      "id": "starfall_bastion:rig_medic",
+      "required": false
+    },
+    {
+      "id": "starfall_bastion:rig_heavy",
+      "required": false
+    }
+  ]
+}

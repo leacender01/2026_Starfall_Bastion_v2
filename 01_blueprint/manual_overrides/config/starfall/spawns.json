@@ -1,0 +1,36 @@
+{
+  "suppressVanillaPassiveAnimals": true,
+  "blockedCategories": [
+    "CREATURE",
+    "WATER_CREATURE",
+    "WATER_AMBIENT",
+    "UNDERGROUND_WATER_CREATURE",
+    "AMBIENT",
+    "AXOLOTLS"
+  ],
+  "blockedEntityTypes": [
+    "minecraft:iron_golem",
+    "minecraft:allay",
+    "minecraft:snow_golem"
+  ],
+  "exemptEntityTypes": [
+    "minecraft:villager",
+    "minecraft:wandering_trader",
+    "easy_npc:humanoid"
+  ],
+  "exemptNamespaces": [
+    "superbwarfare",
+    "fcp",
+    "tacz_turrets",
+    "easy_npc",
+    "starfall_bastion"
+  ],
+  "allowedSpawnTypes": [
+    "COMMAND",
+    "SPAWN_EGG",
+    "BUCKET",
+    "EVENT",
+    "MOB_SUMMONED",
+    "CONVERSION"
+  ]
+}

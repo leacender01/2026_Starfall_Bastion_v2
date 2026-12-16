@@ -1,0 +1,8 @@
+{
+  "text.easy_npc_example.hello.text": "你好 @initiator，我的名字是 @npc，很高興認識你！\n\n你想知道更多關於我的事嗎？",
+  "text.easy_npc_example.hello.yes_button": "當然願意。",
+  "text.easy_npc_example.hello.no_button": "不用了，謝謝。",
+  "text.easy_npc_example.hello.yes_answer": "我是一個翻譯者，我可以幫助你理解這個世界的語言。",
+  "text.easy_npc_example.hello.no_answer": "好吧，祝你有個美好的一天！",
+  "text.easy_npc_example.hello.name": "翻譯者"
+}

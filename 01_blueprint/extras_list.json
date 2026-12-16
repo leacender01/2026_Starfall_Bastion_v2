@@ -1,0 +1,28 @@
+{
+  "extras": [
+    {
+      "slug": "fresh-animations",
+      "name": "Fresh Animations",
+      "target": "resourcepacks/FreshAnimations_v1.11.2_1.20+.zip",
+      "filename": "FreshAnimations_v1.11.2_1.20+.zip",
+      "side": "client",
+      "source": "modrinth",
+      "url": "https://cdn.modrinth.com/data/50dA9Sha/versions/HC1XRKGD/FreshAnimations_v1.11.2_1.20%2B.zip",
+      "size_bytes": 742790,
+      "sha1": "c0f564f3b9c12762923015eefad53edbdbbd3d96",
+      "sha512": "e64c2fc73d2c61f6814d1223ac2a2bb1dda7ed55edb75efef23449475140a42ef2a490c4789f42e022eca96ffa6b50b63de70a2858fc7b257421b36aab5c10b3"
+    },
+    {
+      "slug": "complementary-unbound",
+      "name": "Complementary Shaders - Unbound",
+      "target": "shaderpacks/ComplementaryUnbound_r5.10.zip",
+      "filename": "ComplementaryUnbound_r5.10.zip",
+      "side": "client",
+      "source": "modrinth",
+      "url": "https://cdn.modrinth.com/data/R6NEzAwj/versions/QJiYQisE/ComplementaryUnbound_r5.10.zip",
+      "size_bytes": 567391,
+      "sha1": "7a9a6b667b89d6b442837c5c367cd6cc8356b400",
+      "sha512": "bccfca6b07ea4c75b3d7c8bfb875de54ecb3ce4416c960194974d887b65c2aebc9ebd2f6911356bdcb2b0f8740ce70adbf2fdf2e39698616c194104400f70e62"
+    }
+  ]
+}

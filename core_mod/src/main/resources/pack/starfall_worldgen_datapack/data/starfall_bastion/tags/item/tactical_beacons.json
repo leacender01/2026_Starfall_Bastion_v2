@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "starfall_bastion:airdrop_beacon",
+      "required": false
+    },
+    {
+      "id": "starfall_bastion:artillery_beacon",
+      "required": false
+    }
+  ]
+}
