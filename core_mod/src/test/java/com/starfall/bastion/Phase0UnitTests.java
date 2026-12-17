@@ -114,18 +114,18 @@ public final class Phase0UnitTests {
         for (long seed : seeds) {
             for (TerrainMode mode : TerrainMode.values()) {
                 for (int nonce = 0; nonce <= 5; nonce++) {
-                    SitePlanner.PlannedCoordinates c = SitePlanner.planCoordinates(seed, nonce, mode, 800, 1200);
+                    SitePlanner.PlannedCoordinates c = SitePlanner.planCoordinates(seed, nonce, mode, 2200, 3000);
                     double dist = Math.hypot(c.citadelX() - c.hqX(), c.citadelZ() - c.hqZ());
-                    check(dist >= 800.0 && dist <= 1200.0, "citadel distance in [800..1200] for seed=" + seed + " got " + dist);
+                    check(dist >= 2200.0 && dist <= 3000.0, "citadel distance in [2200..3000] for seed=" + seed + " got " + dist);
                 }
             }
         }
-        SitePlanner.PlannedCoordinates r1 = SitePlanner.planCoordinates(20260101L, 1, TerrainMode.PLAINS, 800, 1200);
-        SitePlanner.PlannedCoordinates r2 = SitePlanner.planCoordinates(20260101L, 2, TerrainMode.PLAINS, 800, 1200);
+        SitePlanner.PlannedCoordinates r1 = SitePlanner.planCoordinates(20260101L, 1, TerrainMode.PLAINS, 2200, 3000);
+        SitePlanner.PlannedCoordinates r2 = SitePlanner.planCoordinates(20260101L, 2, TerrainMode.PLAINS, 2200, 3000);
         check(r1.hqX() != r2.hqX() || r1.hqZ() != r2.hqZ(), "reroll changes coordinates");
-        SitePlanner.PlannedCoordinates eq = SitePlanner.planCoordinates(42L, 0, TerrainMode.PLAINS, 800, 800);
+        SitePlanner.PlannedCoordinates eq = SitePlanner.planCoordinates(42L, 0, TerrainMode.PLAINS, 2200, 2200);
         double eqDist = Math.hypot(eq.citadelX() - eq.hqX(), eq.citadelZ() - eq.hqZ());
-        check(eqDist >= 799.0 && eqDist <= 801.0, "narrow lo==hi bounds clamp cleanly");
+        check(eqDist >= 2199.0 && eqDist <= 2201.0, "narrow lo==hi bounds clamp cleanly");
     }
 
     private static void testDownedLogicFullLifecycle() {

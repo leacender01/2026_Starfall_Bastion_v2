@@ -7,6 +7,11 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.starfall.bastion.building.BlueprintManifest;
+import com.starfall.bastion.building.BuildingEngineManager;
+import com.starfall.bastion.building.NbtBlueprintCache;
+import com.starfall.bastion.building.Phase1WorldSelftest;
+import com.starfall.bastion.building.StructureRegistry;
 import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.core.CoreCampaignManager;
 import com.starfall.bastion.core.DownedAndRelicManager;
@@ -156,12 +161,35 @@ public final class StarfallCommands {
                         .then(Commands.literal("giveup").executes(ctx -> cmdGiveup(ctx.getSource())))
                         .then(Commands.literal("drop").executes(ctx -> cmdDrop(ctx.getSource())))
                         .then(Commands.literal("crates").executes(ctx -> cmdCrates(ctx.getSource())))
+                        .then(Commands.literal("struct")
+                                .then(Commands.literal("list").executes(ctx -> cmdStructList(ctx.getSource())))
+                                .then(Commands.literal("sealcheck").executes(ctx -> cmdStructSealCheck(ctx.getSource())))
+                                .then(Commands.literal("info")
+                                        .then(Commands.argument("id", StringArgumentType.greedyString())
+                                                .executes(ctx -> cmdStructInfo(ctx.getSource(), StringArgumentType.getString(ctx, "id")))))
+                                .then(Commands.literal("upgrade")
+                                        .requires(s -> s.hasPermission(2))
+                                        .then(Commands.argument("slotId", StringArgumentType.word())
+                                                .then(Commands.argument("tier", IntegerArgumentType.integer(0, 5))
+                                                        .executes(ctx -> cmdStructUpgrade(
+                                                                ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "slotId"),
+                                                                IntegerArgumentType.getInteger(ctx, "tier"))))))
+                                .then(Commands.literal("materialize")
+                                        .requires(s -> s.hasPermission(2))
+                                        .executes(ctx -> cmdStructMaterialize(ctx.getSource(), "all"))
+                                        .then(Commands.argument("target", StringArgumentType.greedyString())
+                                                .executes(ctx -> cmdStructMaterialize(ctx.getSource(), StringArgumentType.getString(ctx, "target"))))))
                         .then(Commands.literal("selftest")
                                 .requires(s -> s.hasPermission(2))
                                 .then(Commands.literal("phase0")
                                         .executes(ctx -> cmdSelftestPhase0(ctx.getSource(), "part1"))
                                         .then(Commands.argument("stage", StringArgumentType.word())
-                                                .executes(ctx -> cmdSelftestPhase0(ctx.getSource(), StringArgumentType.getString(ctx, "stage"))))))
+                                                .executes(ctx -> cmdSelftestPhase0(ctx.getSource(), StringArgumentType.getString(ctx, "stage")))))
+                                .then(Commands.literal("phase1")
+                                        .executes(ctx -> Phase1WorldSelftest.start(ctx.getSource(), "part1"))
+                                        .then(Commands.argument("stage", StringArgumentType.word())
+                                                .executes(ctx -> Phase1WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage"))))))
         );
     }
 
@@ -184,17 +212,96 @@ public final class StarfallCommands {
     private static int cmdReload(CommandSourceStack src) {
         MinecraftServer srv = src.getServer();
         Path cfgDir = FMLPaths.CONFIGDIR.get().resolve("starfall");
+        StarfallConfig.Snapshot prevCfg = StarfallConfig.get();
         StarfallConfig.ReloadResult res = StarfallConfig.reload(cfgDir);
         if (!res.ok()) {
             src.sendFailure(Component.literal("§c[熱重載失敗] §f保留舊設定：" + String.join("; ", res.errors())));
             return 0;
         }
+        BlueprintManifest.ReloadResult bpRes = NbtBlueprintCache.reload(cfgDir);
+        if (!bpRes.ok()) {
+            StarfallConfig.setForTest(prevCfg);
+            src.sendFailure(Component.literal("§c[藍圖熱重載失敗] §f已原子回滾舊設定與藍圖快取：" + String.join("; ", bpRes.errors())));
+            return 0;
+        }
         int removed = RecipeFilterService.reapplyOnConfigReload(srv);
         src.sendSuccess(() -> Component.literal(String.format(
-                "§a[熱重載完成] §f已重載 %s（配方封鎖過濾 %d 條）。",
-                String.join(", ", res.loadedFiles()), removed
+                "§a[熱重載完成] §f已重載 %s + %d 組藍圖 (%d JSON)（配方封鎖過濾 %d 條）。",
+                String.join(", ", res.loadedFiles()), bpRes.templateCount(), bpRes.jsonCount(), removed
         )), true);
         return 1;
+    }
+
+    private static int cmdStructList(CommandSourceStack src) {
+        CampaignSavedData data = CampaignSavedData.get(src.getServer().overworld());
+        StructureRegistry reg = data.getStructureRegistry();
+        StructureRegistry.HqCompoundState hqs = reg.getHqState();
+        if (hqs == null) {
+            src.sendSuccess(() -> Component.literal("§7[結構註冊表] §f尚未定址生成基地結構。"), false);
+            return 1;
+        }
+        int matCount = 0;
+        for (StructureRegistry.StructureEntry e : reg.all()) {
+            if (e.materialized()) matCount++;
+        }
+        String summary = String.format(
+                "§b[結構註冊表] §fHQ:%s (%d%%, 完工:%s, 氣密:%s) | 總計 %d 項 (已實體化 %d) | 排程佇列:%d (p95=%.2fms)",
+                hqs.terrainMode().zhLabel(), hqs.progressPercent(), hqs.hqBuildComplete(), hqs.wallSealPassed(),
+                reg.all().size(), matCount, BuildingEngineManager.getScheduler().pendingJobCount(),
+                BuildingEngineManager.getScheduler().p95TickMs()
+        );
+        src.sendSuccess(() -> Component.literal(summary), false);
+        return 1;
+    }
+
+    private static int cmdStructSealCheck(CommandSourceStack src) {
+        CampaignSavedData data = CampaignSavedData.get(src.getServer().overworld());
+        StructureRegistry reg = data.getStructureRegistry();
+        StructureRegistry.HqCompoundState hqs = reg.getHqState();
+        if (hqs == null) {
+            src.sendFailure(Component.literal("§c尚未定址生成基地。"));
+            return 0;
+        }
+        int gates = reg.listByKind(StructureRegistry.StructureKind.HQ_GATE).size();
+        int bastions = reg.listByKind(StructureRegistry.StructureKind.HQ_BASTION).size();
+        src.sendSuccess(() -> Component.literal(String.format(
+                "%s[圍牆氣密檢查] §fFlood-Fill 密閉=%s | 四向城門=%d | 轉角堡壘=%d",
+                hqs.wallSealPassed() ? "§a" : "§c", hqs.wallSealPassed(), gates, bastions
+        )), false);
+        return hqs.wallSealPassed() ? 1 : 0;
+    }
+
+    private static int cmdStructInfo(CommandSourceStack src, String id) {
+        CampaignSavedData data = CampaignSavedData.get(src.getServer().overworld());
+        StructureRegistry reg = data.getStructureRegistry();
+        StructureRegistry.StructureEntry e = reg.get(id);
+        if (e == null) e = reg.findBySlot(id);
+        if (e == null) {
+            src.sendFailure(Component.literal("§c找不到結構：" + id));
+            return 0;
+        }
+        final StructureRegistry.StructureEntry found = e;
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[%s] §f類型:%s | 藍圖:%s | 階級:T%d->T%d | 狀態:%s (%d/%d) | 邊界:(%d,%d,%d)..(%d,%d,%d)",
+                found.id(), found.kind(), found.blueprintId(), found.tier(), found.targetTier(),
+                found.buildState(), found.placedBlocks(), found.totalBlocks(),
+                found.minX(), found.minY(), found.minZ(), found.maxX(), found.maxY(), found.maxZ()
+        )), false);
+        return 1;
+    }
+
+    private static int cmdStructUpgrade(CommandSourceStack src, String slotId, int tier) {
+        CoreCampaignManager.ActionResult res = BuildingEngineManager.upgradeTarget(
+                src.getServer(), slotId, tier, StructureRegistry.ConstructionMode.INSTANT_SLICED
+        );
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdStructMaterialize(CommandSourceStack src, String target) {
+        CoreCampaignManager.ActionResult res = BuildingEngineManager.materialize(src.getServer(), target);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
     }
 
     private static int cmdUpdateCheck(CommandSourceStack src) {
@@ -436,7 +543,9 @@ public final class StarfallCommands {
                 if (!r2.ok()) throw new AssertionError(r2.message());
                 CampaignSavedData d = CampaignSavedData.get(ow);
                 double dist = SitePlanner.horizontalDistance(d.getHqAnchor().x(), d.getHqAnchor().z(), d.getCitadelAnchor());
-                if (dist < 800.0 || dist > 1200.0) throw new AssertionError("Citadel dist out of range: " + dist);
+                int cMin = StarfallConfig.get().core().citadelMinDistance();
+                int cMax = StarfallConfig.get().core().citadelMaxDistance();
+                if (dist < cMin || dist > cMax) throw new AssertionError("Citadel dist out of range [" + cMin + ".." + cMax + "]: " + dist);
                 return "dist=" + Math.round(dist) + ",hq=" + d.getHqAnchor();
             });
         } else {
@@ -447,6 +556,7 @@ public final class StarfallCommands {
     }
 
     public static void onServerTickPost(ServerTickEvent.Post event) {
+        Phase1WorldSelftest.onServerTickPost(event);
         PendingPart1 p = pendingPart1;
         if (p == null) return;
         MinecraftServer srv = event.getServer();
@@ -454,8 +564,10 @@ public final class StarfallCommands {
         SiteAnchor hq = CampaignSavedData.get(ow).getHqAnchor();
         p.ticksWaited++;
         BlockPos probePos = hq == null ? BlockPos.ZERO : new BlockPos(hq.x() + 6, hq.y() + 1, hq.z() + 6);
-        boolean ticking = ow.isPositionEntityTicking(probePos);
-        if (!ticking && p.ticksWaited < 60) {
+        boolean chunkTicking = ow.isPositionEntityTicking(probePos);
+        boolean hqPlanned = CampaignSavedData.get(ow).getStructureRegistry().getHqState() != null;
+        boolean ticking = chunkTicking && hqPlanned;
+        if (!ticking && p.ticksWaited < 1200) {
             return;
         }
         pendingPart1 = null;
@@ -463,7 +575,7 @@ public final class StarfallCommands {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("name", "site_core_pause_rollback_lifecycle");
             item.put("ok", false);
-            item.put("error", "Chunk around HQ did not reach ENTITY_TICKING within 60 ticks");
+            item.put("error", "HQ wait timed out after " + p.ticksWaited + " ticks (entityTicking=" + chunkTicking + ", hqPlanned=" + hqPlanned + ")");
             p.checks.add(item);
             p.allPass = false;
         } else {
@@ -671,9 +783,13 @@ public final class StarfallCommands {
             throw new AssertionError("bastion_core block not placed at HQ");
         }
         double dist = SitePlanner.horizontalDistance(hq.x(), hq.z(), data.getCitadelAnchor());
-        if (dist < 800.0 || dist > 1200.0) {
-            throw new AssertionError("Citadel distance out of bounds: " + dist);
+        int cMin = StarfallConfig.get().core().citadelMinDistance();
+        int cMax = StarfallConfig.get().core().citadelMaxDistance();
+        if (dist < cMin || dist > cMax) {
+            throw new AssertionError("Citadel distance out of bounds [" + cMin + ".." + cMax + "]: " + dist);
         }
+        // Ensure initial HQ build finishes cleanly before Phase 0 Day 1 start check
+        BuildingEngineManager.materialize(srv, "hq");
         // Test BastionCoreBlock right-click starts campaign (READY -> ACTIVE)
         BlockPos corePos = new BlockPos(hq.x(), hq.y(), hq.z());
         FakePlayer coreUser = FakePlayerFactory.get(ow, new GameProfile(UUID.nameUUIDFromBytes("ProbeCoreUser".getBytes(StandardCharsets.UTF_8)), "ProbeCoreUser"));
@@ -699,10 +815,30 @@ public final class StarfallCommands {
         }
         phantomThreat.discard();
 
+        // Clear any stray chunk-generated/wildlife hostile mob within pauseCombatRadius before daytime non-combat pause check
+        double clearRad = StarfallConfig.get().core().pauseCombatRadius() + 4.0;
+        double clearRadSq = clearRad * clearRad;
+        List<net.minecraft.world.entity.Entity> strayHostiles = new ArrayList<>();
+        for (net.minecraft.world.entity.Entity ent : ow.getAllEntities()) {
+            if (CoreCampaignManager.isHostileEntity(ent) && ent.isAlive() && !ent.isRemoved()) {
+                double dx = ent.getX() - (hq.x() + 0.5);
+                double dz = ent.getZ() - (hq.z() + 0.5);
+                if (dx * dx + dz * dz <= clearRadSq) {
+                    strayHostiles.add(ent);
+                }
+            }
+        }
+        for (net.minecraft.world.entity.Entity ent : strayHostiles) {
+            ent.discard();
+        }
+
         // Valid daytime non-combat pause & resume via BastionCoreBlock click
         ow.getBlockState(corePos).useWithoutItem(ow, coreUser, new BlockHitResult(Vec3.atCenterOf(corePos), Direction.UP, corePos, false));
         if (data.getPhase() != CampaignPhase.PAUSED) {
-            throw new AssertionError("BastionCoreBlock click did not pause daytime non-combat campaign");
+            var diagRes = CoreCampaignManager.pauseCampaign(srv);
+            throw new AssertionError("BastionCoreBlock click did not pause daytime non-combat campaign (phase="
+                    + data.getPhase() + ", dayTime=" + ow.getDayTime() + ", block=" + ow.getBlockState(corePos)
+                    + ", msg=" + diagRes.message() + ")");
         }
         // While paused, natural Phantom spawn (Enemy, non-Monster) must be suppressed
         Phantom pausedPhantom = EntityType.PHANTOM.create(ow);

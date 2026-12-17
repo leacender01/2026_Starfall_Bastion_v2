@@ -25,6 +25,15 @@ from utils import (  # noqa: E402
 )
 
 PURE_JAVA_SOURCES = [
+    "com/starfall/bastion/building/BlueprintManifest.java",
+    "com/starfall/bastion/building/BuildingConfig.java",
+    "com/starfall/bastion/building/CompoundLayoutPlanner.java",
+    "com/starfall/bastion/building/DawnDiffCodec.java",
+    "com/starfall/bastion/building/RoadNetworkPlanner.java",
+    "com/starfall/bastion/building/StructureRegistry.java",
+    "com/starfall/bastion/building/TerrainGrid.java",
+    "com/starfall/bastion/building/TerrainSiteScanner.java",
+    "com/starfall/bastion/building/WorldLayoutPlanner.java",
     "com/starfall/bastion/config/StarfallConfig.java",
     "com/starfall/bastion/core/DownedLogic.java",
     "com/starfall/bastion/core/RulePredicates.java",
@@ -59,7 +68,7 @@ def _find_gson_jar() -> str:
     raise FileNotFoundError("Could not locate gson jar in local libraries")
 
 
-def run_unit_tests() -> int:
+def run_unit_tests(dump_overview_path: str | None = None) -> int:
     t0 = time.perf_counter()
     javac_exe = find_jdk21_bin("javac")
     java_exe = find_jdk21_bin("java")
@@ -100,29 +109,50 @@ def run_unit_tests() -> int:
             return cproc.returncode
 
         cp = os.pathsep.join([out_dir.resolve().as_posix(), gson_jar])
-        rproc = subprocess.run(
-            [java_exe, "-ea", "-cp", cp, "com.starfall.bastion.Phase0UnitTests"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-        if rproc.stdout:
-            print(rproc.stdout.strip())
-        if rproc.stderr:
-            print(rproc.stderr.strip(), file=sys.stderr)
+        rc = 0
+        if dump_overview_path:
+            rproc = subprocess.run(
+                [java_exe, "-ea", "-cp", cp, "com.starfall.bastion.Phase1UnitTests", "--dump-overview", dump_overview_path],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            if rproc.stdout:
+                print(rproc.stdout.strip())
+            if rproc.stderr:
+                print(rproc.stderr.strip(), file=sys.stderr)
+            return rproc.returncode
+        for main_cls in ("com.starfall.bastion.Phase0UnitTests", "com.starfall.bastion.Phase1UnitTests"):
+            rproc = subprocess.run(
+                [java_exe, "-ea", "-cp", cp, main_cls],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            if rproc.stdout:
+                print(rproc.stdout.strip())
+            if rproc.stderr:
+                print(rproc.stderr.strip(), file=sys.stderr)
+            if rproc.returncode != 0:
+                rc = rproc.returncode
+                break
         elapsed = time.perf_counter() - t0
-        print(f"[TIMING] pure-Java unit suite finished in {elapsed:.2f}s (exit={rproc.returncode})")
-        return rproc.returncode
+        print(f"[TIMING] pure-Java unit suite finished in {elapsed:.2f}s (exit={rc})")
+        return rc
     finally:
         if os.path.exists(win_long_path(out_dir)):
             shutil.rmtree(win_long_path(out_dir), ignore_errors=True)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    import argparse
     configure_utf8_stdio()
-    _ = argv
-    return run_unit_tests()
+    parser = argparse.ArgumentParser(description="Run Starfall Phase 0/1 pure-Java unit tests.")
+    parser.add_argument("--dump-overview", default=None, help="Dump layout/road overview JSON to this path instead of tests.")
+    args = parser.parse_args(argv)
+    return run_unit_tests(dump_overview_path=args.dump_overview)
 
 
 if __name__ == "__main__":

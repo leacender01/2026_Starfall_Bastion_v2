@@ -1,0 +1,193 @@
+{
+  "id": "json/sea_pier_dock",
+  "format": "json",
+  "category": "parts",
+  "size": [
+    15,
+    7,
+    15
+  ],
+  "groundY": 1,
+  "palette": {
+    "S": "create:industrial_iron_block",
+    "D": "factory_blocks:large_plating",
+    "F": "mcwfences:panelled_metal_fence",
+    "L": "chipped:hazard_orange_concrete",
+    "G": "minecraft:light[level=13]"
+  },
+  "boxes": [
+    {
+      "min": [
+        0,
+        0,
+        0
+      ],
+      "max": [
+        0,
+        1,
+        0
+      ],
+      "block": "S"
+    },
+    {
+      "min": [
+        14,
+        0,
+        0
+      ],
+      "max": [
+        14,
+        1,
+        0
+      ],
+      "block": "S"
+    },
+    {
+      "min": [
+        0,
+        0,
+        14
+      ],
+      "max": [
+        0,
+        1,
+        14
+      ],
+      "block": "S"
+    },
+    {
+      "min": [
+        14,
+        0,
+        14
+      ],
+      "max": [
+        14,
+        1,
+        14
+      ],
+      "block": "S"
+    },
+    {
+      "min": [
+        0,
+        1,
+        0
+      ],
+      "max": [
+        14,
+        1,
+        14
+      ],
+      "block": "D"
+    },
+    {
+      "min": [
+        0,
+        1,
+        0
+      ],
+      "max": [
+        14,
+        1,
+        0
+      ],
+      "block": "L"
+    },
+    {
+      "min": [
+        0,
+        1,
+        14
+      ],
+      "max": [
+        14,
+        1,
+        14
+      ],
+      "block": "L"
+    },
+    {
+      "min": [
+        0,
+        2,
+        0
+      ],
+      "max": [
+        0,
+        2,
+        14
+      ],
+      "block": "F"
+    },
+    {
+      "min": [
+        14,
+        2,
+        0
+      ],
+      "max": [
+        14,
+        2,
+        14
+      ],
+      "block": "F"
+    },
+    {
+      "min": [
+        3,
+        4,
+        3
+      ],
+      "max": [
+        3,
+        4,
+        3
+      ],
+      "block": "G"
+    },
+    {
+      "min": [
+        11,
+        4,
+        11
+      ],
+      "max": [
+        11,
+        4,
+        11
+      ],
+      "block": "G"
+    }
+  ],
+  "sockets": [
+    {
+      "name": "harbor_north",
+      "face": "north",
+      "pos": [
+        7,
+        1,
+        0
+      ],
+      "size": [
+        7,
+        4
+      ],
+      "socketType": "road"
+    },
+    {
+      "name": "harbor_south",
+      "face": "south",
+      "pos": [
+        7,
+        1,
+        14
+      ],
+      "size": [
+        7,
+        4
+      ],
+      "socketType": "road"
+    }
+  ]
+}

@@ -7,8 +7,8 @@
   "reviveDurationSeconds": 5,
   "selfReviveCooldownSeconds": 180,
   "selfReviveHealHp": 8.0,
-  "citadelMinDistance": 800,
-  "citadelMaxDistance": 1200,
+  "citadelMinDistance": 2200,
+  "citadelMaxDistance": 3000,
   "startingCredits": 120,
   "startingTechCores": 0,
   "difficulties": {

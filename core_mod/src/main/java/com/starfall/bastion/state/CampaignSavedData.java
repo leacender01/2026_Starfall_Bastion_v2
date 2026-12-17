@@ -1,5 +1,6 @@
 package com.starfall.bastion.state;
 
+import com.starfall.bastion.building.StructureRegistry;
 import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.core.DownedLogic;
 import net.minecraft.core.HolderLookup;
@@ -55,6 +56,10 @@ public final class CampaignSavedData extends SavedData {
     private final LedgerState ledger = new LedgerState();
     private final DawnSnapshotRingBuffer dawnSnapshots;
     private final DownedLogic downedLogic = new DownedLogic();
+    private final StructureRegistry structureRegistry = new StructureRegistry();
+    private int pendingDawnRestoreDay = 0;
+    private final java.util.Set<Long> trackedStructureDirtyCoords = new java.util.LinkedHashSet<>();
+    private final Map<Long, String> postDawnDirtyOriginals = new LinkedHashMap<>();
     private final Map<UUID, RelicCrateRecord> relicCrates = new LinkedHashMap<>();
     private final Map<UUID, PendingRollback> pendingRollbacks = new LinkedHashMap<>();
 
@@ -226,6 +231,53 @@ public final class CampaignSavedData extends SavedData {
         }
     }
 
+    public StructureRegistry getStructureRegistry() {
+        return structureRegistry;
+    }
+
+    public int getPendingDawnRestoreDay() {
+        return pendingDawnRestoreDay;
+    }
+
+    public void setPendingDawnRestoreDay(int day) {
+        this.pendingDawnRestoreDay = Math.max(0, day);
+        setDirty();
+    }
+
+    public java.util.Set<Long> getTrackedStructureDirtyCoords() {
+        return Collections.unmodifiableSet(trackedStructureDirtyCoords);
+    }
+
+    public void addTrackedStructureDirtyCoord(long packedBlockPos) {
+        if (trackedStructureDirtyCoords.add(packedBlockPos)) {
+            setDirty();
+        }
+    }
+
+    public void setTrackedStructureDirtyCoords(java.util.Collection<Long> coords) {
+        trackedStructureDirtyCoords.clear();
+        if (coords != null) trackedStructureDirtyCoords.addAll(coords);
+        setDirty();
+    }
+
+    public Map<Long, String> getPostDawnDirtyOriginals() {
+        return Collections.unmodifiableMap(postDawnDirtyOriginals);
+    }
+
+    public void putPostDawnDirtyOriginal(long packedBlockPos, String blockSpec) {
+        String spec = blockSpec == null || blockSpec.isEmpty() ? "minecraft:air" : blockSpec;
+        if (postDawnDirtyOriginals.putIfAbsent(packedBlockPos, spec) == null) {
+            setDirty();
+        }
+    }
+
+    public void clearPostDawnDirtyOriginals() {
+        if (!postDawnDirtyOriginals.isEmpty()) {
+            postDawnDirtyOriginals.clear();
+            setDirty();
+        }
+    }
+
     // --- NBT Serialization ---
 
     @Override
@@ -356,6 +408,18 @@ public final class CampaignSavedData extends SavedData {
             pendList.add(pt);
         }
         tag.put("pendingRollbacks", pendList);
+
+        tag.putInt("pendingDawnRestoreDay", pendingDawnRestoreDay);
+        tag.putByteArray("structureRegistryGz", structureRegistry.toCompressedBytes());
+        tag.putLongArray("trackedDirtyCoords", trackedStructureDirtyCoords.stream().mapToLong(Long::longValue).toArray());
+        ListTag pdList = new ListTag();
+        for (Map.Entry<Long, String> e : postDawnDirtyOriginals.entrySet()) {
+            CompoundTag pt = new CompoundTag();
+            pt.putLong("pos", e.getKey());
+            pt.putString("spec", e.getValue());
+            pdList.add(pt);
+        }
+        tag.put("postDawnDirtyOriginals", pdList);
 
         return tag;
     }
@@ -492,6 +556,23 @@ public final class CampaignSavedData extends SavedData {
                     Math.max(0L, pt.getLong("credits")),
                     pt.getByteArray("data")
             ));
+        }
+
+        data.pendingDawnRestoreDay = Math.max(0, tag.getInt("pendingDawnRestoreDay"));
+        if (tag.contains("structureRegistryGz", Tag.TAG_BYTE_ARRAY)) {
+            data.structureRegistry.loadCompressedBytes(tag.getByteArray("structureRegistryGz"));
+        }
+        data.trackedStructureDirtyCoords.clear();
+        if (tag.contains("trackedDirtyCoords", Tag.TAG_LONG_ARRAY)) {
+            for (long v : tag.getLongArray("trackedDirtyCoords")) {
+                data.trackedStructureDirtyCoords.add(v);
+            }
+        }
+        data.postDawnDirtyOriginals.clear();
+        ListTag pdList = tag.getList("postDawnDirtyOriginals", Tag.TAG_COMPOUND);
+        for (int i = 0; i < pdList.size(); i++) {
+            CompoundTag pt = pdList.getCompound(i);
+            data.postDawnDirtyOriginals.put(pt.getLong("pos"), pt.getString("spec"));
         }
 
         return data;

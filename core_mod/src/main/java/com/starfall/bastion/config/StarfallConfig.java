@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.starfall.bastion.building.BuildingConfig;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -74,7 +75,8 @@ public final class StarfallConfig {
             CoreRules core,
             SpawnRules spawns,
             RecipeFilterRules recipeFilters,
-            LootRules loot
+            LootRules loot,
+            BuildingConfig buildings
     ) {}
 
     public record ReloadResult(boolean ok, List<String> loadedFiles, List<String> errors) {}
@@ -102,7 +104,7 @@ public final class StarfallConfig {
         diffs.put("apocalypse", new DifficultyPreset("末日極端 (Apocalypse)", 2.2, 1.75, 1.4));
 
         CoreRules core = new CoreRules(
-                1000, 3, 12500, 48, 75, 5, 180, 8.0f, 800, 1200, 120L, 0L,
+                1000, 3, 12500, 48, 75, 5, 180, 8.0f, 2200, 3000, 120L, 0L,
                 Collections.unmodifiableMap(diffs)
         );
         SpawnRules spawns = new SpawnRules(
@@ -139,7 +141,7 @@ public final class StarfallConfig {
                 Set.of("minecraft:rotten_flesh", "minecraft:bone", "minecraft:string", "minecraft:spider_eye"),
                 List.of("minecraft:iron_", "minecraft:leather_", "minecraft:chainmail_", "minecraft:golden_", "minecraft:wooden_", "minecraft:stone_", "create:", "createbigcannons:", "ritchiesprojectilelib:")
         );
-        return new Snapshot(core, spawns, rf, loot);
+        return new Snapshot(core, spawns, rf, loot, BuildingConfig.defaults());
     }
 
     public static synchronized ReloadResult reload(Path starfallConfigDir) {
@@ -159,6 +161,7 @@ public final class StarfallConfig {
         SpawnRules spawns = prev.spawns();
         RecipeFilterRules rf = prev.recipeFilters();
         LootRules loot = prev.loot();
+        BuildingConfig buildings = prev.buildings();
 
         try {
             Path p = starfallConfigDir.resolve("core.json");
@@ -204,8 +207,16 @@ public final class StarfallConfig {
             errors.add("loot.json: " + ex.getMessage());
         }
 
+        try {
+            Path p = starfallConfigDir.resolve("buildings.json");
+            buildings = BuildingConfig.loadOrCreate(p);
+            loaded.add("buildings.json");
+        } catch (Exception ex) {
+            errors.add("buildings.json: " + ex.getMessage());
+        }
+
         if (errors.isEmpty()) {
-            CURRENT = new Snapshot(core, spawns, rf, loot);
+            CURRENT = new Snapshot(core, spawns, rf, loot, buildings);
             return new ReloadResult(true, List.copyOf(loaded), List.of());
         }
         // Keep previous snapshot intact if ANY file failed to parse/validate

@@ -1,5 +1,12 @@
 package com.starfall.bastion.core;
 
+import com.starfall.bastion.building.BuildingConfig;
+import com.starfall.bastion.building.BuildingEngineManager;
+import com.starfall.bastion.building.DawnStructureRestoreService;
+import com.starfall.bastion.building.SlicedBuildScheduler;
+import com.starfall.bastion.building.StructureRegistry;
+import com.starfall.bastion.building.TerrainGrid;
+import com.starfall.bastion.building.TerrainSiteScanner;
 import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.registry.StarfallRegistry;
 import com.starfall.bastion.state.CampaignPhase;
@@ -245,11 +252,12 @@ public final class CoreCampaignManager {
             sp.fallDistance = 0.0f;
         }
         data.setDirty();
+        BuildingEngineManager.beginInitialCampaignBuild(server, data);
 
         double dist = SitePlanner.horizontalDistance(hq.x(), hq.z(), cit);
         String msg = String.format(
                 "§a[基地定址完成] §f模式：%s | 難度：%s | 核心座標：(%d, %d, %d) | 敵主堡距離：%.0fm。"
-                        + "請右鍵核心方塊或輸入 §e/starfall core start §f啟動 Day 1！",
+                        + "正在以 <3ms/tick 無感分幀施工基地與戰備公路，完工後右鍵核心或輸入 §e/starfall core start §f啟動 Day 1！",
                 data.getTerrainMode().zhLabel(), data.getDifficulty().zhLabel(),
                 hq.x(), hq.y(), hq.z(), dist
         );
@@ -262,6 +270,12 @@ public final class CoreCampaignManager {
         CampaignSavedData data = CampaignSavedData.get(overworld);
         if (data.getPhase() != CampaignPhase.READY) {
             return new ActionResult(false, "僅限核心待啟動狀態 (READY) 可啟動戰役，目前：" + data.getPhase().zhLabel());
+        }
+        StructureRegistry.HqCompoundState hqState = data.getStructureRegistry().getHqState();
+        if (hqState == null || !hqState.hqBuildComplete()
+                || BuildingEngineManager.getScheduler().hasCategory(SlicedBuildScheduler.JobCategory.HQ_BUILD)) {
+            int pct = hqState == null ? 0 : hqState.progressPercent();
+            return new ActionResult(false, "基地仍在分幀施工中 (" + pct + "%)，請等待施工 100% 完工後再啟動 Day 1。");
         }
         int maxHp = StarfallConfig.get().core().coreMaxHp();
         data.setCoreHp(maxHp, maxHp);
@@ -481,9 +495,10 @@ public final class CoreCampaignManager {
                 data.getLedger().getTeamTechCores(),
                 data.getLedger().snapshotPlayerCredits(),
                 playerNbts,
-                List.of()
+                data.getStructureRegistry().captureStructureStateTokens()
         );
         data.getDawnSnapshots().push(snap);
+        DawnStructureRestoreService.captureDawn(server.overworld(), data, dayNumber);
         data.setDirty();
     }
 
@@ -542,25 +557,29 @@ public final class CoreCampaignManager {
 
     private static void planCandidateSite(ServerLevel overworld, CampaignSavedData data, TerrainMode mode) {
         StarfallConfig.CoreRules cfg = StarfallConfig.get().core();
-        SitePlanner.PlannedCoordinates planned = SitePlanner.planCoordinates(
+        TerrainGrid grid = BuildingEngineManager.createBackgroundTerrainGrid(overworld);
+        TerrainSiteScanner.SiteCandidate cand = TerrainSiteScanner.findBestSite(
                 overworld.getSeed(),
                 data.getRerollNonce(),
                 mode,
                 cfg.citadelMinDistance(),
-                cfg.citadelMaxDistance()
+                cfg.citadelMaxDistance(),
+                StarfallConfig.get().buildings(),
+                grid
         );
-        int y = sampleSurfaceY(overworld, planned.hqX(), planned.hqZ(), mode);
-        data.setHqAnchor(new SiteAnchor(planned.hqX(), y, planned.hqZ()));
-        data.setCitadelAnchor(new CitadelAnchor(planned.citadelX(), planned.citadelZ()));
+        int y = sampleSurfaceY(overworld, cand.hq().x(), cand.hq().z(), mode);
+        data.setHqAnchor(new SiteAnchor(cand.hq().x(), y, cand.hq().z()));
+        data.setCitadelAnchor(cand.citadel());
     }
 
     private static int sampleSurfaceY(ServerLevel level, int x, int z, TerrainMode mode) {
+        BuildingConfig bcfg = StarfallConfig.get().buildings();
+        int minSafe = Math.max(bcfg.minCutY() + 2, level.getMinBuildHeight() + 4);
+        if (mode == TerrainMode.SEA) {
+            return Math.max(bcfg.seaDeckY(), minSafe);
+        }
         level.getChunk(x >> 4, z >> 4);
         int h = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-        int minSafe = level.getMinBuildHeight() + 4;
-        if (mode == TerrainMode.SEA) {
-            return Math.max(64, Math.max(minSafe, h));
-        }
         return Math.max(minSafe, h);
     }
 
@@ -597,8 +616,15 @@ public final class CoreCampaignManager {
                 line = String.format("§b[選址待機] §f%s (%s) | 難度:%s | /starfall site confirm 定址",
                         data.getTerrainMode().zhLabel(), coord, data.getDifficulty().zhLabel());
             } else if (data.getPhase() == CampaignPhase.READY) {
-                line = String.format("§e[核心待啟動] §f難度:%s | 右鍵核心或 /starfall core start 開始 Day 1",
-                        data.getDifficulty().zhLabel());
+                StructureRegistry.HqCompoundState hqState = data.getStructureRegistry().getHqState();
+                if (hqState == null || !hqState.hqBuildComplete()) {
+                    int pct = hqState == null ? 0 : hqState.progressPercent();
+                    line = String.format("§b[基地施工中] §f%d%% (%s) | 完工後可啟動 Day 1",
+                            pct, data.getTerrainMode().zhLabel());
+                } else {
+                    line = String.format("§e[核心待啟動] §f難度:%s | 右鍵核心或 /starfall core start 開始 Day 1",
+                            data.getDifficulty().zhLabel());
+                }
             } else {
                 long credits = data.getLedger().getCredits(sp.getUUID());
                 long cores = data.getLedger().getTeamTechCores();
@@ -624,6 +650,7 @@ public final class CoreCampaignManager {
     public static boolean isOverworldHostileFrozen(Level level) {
         if (!(level instanceof ServerLevel sl)) return false;
         CampaignSavedData data = CampaignSavedData.get(sl.getServer().overworld());
+        if (data.getPendingDawnRestoreDay() > 0) return true;
         CampaignPhase p = data.getPhase();
         return p == CampaignPhase.STAGING || p == CampaignPhase.READY || p == CampaignPhase.PAUSED;
     }

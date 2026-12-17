@@ -4,6 +4,7 @@
   "package": "com.starfall.bastion.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "ChunkMapUnloadLivelockMixin",
     "CreateObbNullGuardMixin",
     "MffsProjectorLightDeadlockMixin",
     "MffsInterdictionThreadGuardMixin",

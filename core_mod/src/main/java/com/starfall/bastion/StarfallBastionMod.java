@@ -1,5 +1,8 @@
 package com.starfall.bastion;
 
+import com.starfall.bastion.building.BuildingEngineManager;
+import com.starfall.bastion.building.DawnStructureRestoreService;
+import com.starfall.bastion.building.StructureProtectionHandler;
 import com.starfall.bastion.client.StarfallClientSetup;
 import com.starfall.bastion.client.StarfallDownedClientState;
 import com.starfall.bastion.command.StarfallCommands;
@@ -60,6 +63,15 @@ public final class StarfallBastionMod {
         gameBus.addListener(CoreCampaignManager::onPlayerLoggedIn);
         gameBus.addListener(EventPriority.HIGH, CoreCampaignManager::onStagingDamageGuard);
         gameBus.addListener(CoreCampaignManager::onServerTickPost);
+
+        DawnStructureRestoreService.registerHook();
+        gameBus.addListener(EventPriority.LOW, BuildingEngineManager::onServerStarted);
+        gameBus.addListener(BuildingEngineManager::onServerStopping);
+        gameBus.addListener(BuildingEngineManager::onServerTickPost);
+        gameBus.addListener(EventPriority.HIGH, StructureProtectionHandler::onBlockBreak);
+        gameBus.addListener(EventPriority.LOW, DawnStructureRestoreService::onBlockPlace);
+        gameBus.addListener(EventPriority.LOW, DawnStructureRestoreService::onBlockBreak);
+        gameBus.addListener(EventPriority.LOW, DawnStructureRestoreService::onExplosionDetonate);
 
         gameBus.addListener(DownedAndRelicManager::onServerStarted);
         gameBus.addListener(DownedAndRelicManager::onPlayerLoggedIn);
