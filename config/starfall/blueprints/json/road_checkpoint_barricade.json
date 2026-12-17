@@ -1,0 +1,193 @@
+{
+  "id": "json/road_checkpoint_barricade",
+  "format": "json",
+  "category": "roadforts",
+  "size": [
+    11,
+    5,
+    7
+  ],
+  "groundY": 0,
+  "palette": {
+    "B": "ae2:sky_stone_brick",
+    "I": "create:industrial_iron_block",
+    "H": "fcp:hesco_sand",
+    "W": "superbwarfare:barbed_wire",
+    "L": "minecraft:light[level=12]"
+  },
+  "boxes": [
+    {
+      "min": [
+        0,
+        0,
+        0
+      ],
+      "max": [
+        10,
+        0,
+        6
+      ],
+      "block": "B"
+    },
+    {
+      "min": [
+        0,
+        1,
+        0
+      ],
+      "max": [
+        1,
+        3,
+        6
+      ],
+      "block": "I"
+    },
+    {
+      "min": [
+        9,
+        1,
+        0
+      ],
+      "max": [
+        10,
+        3,
+        6
+      ],
+      "block": "I"
+    },
+    {
+      "min": [
+        0,
+        4,
+        0
+      ],
+      "max": [
+        10,
+        4,
+        6
+      ],
+      "block": "I"
+    },
+    {
+      "min": [
+        2,
+        1,
+        0
+      ],
+      "max": [
+        3,
+        1,
+        0
+      ],
+      "block": "H"
+    },
+    {
+      "min": [
+        7,
+        1,
+        0
+      ],
+      "max": [
+        8,
+        1,
+        0
+      ],
+      "block": "H"
+    },
+    {
+      "min": [
+        2,
+        1,
+        6
+      ],
+      "max": [
+        3,
+        1,
+        6
+      ],
+      "block": "H"
+    },
+    {
+      "min": [
+        7,
+        1,
+        6
+      ],
+      "max": [
+        8,
+        1,
+        6
+      ],
+      "block": "H"
+    },
+    {
+      "min": [
+        0,
+        5,
+        0
+      ],
+      "max": [
+        1,
+        5,
+        0
+      ],
+      "block": "W"
+    },
+    {
+      "min": [
+        9,
+        5,
+        6
+      ],
+      "max": [
+        10,
+        5,
+        6
+      ],
+      "block": "W"
+    },
+    {
+      "min": [
+        5,
+        3,
+        3
+      ],
+      "max": [
+        5,
+        3,
+        3
+      ],
+      "block": "L"
+    }
+  ],
+  "sockets": [
+    {
+      "name": "road_north",
+      "face": "north",
+      "pos": [
+        5,
+        0,
+        0
+      ],
+      "size": [
+        5,
+        4
+      ],
+      "socketType": "road"
+    },
+    {
+      "name": "road_south",
+      "face": "south",
+      "pos": [
+        5,
+        0,
+        6
+      ],
+      "size": [
+        5,
+        4
+      ],
+      "socketType": "road"
+    }
+  ]
+}

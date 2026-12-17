@@ -54,7 +54,7 @@ hash = "8e583ac5bffa5f59fca9e4671b190cdb45858a6505f22e0e9c7d67a712b7fde4"
 
 [[files]]
 file = "config/starfall_build_meta.json"
-hash = "6d9419e569558320d99319fd8924c7348c4d18068c3589ba8549cde6c5c68119"
+hash = "bbf3d5df87348a95c50436e6885a67a8313a8281b99cd7e7f5e5d1e51e54c071"
 
 [[files]]
 file = "config/superbwarfare-server.toml"
@@ -123,8 +123,12 @@ file = "config/sound_physics_remastered/soundphysics.properties"
 hash = "59f0776e81f4495f505298e5659f354c2e3df0ada6ab40befd70cf84d7e03bd8"
 
 [[files]]
+file = "config/starfall/buildings.json"
+hash = "0a2b5b3fe09c2782ae6437019ecbd32026e2083be737966ed2549a733aeb28b4"
+
+[[files]]
 file = "config/starfall/core.json"
-hash = "f8c4faec55a8fee3da858089b44563fa8cd233f435ab44a719dce3f1de26f694"
+hash = "754d4b2ef655175ef71bfd5fdb54b3eda6b8806860f3357dcfa98fdcb6412e98"
 
 [[files]]
 file = "config/starfall/loot.json"
@@ -137,6 +141,1066 @@ hash = "5a9bf0b1b15d3462193f4c80d92b423b49f31a64c6e785b16e3eabf57df3a388"
 [[files]]
 file = "config/starfall/spawns.json"
 hash = "8f57562956f5d9f12c0c0b5716525e2c174ac4476b3b64b3fb1ded6cd9c5244c"
+
+[[files]]
+file = "config/starfall/blueprints/manifest.json"
+hash = "968aa1aab28e343e45f24a4c5dd29e491753a2c97890b31fd76158344e25dcd8"
+
+[[files]]
+file = "config/starfall/blueprints/json/road_checkpoint_barricade.json"
+hash = "e2074b6589f54965341b2b781e4bf8d637b67bc4882b34087553ded82daea471"
+
+[[files]]
+file = "config/starfall/blueprints/json/sea_pier_dock.json"
+hash = "ff80a44edac6debb28e322218efe7e3e91c8a2d650cdceacb98cef53ac3c36a3"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/archetypes/apex_bio_hive_crater_poi.nbt"
+hash = "0990414ad2a5d339799c2c299026db6ca8f41dd9b75466e2f1b2a85ce05b7016"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/archetypes/crashed_dropship_poi.nbt"
+hash = "956132f31bf05fbe3f5d62bbe8807179bc7c91aafd1968b83e964bd98b4ef2b3"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/archetypes/open_pit_gantry_mine.nbt"
+hash = "7735c99fb40792b090845ccd3a32c9e4e7067753c239051f8f5ffb2bc1557e60"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/archetypes/steel_truss_bridge_checkpoint.nbt"
+hash = "a2902649780bbe79c98ca8bc90b7802c260ba362c45a8c0bb2c0160cff8d1955"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/archetypes/subterranean_radar_lab_poi.nbt"
+hash = "3213f3211f199fd1242450ba861272f86575e194fa46b1c051d915f9dde75d6d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t0.nbt"
+hash = "279ff8cfdd469e00b4585d8b78009b7bbe6a2654e54442e86ae129a875b15562"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t1.nbt"
+hash = "aa1b3889399781f84073dc33ce35b90a71e25444bf27f7cd661bfb384b8ed0d8"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t2.nbt"
+hash = "f4a2e6f05b2b1efb075479328829c246e8a3dbf5dec5bf3db4ef765c6c8dc6d8"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t3.nbt"
+hash = "6a7bf63e3ff4e96d78856406f90fd9d76094dafc01a456716dc32a2bb0560991"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/airpad_radar_t0.nbt"
+hash = "8ee44ed5655cd3f0f5168a10224a1519bec4546fdd53bfad967acd1d278acc30"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/airpad_radar_t1.nbt"
+hash = "e130b8103388fc944eaa7949d47eefd25daaea523f5bc233ded18b0bda65bcdf"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/airpad_radar_t2.nbt"
+hash = "aa2c24badf067d342aa2c7a8bf43482a5a7f3110d4e23af876d95b3d6438a4e7"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/airpad_radar_t3.nbt"
+hash = "6e3ff457bdb5baf54c7842105fefda81168693046582a0d8cb51e12114bd6f40"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/arms_logistics_t0.nbt"
+hash = "fb2e45f1af6402400e518635a261053dd695d08e86358bbee416988eb94ab814"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/arms_logistics_t1.nbt"
+hash = "59a6876fc7fed42d68d1f6db859a556fc9c18b482762a8185af690682a004613"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/arms_logistics_t2.nbt"
+hash = "21eb41fdc756b093c89f2586257e5ed01a524971b0c08541d80c9d4c7240b9c3"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/arms_logistics_t3.nbt"
+hash = "89e0fa42bebe32f14693dd71a91a0437fd402eae19b2ee3a02b36c9f0d8a9f85"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/arms_logistics_t4.nbt"
+hash = "bb1122930b99e4b2515f657323cf280614ff092e17b77fdc259251f557f930ab"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/arms_logistics_t5.nbt"
+hash = "aadf78b50a90314e1ddbf125fae2b5106f03b2d8c650d9abd4b5b59bafb4c5a6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/barracks_quarters_t0.nbt"
+hash = "a50d4b9712d3e070f8f390f1a298b6cf7c1521897d4628f3e7f6bda0c7f5778c"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/barracks_quarters_t1.nbt"
+hash = "791adcfc384f3f7cc643b0debd2e50280bd3b2bb23ff0d582912fcc5951a88d1"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/barracks_quarters_t2.nbt"
+hash = "c6d928bf50b15a4b34f6c7be293899ddc047290ffeda03d4390887b4fea7d341"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/barracks_quarters_t3.nbt"
+hash = "1f6238f9c820cdd8d69992e9ff97edfeff84e2e3d393bdba4db0d651c4a94359"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/command_hub_t0.nbt"
+hash = "858f8cdbf8252eb5189d9aa86e502c1b4ef1a67078f5e32a40ca3cbf7b6bc399"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/command_hub_t1.nbt"
+hash = "1183ae219dae55bd784946f16c39b13332c35ebef1703818be924f782b932447"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/command_hub_t2.nbt"
+hash = "eed3d7cbc3801b264d4992ccdadb14f99727105ffa8617ba313bfe47b502596d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/command_hub_t3.nbt"
+hash = "1c19334c37b3e1b01d6a92f0030ecdd5a98b06812e81333168a46cd1fc4b7424"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/corner_bastion_t1.nbt"
+hash = "c728c41883a7fa47209a2cc01b4be9aa75e2083f0d899dfcb85e4c89db42f927"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/corner_bastion_t2.nbt"
+hash = "97e3c06b2bc92c9296d02e49ff98a0dacbcc16e83eaa298bba212b827102dc40"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/curtain_wall_segment_t1.nbt"
+hash = "c4d77c8b1b06f56ad486b681e274c7e38282991eb7c7cd80a4f8d4b43848a97f"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/curtain_wall_segment_t2.nbt"
+hash = "98f40e3bf075244209eb4c5e4185ff04c5dd14969f942dec74b7e30b1950346d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/field_hospital_t0.nbt"
+hash = "ef52a351d38570631bee2fe0f5fa557e49ea15d044e1600404bc54ee54f80163"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/field_hospital_t1.nbt"
+hash = "7792dd20cbf234acf8c4710e87ee185a10fa1836f1b453e18ab78561f5114a06"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/field_hospital_t2.nbt"
+hash = "e17ccf257b0e394b0e06e31678ed9d27bf1951bd176ca3e07beaab8910ae23f6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/field_hospital_t3.nbt"
+hash = "7811a505b2abe2bf095b45830054dd20c810c866c451e9546d355d93417aa71d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/fortress_gate_t1.nbt"
+hash = "2f5ab4cf3c58fca68c9276e324910d7705f0a47cf50c58a8012c51df83c160c8"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/fortress_gate_t2.nbt"
+hash = "53d6b01a666a61f157ba3e37b755715821655b88a3819017dd88ede0f0346986"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/gate_east_t1.nbt"
+hash = "465527e964bdbeb1b738173468f8f189adc341920d57cee39bd538c7ebc3aa7e"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/gate_east_t2.nbt"
+hash = "ebcd447467dd3abf475fb36b350dcde3eb9173b0cdc393abc9c995405d3534fa"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/gate_north_t1.nbt"
+hash = "4c5e1643d702c5dc9adf42f618e2c5d575bbd3422d4cd7cc6070d91c85737e15"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/gate_north_t2.nbt"
+hash = "d36aa22bc34c064f1dbca05bfabb53ea484266a44eb594253c830308eef46c7d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/gate_south_t1.nbt"
+hash = "2f5ab4cf3c58fca68c9276e324910d7705f0a47cf50c58a8012c51df83c160c8"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/gate_south_t2.nbt"
+hash = "53d6b01a666a61f157ba3e37b755715821655b88a3819017dd88ede0f0346986"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/gate_west_t1.nbt"
+hash = "de7ceddb781f61be3e694230643b2fbb7b1429aaeb643a352befb5a34006e314"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/gate_west_t2.nbt"
+hash = "3e272ba9b4c743de862f985c22066a95a6ce8c0b044a17c521096ea76a95168e"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/reactor_plant_t0.nbt"
+hash = "95112d36dbb0d8a8d684d4f02d8fbc3c231422e2cc9d4c6f21b066e644d59726"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/reactor_plant_t1.nbt"
+hash = "6d15f2ec8e29ac5bbf435b716036612a9c22ffaacb0847dc18624f416897047c"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/reactor_plant_t2.nbt"
+hash = "5a7671091e7fcebab547bcb6a44474df72fba6b180c4be71f51ef0572575f49d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t4/tile_0.nbt"
+hash = "0ab3b2e527cf5b99c90b495d7de7a4c463422bd1e6d5bbd472f8e134b1e7cdec"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t4/tile_1.nbt"
+hash = "e6cb969ff2b911394957e2bfbbf385b87c972de25ef4c9499f1540e13497a40f"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t4/tile_2.nbt"
+hash = "b832187c9dbb5a87d7717f81054e214ad97aefa50e3855beb161d53e8c27696e"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t4/tile_3.nbt"
+hash = "63bbbbf1c2dfc65d89fbbf76e031420f733471332eaa816220a79944c6dbe337"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t4/tile_4.nbt"
+hash = "6caf8d24ceb61043001091972e8f0fa1ea66857524cd47bfabc6a909cc7a86b4"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t5/tile_0.nbt"
+hash = "65c35d7006b10b0fa446b8008235990b5dddf0ea74a5dc67fb9cb8e5b0e9d807"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t5/tile_1.nbt"
+hash = "2bf9dddde20f94267bd2a7953235e6a00936def7fa97390ad2b02e94401edd34"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t5/tile_2.nbt"
+hash = "99f9fc345429c711ace6098cecb8a4f46415ce7978d4fe84ce5e4440ab95fb9b"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t5/tile_3.nbt"
+hash = "3f92ce872278a5bc923e425c7e2d2dc8276126f614367f2de1737f9b8822f207"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t5/tile_4.nbt"
+hash = "cd5ea0652ed288e033f15022fc2b009929d4ad7747e08ee5d67bf721e20803d4"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/ae2_logistics_center_t5/tile_5.nbt"
+hash = "c4d11526d191fca4aa86c6bef0a6079c0bf09d7a31cbc79a545fc19d435fc11d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/airpad_radar_t4/tile_0.nbt"
+hash = "a80a62f63ada243e845f34a70b8fb243800a055339395a01de4a98a0a04e746d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/airpad_radar_t4/tile_1.nbt"
+hash = "f66e16e180cda238dd918f57b7e64c3eeeecef7df5877301a3be2435781f5871"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/airpad_radar_t5/tile_0.nbt"
+hash = "d3bd405ca1f7800ea2089ce222e48fac1a5f5ee97aae5652fe2a8331ddd95380"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/airpad_radar_t5/tile_1.nbt"
+hash = "2ecf9ebcd83171c5472b1f58c43d07f86d0f5f2725b56b1ef04c357c563bb90c"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/airpad_radar_t5/tile_2.nbt"
+hash = "22b4976e52e46c5b123c3c54a7c4ea36471b4e6b3c6a5253a3967e57be77d043"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/barracks_quarters_t4/tile_0.nbt"
+hash = "ab040013c792fc59765821127caf5b3b50b9ebd35c3989fbb171d95d470b6e2f"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/barracks_quarters_t4/tile_1.nbt"
+hash = "5b5f9fb55f493cacaacb6ecc28dab4c8d2a747f6d816fd1b98ca2a35cd096fcb"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/barracks_quarters_t4/tile_2.nbt"
+hash = "96f2192d41fba10af96cad42e3e6a4f22f364cc63be2aa8285f039bcb0fdbcce"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/barracks_quarters_t4/tile_3.nbt"
+hash = "cd4241a2f56fb71c5461f0a130d81bd11b2d4ecee7ab04c46472b30ee46b7bc8"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/barracks_quarters_t5/tile_0.nbt"
+hash = "fead6357bfbfe0ec993cd6c66c22945d5c3ac3dd3b8434dae8d46f0827c80c92"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/barracks_quarters_t5/tile_1.nbt"
+hash = "a2df764d1dd3b117c06b9b9f4b678f1bfaf50fc141a3d4d2c48d24ec0e34c601"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/barracks_quarters_t5/tile_2.nbt"
+hash = "f4a9981d23629edea6b019b1cfdad20db6e5a2ec4055d3b593253d02e4eb18e4"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/barracks_quarters_t5/tile_3.nbt"
+hash = "87f166cd716643d59a190eef5e7f1b8908893e3abf3d89d35e3681380df59bd0"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/barracks_quarters_t5/tile_4.nbt"
+hash = "b0ae218ca22c81a70bf085c33302619d0bf32aeecd056fc95a727cb8d7d4b2d3"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/barracks_quarters_t5/tile_5.nbt"
+hash = "0f7e95c6853c68cc5627f303020ce8ea4ed55b261dbe8770c481d143ba04a128"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/command_hub_t4/tile_0.nbt"
+hash = "ccbf6e980867157d7b21e94d5473bc9e8a654225d1e4cfd075c08c17c1ceba6f"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/command_hub_t4/tile_1.nbt"
+hash = "bc4318bfff1ec2c1a792fe09e37e16ab9b179d010a7172f7bdd905c132ab1c88"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/command_hub_t4/tile_2.nbt"
+hash = "7d5b1907c19a40b950d972438e5c062d96c0c0c7eb39b133750601ecd98dc398"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/command_hub_t4/tile_3.nbt"
+hash = "7d34a2f8c5a96186935854fa26f7002ec09bf35a7411f8d3d5f344d561275f11"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/command_hub_t4/tile_4.nbt"
+hash = "204a014fc309f395e033800e84b7c0400d77d37190ecd7b536f5923b0722b3c0"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/command_hub_t5/tile_0.nbt"
+hash = "51c19f739e88e61dfff979d68f12f8a7c8b929c26ff12399b4f7d8c1fdfc9980"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/command_hub_t5/tile_1.nbt"
+hash = "724f44d407c5e04edff7eae10208f55e08d43d7c97eace72d51348fdac05de75"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/command_hub_t5/tile_2.nbt"
+hash = "b8edb226667f57572670ee8128b6bb938a4339553f6192ee5971406bfcaf13f5"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/command_hub_t5/tile_3.nbt"
+hash = "282ed5fb59621cdf46d2f6c15f3fff32fe5d78f41b441e45405427c77a02150f"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/command_hub_t5/tile_4.nbt"
+hash = "8518e2910ba517bc250224a6c13d8251a8309eb813a5f615c72c14b3c4b50995"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/field_hospital_t4/tile_0.nbt"
+hash = "9fbc9dd1420889b28f3eb3209ecc2be98193db5c07186a04cffc241fc634baf4"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/field_hospital_t4/tile_1.nbt"
+hash = "c4004d2b5c0c79c7e4dc0059c0893f8268ed90cbf7b4425b2f62a004d8f28b84"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/field_hospital_t4/tile_2.nbt"
+hash = "b832187c9dbb5a87d7717f81054e214ad97aefa50e3855beb161d53e8c27696e"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/field_hospital_t4/tile_3.nbt"
+hash = "63bbbbf1c2dfc65d89fbbf76e031420f733471332eaa816220a79944c6dbe337"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/field_hospital_t4/tile_4.nbt"
+hash = "ccec78d7ebea79f60ca4893a6947b5213cb3e939e6d8ed5e61e95abc8cd5bae3"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/field_hospital_t5/tile_0.nbt"
+hash = "084b144fea04a29379be512c405a5c4e3073ffe4f632aa8f7f259ed504aa9455"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/field_hospital_t5/tile_1.nbt"
+hash = "cb63566f46fe7244c2d00dd1984bde4ab57756730a4306f0c9fa5667ee5f34df"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/field_hospital_t5/tile_2.nbt"
+hash = "d9e63fd6cad71b64db8bd72abdaac6a1ce257874e259a588f45e74c946eaba6a"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/field_hospital_t5/tile_3.nbt"
+hash = "b6734287e5f42685339201080b7bea05df34a22c250a996155f329c7245b4f27"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/field_hospital_t5/tile_4.nbt"
+hash = "6800f02df73a83b8307626c4d37d04dfe613d698456171639f7f520258bbea9d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/reactor_plant_t3/tile_0.nbt"
+hash = "5e6328f78bc4eb97c9c30c8ecbf2f4e0498bd8f5b8778bc8a5949c72ed65a96a"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/reactor_plant_t3/tile_1.nbt"
+hash = "138726a63d378d9179c897a426beb72986ca3549c3e1f09350cc8425651113b8"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/reactor_plant_t4/tile_0.nbt"
+hash = "344753eee0b358ec58f7282e5856a951504c690f7d777e7bcb14d042ef1b8a56"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/reactor_plant_t4/tile_1.nbt"
+hash = "057bebdc92543ce65426410cbba6424feb52025d865b07a58a3a04527b083c61"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/reactor_plant_t5/tile_0.nbt"
+hash = "9a054b9a4ee90c23330b448da1347a8821fd49d980e5838273e85582243e8619"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/base/reactor_plant_t5/tile_1.nbt"
+hash = "4bd97bdb693f283bbd9d08b1d693fd675e080d6247bf000474c7bd6fc41a8ce4"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/citadel/enemy_citadel_v2/tile_0.nbt"
+hash = "ac46cde1ce326e4dcd8f8c62a2769d827ac39b82000db08870a0b91b48042921"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/citadel/enemy_citadel_v2/tile_1.nbt"
+hash = "3376636caa9a28cef98bd0f08d282b053a58cb57b4b09bd55d75ecad29312bc0"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/citadel/enemy_citadel_v2/tile_2.nbt"
+hash = "1f48a9d6cc6a1e0fb94f4edb8f19011687b0271727e7279bf339db46281c45a6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/citadel/enemy_citadel_v2/tile_3.nbt"
+hash = "cd28333745807ff7b3a2e37ad7e3f264fd016b42785ac3caa8f06cf17da3e644"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/citadel/enemy_citadel_v2/tile_4.nbt"
+hash = "49b104d1313e1965dab03a9f78b345361793e7524ebcdcd6d4b764ade12e541d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/citadel/enemy_citadel_v2/tile_5.nbt"
+hash = "4df5934af525a5574bb8a7972b5828af5a4b14b02d9e476ae2d47fc10f909527"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/citadel/enemy_citadel_v2/tile_6.nbt"
+hash = "dcc9b49aa5a06ab2f8934e1ab2c479fa29602de74db83c626266bfd56d10222e"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/citadel/enemy_citadel_v2/tile_7.nbt"
+hash = "b2e3a400916b04e960a79ea13ddc0075cfdbfdc1fdf146b15ad49a817b312954"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/citadel/enemy_citadel_v2/tile_8.nbt"
+hash = "4531568abf9d2214f256ebe6698f8586c5acc060d7a355f8290f8d87a8fe6fb8"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bastion_t3/tile_0.nbt"
+hash = "a92290e15b6a4734250dff94d7a4c671f201ae23c3d3fd5b3f09aa62a953a370"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bastion_t3/tile_1.nbt"
+hash = "f124374f2e7b3a2ebe30e09c4810ca5de022d4918241c36932591286a8348eba"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bastion_t3/tile_2.nbt"
+hash = "911e4d3e2f88bb7380522e709141ef50f9081e3f5d7076e8cca745f072cde026"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bastion_t3/tile_3.nbt"
+hash = "b5961dbcfedf6a281d142bf25f718872027b697da0ab8330696e2e7dca1bca29"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bastion_t4/tile_0.nbt"
+hash = "8042f2c35eb185370d8038bd179c0904a76571dda20ceaf3ec1c4766ca573e36"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bastion_t4/tile_1.nbt"
+hash = "f124374f2e7b3a2ebe30e09c4810ca5de022d4918241c36932591286a8348eba"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bastion_t4/tile_2.nbt"
+hash = "911e4d3e2f88bb7380522e709141ef50f9081e3f5d7076e8cca745f072cde026"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bastion_t4/tile_3.nbt"
+hash = "b5961dbcfedf6a281d142bf25f718872027b697da0ab8330696e2e7dca1bca29"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bastion_t5/tile_0.nbt"
+hash = "618176dc617aff7c319d967a78ef3ab52c6e266c3f694f450e3ad34010f050ac"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bastion_t5/tile_1.nbt"
+hash = "a7b8771e6a3999749668a63688d9e47e06778a9241d79bfd65a5f7d6fbd04dcc"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bastion_t5/tile_2.nbt"
+hash = "a9efe626ab6b1f64d0b9ec2794aff289ffd80ef5d2527b86a05e3fb73586f5ed"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bastion_t5/tile_3.nbt"
+hash = "c9e937a80a572a7b67d7d6842a18c51b9795bc9ec5dab88fd1be36fc5771c231"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bio_relay_t3/tile_0.nbt"
+hash = "0606e83188c2648c636c00ffde78c2c0d493ce2e2b40180305653ebce5df1011"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bio_relay_t3/tile_1.nbt"
+hash = "f124374f2e7b3a2ebe30e09c4810ca5de022d4918241c36932591286a8348eba"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bio_relay_t3/tile_2.nbt"
+hash = "911e4d3e2f88bb7380522e709141ef50f9081e3f5d7076e8cca745f072cde026"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bio_relay_t3/tile_3.nbt"
+hash = "b5961dbcfedf6a281d142bf25f718872027b697da0ab8330696e2e7dca1bca29"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bio_relay_t4/tile_0.nbt"
+hash = "96082eafa04fef8ae2c5609b3e62ff1dbba1584222b22ce9c9b6f61d2261a9d0"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bio_relay_t4/tile_1.nbt"
+hash = "f124374f2e7b3a2ebe30e09c4810ca5de022d4918241c36932591286a8348eba"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bio_relay_t4/tile_2.nbt"
+hash = "911e4d3e2f88bb7380522e709141ef50f9081e3f5d7076e8cca745f072cde026"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bio_relay_t4/tile_3.nbt"
+hash = "b5961dbcfedf6a281d142bf25f718872027b697da0ab8330696e2e7dca1bca29"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bio_relay_t5/tile_0.nbt"
+hash = "86451dfa145f999ccdaf49786a65fda683bf6a797b3715b179d7cc7c0d92d735"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bio_relay_t5/tile_1.nbt"
+hash = "a7b8771e6a3999749668a63688d9e47e06778a9241d79bfd65a5f7d6fbd04dcc"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bio_relay_t5/tile_2.nbt"
+hash = "a9efe626ab6b1f64d0b9ec2794aff289ffd80ef5d2527b86a05e3fb73586f5ed"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_bio_relay_t5/tile_3.nbt"
+hash = "c9e937a80a572a7b67d7d6842a18c51b9795bc9ec5dab88fd1be36fc5771c231"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_mining_rig_t3/tile_0.nbt"
+hash = "c58084661fa23326a2e1c55e43548b4378a4e4cc67c946d371619052e143ae30"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_mining_rig_t3/tile_1.nbt"
+hash = "f124374f2e7b3a2ebe30e09c4810ca5de022d4918241c36932591286a8348eba"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_mining_rig_t3/tile_2.nbt"
+hash = "911e4d3e2f88bb7380522e709141ef50f9081e3f5d7076e8cca745f072cde026"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_mining_rig_t3/tile_3.nbt"
+hash = "b5961dbcfedf6a281d142bf25f718872027b697da0ab8330696e2e7dca1bca29"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_mining_rig_t4/tile_0.nbt"
+hash = "69256d6f43b8f432c46b42792b7b8631f4fc4152021ad629c200b8c2fe54fa31"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_mining_rig_t4/tile_1.nbt"
+hash = "f124374f2e7b3a2ebe30e09c4810ca5de022d4918241c36932591286a8348eba"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_mining_rig_t4/tile_2.nbt"
+hash = "911e4d3e2f88bb7380522e709141ef50f9081e3f5d7076e8cca745f072cde026"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_mining_rig_t4/tile_3.nbt"
+hash = "b5961dbcfedf6a281d142bf25f718872027b697da0ab8330696e2e7dca1bca29"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_mining_rig_t5/tile_0.nbt"
+hash = "8829a056e3e39c866e25af6e7b1f4024073838e2274eb1b7e49031afbdf1f0cf"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_mining_rig_t5/tile_1.nbt"
+hash = "a7b8771e6a3999749668a63688d9e47e06778a9241d79bfd65a5f7d6fbd04dcc"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_mining_rig_t5/tile_2.nbt"
+hash = "a9efe626ab6b1f64d0b9ec2794aff289ffd80ef5d2527b86a05e3fb73586f5ed"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_mining_rig_t5/tile_3.nbt"
+hash = "c9e937a80a572a7b67d7d6842a18c51b9795bc9ec5dab88fd1be36fc5771c231"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_motor_pool_t3/tile_0.nbt"
+hash = "601c4b1e3a2b980dc5a2491df82790db07e608de497266f6dbfd784368055205"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_motor_pool_t3/tile_1.nbt"
+hash = "f124374f2e7b3a2ebe30e09c4810ca5de022d4918241c36932591286a8348eba"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_motor_pool_t3/tile_2.nbt"
+hash = "911e4d3e2f88bb7380522e709141ef50f9081e3f5d7076e8cca745f072cde026"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_motor_pool_t3/tile_3.nbt"
+hash = "b5961dbcfedf6a281d142bf25f718872027b697da0ab8330696e2e7dca1bca29"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_motor_pool_t4/tile_0.nbt"
+hash = "a2f45ca469ab2a5f7cca6b27cb3a9a14f0921facb85de4235401b2b662f40182"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_motor_pool_t4/tile_1.nbt"
+hash = "f124374f2e7b3a2ebe30e09c4810ca5de022d4918241c36932591286a8348eba"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_motor_pool_t4/tile_2.nbt"
+hash = "911e4d3e2f88bb7380522e709141ef50f9081e3f5d7076e8cca745f072cde026"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_motor_pool_t4/tile_3.nbt"
+hash = "b5961dbcfedf6a281d142bf25f718872027b697da0ab8330696e2e7dca1bca29"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_motor_pool_t5/tile_0.nbt"
+hash = "f8a171a407a29b2b9ac9c0b72ae3ee89b3b5ff11c6c8466efd1c638295b487b1"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_motor_pool_t5/tile_1.nbt"
+hash = "a7b8771e6a3999749668a63688d9e47e06778a9241d79bfd65a5f7d6fbd04dcc"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_motor_pool_t5/tile_2.nbt"
+hash = "a9efe626ab6b1f64d0b9ec2794aff289ffd80ef5d2527b86a05e3fb73586f5ed"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_motor_pool_t5/tile_3.nbt"
+hash = "c9e937a80a572a7b67d7d6842a18c51b9795bc9ec5dab88fd1be36fc5771c231"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_universal_t1/tile_0.nbt"
+hash = "5e057e992d1edd379eaa3bdd210ed5c99a30a7b8f3d284eb16ce1bda5b4372d0"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_universal_t1/tile_1.nbt"
+hash = "ae64c0ea963404acc90e61a292c1127617e8b69ec12fae717d31097e43b6b79c"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_universal_t1/tile_2.nbt"
+hash = "ad4a1f705c39eb4c23450a70e296d77ed402ad2038a47702e603ba877878f684"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_universal_t1/tile_3.nbt"
+hash = "5bc939644c4cde8380ccdaede23363cd8a5df5b9a7b30dfbb79766c1164a2832"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_universal_t2/tile_0.nbt"
+hash = "4af01ec5884ad2ec31464198d4527da23d375c2e8ddec6b45d45cd36e5c18265"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_universal_t2/tile_1.nbt"
+hash = "ae64c0ea963404acc90e61a292c1127617e8b69ec12fae717d31097e43b6b79c"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_universal_t2/tile_2.nbt"
+hash = "ad4a1f705c39eb4c23450a70e296d77ed402ad2038a47702e603ba877878f684"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/enemy_universal_t2/tile_3.nbt"
+hash = "5bc939644c4cde8380ccdaede23363cd8a5df5b9a7b30dfbb79766c1164a2832"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_bunker_t3/tile_0.nbt"
+hash = "76524287ce72d8842e35133f8b50edf41a261d32c27195cf1c617595cd547e1d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_bunker_t3/tile_1.nbt"
+hash = "02292eaa787f555d9ec0e35cf34396bcad353a17b33a9b6928ab978469b9768d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_bunker_t3/tile_2.nbt"
+hash = "068a84e42a5630bb0bae55f14ff34a44600b973c05b0f0903292157eb7f1b3b6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_bunker_t3/tile_3.nbt"
+hash = "933c218be7904ca7d6b03a068e4d495584ab7142d7c77db4aac5211c1f557068"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_bunker_t4/tile_0.nbt"
+hash = "21e4710b6c3de44958c573f3eafcf2b93d8a838c52fc8e3bd334c8f4aa61f2ff"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_bunker_t4/tile_1.nbt"
+hash = "02292eaa787f555d9ec0e35cf34396bcad353a17b33a9b6928ab978469b9768d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_bunker_t4/tile_2.nbt"
+hash = "068a84e42a5630bb0bae55f14ff34a44600b973c05b0f0903292157eb7f1b3b6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_bunker_t4/tile_3.nbt"
+hash = "933c218be7904ca7d6b03a068e4d495584ab7142d7c77db4aac5211c1f557068"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_bunker_t5/tile_0.nbt"
+hash = "72d04cdf3712b9328a3bf81d55ff1358fa157391f871c4e5e838f182f26f3904"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_bunker_t5/tile_1.nbt"
+hash = "7b7b90f1dfddf705c26986fa4aa2d7db8e498a34f1d9bd2901d307dd84110091"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_bunker_t5/tile_2.nbt"
+hash = "e7e6d1f4fe5ddeaf4207679897ddcc332512914e876f011c3b9f1a9bf29ca9be"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_bunker_t5/tile_3.nbt"
+hash = "0e7ec2ebd1c4dc7bd6b0e743f79f14891b16841bf1eaac20d2f148ace7298cd6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_medbay_t3/tile_0.nbt"
+hash = "d7b06a13deafd572f6665cdcd28a1bf3e0711fe322283917f1ffa13b7271c23b"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_medbay_t3/tile_1.nbt"
+hash = "02292eaa787f555d9ec0e35cf34396bcad353a17b33a9b6928ab978469b9768d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_medbay_t3/tile_2.nbt"
+hash = "068a84e42a5630bb0bae55f14ff34a44600b973c05b0f0903292157eb7f1b3b6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_medbay_t3/tile_3.nbt"
+hash = "933c218be7904ca7d6b03a068e4d495584ab7142d7c77db4aac5211c1f557068"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_medbay_t4/tile_0.nbt"
+hash = "40cf02fb0f030d9f39aaea056d77a7cdfa32f5f5bbd433d10433dcc090e55152"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_medbay_t4/tile_1.nbt"
+hash = "02292eaa787f555d9ec0e35cf34396bcad353a17b33a9b6928ab978469b9768d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_medbay_t4/tile_2.nbt"
+hash = "068a84e42a5630bb0bae55f14ff34a44600b973c05b0f0903292157eb7f1b3b6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_medbay_t4/tile_3.nbt"
+hash = "933c218be7904ca7d6b03a068e4d495584ab7142d7c77db4aac5211c1f557068"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_medbay_t5/tile_0.nbt"
+hash = "7577eaadf39b2c8e0f6f0c11856e0ea5c9dc35d1231271ea695440499f94216a"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_medbay_t5/tile_1.nbt"
+hash = "7b7b90f1dfddf705c26986fa4aa2d7db8e498a34f1d9bd2901d307dd84110091"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_medbay_t5/tile_2.nbt"
+hash = "e7e6d1f4fe5ddeaf4207679897ddcc332512914e876f011c3b9f1a9bf29ca9be"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_medbay_t5/tile_3.nbt"
+hash = "0e7ec2ebd1c4dc7bd6b0e743f79f14891b16841bf1eaac20d2f148ace7298cd6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_mining_outpost_t3/tile_0.nbt"
+hash = "8337be454eb4f00eaadf3c9dc0264351ad4e64dd35cad822f513c2b8252c309a"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_mining_outpost_t3/tile_1.nbt"
+hash = "02292eaa787f555d9ec0e35cf34396bcad353a17b33a9b6928ab978469b9768d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_mining_outpost_t3/tile_2.nbt"
+hash = "068a84e42a5630bb0bae55f14ff34a44600b973c05b0f0903292157eb7f1b3b6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_mining_outpost_t3/tile_3.nbt"
+hash = "933c218be7904ca7d6b03a068e4d495584ab7142d7c77db4aac5211c1f557068"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_mining_outpost_t4/tile_0.nbt"
+hash = "7f485a8a11a9f6701e8729a095cb9ae891685832ac03dacfe71882e6b1cf65ac"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_mining_outpost_t4/tile_1.nbt"
+hash = "02292eaa787f555d9ec0e35cf34396bcad353a17b33a9b6928ab978469b9768d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_mining_outpost_t4/tile_2.nbt"
+hash = "068a84e42a5630bb0bae55f14ff34a44600b973c05b0f0903292157eb7f1b3b6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_mining_outpost_t4/tile_3.nbt"
+hash = "933c218be7904ca7d6b03a068e4d495584ab7142d7c77db4aac5211c1f557068"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_mining_outpost_t5/tile_0.nbt"
+hash = "994a681a8295b9ede673a5fa28174bd6464d9e6ff0b239ddbbca074d7e4e52b5"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_mining_outpost_t5/tile_1.nbt"
+hash = "7b7b90f1dfddf705c26986fa4aa2d7db8e498a34f1d9bd2901d307dd84110091"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_mining_outpost_t5/tile_2.nbt"
+hash = "e7e6d1f4fe5ddeaf4207679897ddcc332512914e876f011c3b9f1a9bf29ca9be"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_mining_outpost_t5/tile_3.nbt"
+hash = "0e7ec2ebd1c4dc7bd6b0e743f79f14891b16841bf1eaac20d2f148ace7298cd6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_motor_depot_t3/tile_0.nbt"
+hash = "0edd15fb8dd3e988ef901476cc4075587cd19ca6d8e88887426a68f1344b920a"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_motor_depot_t3/tile_1.nbt"
+hash = "02292eaa787f555d9ec0e35cf34396bcad353a17b33a9b6928ab978469b9768d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_motor_depot_t3/tile_2.nbt"
+hash = "068a84e42a5630bb0bae55f14ff34a44600b973c05b0f0903292157eb7f1b3b6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_motor_depot_t3/tile_3.nbt"
+hash = "933c218be7904ca7d6b03a068e4d495584ab7142d7c77db4aac5211c1f557068"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_motor_depot_t4/tile_0.nbt"
+hash = "87d8d0801cc37a9231321d07ae1449b7822252804c33a5c5b4276d8a700260b1"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_motor_depot_t4/tile_1.nbt"
+hash = "02292eaa787f555d9ec0e35cf34396bcad353a17b33a9b6928ab978469b9768d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_motor_depot_t4/tile_2.nbt"
+hash = "068a84e42a5630bb0bae55f14ff34a44600b973c05b0f0903292157eb7f1b3b6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_motor_depot_t4/tile_3.nbt"
+hash = "933c218be7904ca7d6b03a068e4d495584ab7142d7c77db4aac5211c1f557068"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_motor_depot_t5/tile_0.nbt"
+hash = "192d647ec33278307a91cab3a83103875fe0d3f63942b65b28398c7fdf7dba89"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_motor_depot_t5/tile_1.nbt"
+hash = "7b7b90f1dfddf705c26986fa4aa2d7db8e498a34f1d9bd2901d307dd84110091"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_motor_depot_t5/tile_2.nbt"
+hash = "e7e6d1f4fe5ddeaf4207679897ddcc332512914e876f011c3b9f1a9bf29ca9be"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_motor_depot_t5/tile_3.nbt"
+hash = "0e7ec2ebd1c4dc7bd6b0e743f79f14891b16841bf1eaac20d2f148ace7298cd6"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_universal_t1/tile_0.nbt"
+hash = "91e6bf07062d530e94c0be68e8d212d96d55f3da3f8d01c016a1fc17fb59bb56"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_universal_t1/tile_1.nbt"
+hash = "8730351f07fc134a98bc75e3fc2410c14c97d8a4b2663f6d67e37e1fcdfad760"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_universal_t1/tile_2.nbt"
+hash = "1ab29fa14a86795e3645993a67ba8d5901532795ff7e5c9a90d22809d8bd8369"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_universal_t1/tile_3.nbt"
+hash = "a6b96b5fec8eef6a0b4de5d20a05a79598d5cc4b4382a29a9558884f81fcc933"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_universal_t2/tile_0.nbt"
+hash = "7eb4ad2c7d3ee2a5ed337a21a9ca053a8a0ef1bb88b49d4d4ee58d34f2935fb5"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_universal_t2/tile_1.nbt"
+hash = "8730351f07fc134a98bc75e3fc2410c14c97d8a4b2663f6d67e37e1fcdfad760"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_universal_t2/tile_2.nbt"
+hash = "1ab29fa14a86795e3645993a67ba8d5901532795ff7e5c9a90d22809d8bd8369"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/outposts/friendly_universal_t2/tile_3.nbt"
+hash = "a6b96b5fec8eef6a0b4de5d20a05a79598d5cc4b4382a29a9558884f81fcc933"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/decor_comms_relay_array_t1.nbt"
+hash = "906165ad16ccabf1d09fdf9092a0eb04d0b56ae5e6d407a29b04dbf038f18eee"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/decor_container_yard_t1.nbt"
+hash = "c58c95ce870319e883631794038d52ae3218cce700d49f1c755674901a769088"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/decor_fuel_tank_farm_t1.nbt"
+hash = "2989771279264a6f130cfd75d32717d57f5d1a517d461331100debf76b21e28e"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/decor_power_substation_t1.nbt"
+hash = "b31443f247653d14a44ada56b21029eaa7e8a2083a83f36add9c9799dd01dbde"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/decor_security_checkpoint_t1.nbt"
+hash = "e27e6e990be1a206cdafe7e26f94721f293bf865a6eab41536ffde68f8dde45b"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s0_decor_fuel_tank_farm_t1.nbt"
+hash = "2989771279264a6f130cfd75d32717d57f5d1a517d461331100debf76b21e28e"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s0_tech_missile_silo_t2.nbt"
+hash = "43c1faf120bcf13e386caa6890ad73fadf98ab26e301983d6c8f75b60a74487c"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s0_tech_missile_silo_t3.nbt"
+hash = "20218e47847349f8828447682e14755afd2cfb5d373a1da90af034f56f5f8236"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s1_decor_container_yard_t1.nbt"
+hash = "c58c95ce870319e883631794038d52ae3218cce700d49f1c755674901a769088"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s1_tech_rocket_launchpad_t1.nbt"
+hash = "0efdeae29330988839f8275183aa09097ab84b8f1e1b72df28d8ac03e349d28c"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s2_decor_power_substation_t1.nbt"
+hash = "b31443f247653d14a44ada56b21029eaa7e8a2083a83f36add9c9799dd01dbde"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s2_tech_mffs_shield_tower_t1.nbt"
+hash = "afdd1d5049e31e9336cddce251dfdd1a299704936666342c518ceb9ebe9b7b2d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s2_tech_mffs_shield_tower_t2.nbt"
+hash = "cf8c8d4931e1e0c9511c387bc62f88ad7c43ee8c082d848254c998e0b33acb3e"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s3_decor_comms_relay_array_t1.nbt"
+hash = "906165ad16ccabf1d09fdf9092a0eb04d0b56ae5e6d407a29b04dbf038f18eee"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s3_tech_drone_radar_hub_t1.nbt"
+hash = "5df12e3d97873f1498472c042c89757db8e7551665aabb2aee274395c307f8e9"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s3_tech_drone_radar_hub_t2.nbt"
+hash = "218f874812193179eb305fc1efbccd8f5beb59aa3821ec1f8eeab4bbdd3b64fd"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s4_decor_security_checkpoint_t1.nbt"
+hash = "fc490c478cf2e961be40d6a6506552f941f502b4993f2db9006e9aa6988e563f"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s4_tech_stellar_cannon_pad_t1.nbt"
+hash = "d35302655d3010654f53cc8f26ea62b761137462584f84518925dae3cdf4f4e7"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s5_decor_fuel_tank_farm_t1.nbt"
+hash = "66178df2bf8e448a2a8099dbfd751b35e2e4ea3cc18dc561cf2b343e57fd9e87"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s5_tech_missile_silo_t1.nbt"
+hash = "a331e41e901057f13ce3a6840f610e59ce86adaaa9967814ede00fd5c8ec9531"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s5_tech_missile_silo_t3.nbt"
+hash = "71336516a1a031b97af5fac4541cba54ea906b61d05e0fbbbc7daf523b3d520f"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s6_decor_container_yard_t1.nbt"
+hash = "e65819877c792be5fd8e572e6d9048fac34cac86e23c97aea2ac061927337323"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s6_decor_power_substation_t1.nbt"
+hash = "d7474916a2b2dfa98508e9e9db5db96e3e9a6ee9d081fc50bc1190160582c0f7"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s7_decor_comms_relay_array_t1.nbt"
+hash = "5c289ec4586db23e21b9c9e0962f35ba9fa4b7e31c1d0b2ed3d9930f60d82041"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/slot_s7_decor_security_checkpoint_t1.nbt"
+hash = "4a9b861450433b3fda65bdef41ddeae7f3b9dc17668423f9bc10fc7fd88a17bc"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/tech_drone_radar_hub_t1.nbt"
+hash = "5df12e3d97873f1498472c042c89757db8e7551665aabb2aee274395c307f8e9"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/tech_drone_radar_hub_t2.nbt"
+hash = "218f874812193179eb305fc1efbccd8f5beb59aa3821ec1f8eeab4bbdd3b64fd"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/tech_mffs_shield_tower_t1.nbt"
+hash = "afdd1d5049e31e9336cddce251dfdd1a299704936666342c518ceb9ebe9b7b2d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/tech_mffs_shield_tower_t2.nbt"
+hash = "cf8c8d4931e1e0c9511c387bc62f88ad7c43ee8c082d848254c998e0b33acb3e"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/tech_missile_silo_t1.nbt"
+hash = "e26c7a4a2417fe47c63f9c6ef8775b91d4887b4de6edb9966549b38f5d8c93e1"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/tech_missile_silo_t2.nbt"
+hash = "43c1faf120bcf13e386caa6890ad73fadf98ab26e301983d6c8f75b60a74487c"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/tech_missile_silo_t3.nbt"
+hash = "20218e47847349f8828447682e14755afd2cfb5d373a1da90af034f56f5f8236"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/tech_rocket_launchpad_t1.nbt"
+hash = "0efdeae29330988839f8275183aa09097ab84b8f1e1b72df28d8ac03e349d28c"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/pads/tech_stellar_cannon_pad_t1.nbt"
+hash = "2766f9a2826b163ae9aeb627e8cc27b53f5fb510dfeb8cefcbbd6be163c226f2"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/parts/hq_sea_carrier.nbt"
+hash = "4302d5e50bbb9b6ed21f5db830c66ecedcc9d2010e0f7bae535358698ff5eb9d"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/parts/outpost_sea_platform.nbt"
+hash = "d7bd6cf891d7db17810ddb11bb95e6d0cbe66f485bcb9ce371cf30defe935975"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/parts/road_roundabout_bunker.nbt"
+hash = "689fabaea20a7da246e179907b4f34f3da6bc33c7505672f2d755cbb463163e7"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/parts/road_tunnel_portal.nbt"
+hash = "ad5ffe73674fdbd556fcfa0d04db4927e081bc8f69f9e184dc19428861ce8418"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/roadforts/roadblock_dragon_teeth.nbt"
+hash = "d9a0c5e77a8d2dae29de8cc5d232dfe7dce6d4e0b0309ead219605dbd8b28a68"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/roadforts/roadside_checkpoint.nbt"
+hash = "1e307a97bcbb9165aa98269bce8e9408ae634f44aa917d9059dd89049ff7caf0"
+
+[[files]]
+file = "config/starfall/blueprints/nbt/roadforts/roadside_mg_nest.nbt"
+hash = "787f3e8207897334b6f2931e36b8af20fe6aa541b85cfcac4475afa15ba6f972"
 
 [[files]]
 file = "config/zombieawareness/Features.toml"
@@ -650,7 +1714,7 @@ metafile = true
 
 [[files]]
 file = "mods/starfall-bastion.pw.toml"
-hash = "fd03ff6f73eca5e9416ff280b9e3724826617cf4eea36fdb4334eb97dc5c8912"
+hash = "fc17abebdac0d2c784991baffc8cf9e728b1a145f0450987dd4c256a5e87947f"
 metafile = true
 
 [[files]]

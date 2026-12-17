@@ -1,0 +1,57 @@
+{
+  "minWritableY": 49,
+  "minCutY": 50,
+  "seaDeckY": 67,
+  "seaPillarSpacing": 12,
+  "maxMillisPerTick": 1.8,
+  "maxBlocksPerTick": 1200,
+  "hqScatter": {
+    "coreRadiusMin": 46,
+    "coreRadiusMax": 106,
+    "outerRadiusMin": 118,
+    "outerRadiusMax": 176,
+    "slotMargin": 28,
+    "maxPlainsSlotDeltaY": 3,
+    "maxMountainSlotDeltaY": 6,
+    "plainsMaxRelief": 10,
+    "seaMinWaterRatio": 0.65
+  },
+  "perimeterWall": {
+    "wallClearance": 28,
+    "minNodeSpacing": 44,
+    "maxNodeSpacing": 84,
+    "minInteriorAngleDeg": 110.0,
+    "minCurveRadius": 24.0,
+    "gateTangentWidth": 27,
+    "gateOpeningWidth": 9,
+    "gateOpeningHeight": 6,
+    "wallThickness": 5,
+    "wallHeightT1": 7,
+    "wallHeightT2": 11,
+    "fillDepressionThreshold": 2
+  },
+  "roads": {
+    "internalMainWidth": 5,
+    "internalSpurWidth": 3,
+    "spurSkipDistance": 4,
+    "internalRoadSlotClearance": 8,
+    "externalT1Width": 9,
+    "externalT2Width": 7,
+    "roadClearanceHeight": 7,
+    "maxLateralContourOffset": 48,
+    "bridgeValleyThreshold": 6,
+    "tunnelMountainThreshold": 12,
+    "maxSlopeRisePer10Blocks": 2,
+    "roadMergeMaxHorizontalDist": 14,
+    "roadMergeMaxDeltaY": 2,
+    "overpassMinDeltaY": 8,
+    "initialOutboundMeters": 150,
+    "bridgeClearanceAboveWater": 3,
+    "streamRadiusChunks": 10
+  },
+  "worldStructures": {
+    "friendlyOutpostCount": 3,
+    "enemyOutpostCount": 12,
+    "poiCount": 4
+  }
+}
