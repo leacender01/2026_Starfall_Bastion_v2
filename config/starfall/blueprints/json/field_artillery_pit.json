@@ -1,0 +1,30 @@
+{
+  "id": "json/field_artillery_pit",
+  "format": "json",
+  "category": "field",
+  "size": [7, 3, 7],
+  "groundY": 0,
+  "palette": {
+    "F": "minecraft:polished_deepslate",
+    "P": "factory_blocks:large_plating",
+    "S": "fcp:hesco_sand",
+    "B": "superbwarfare:sandbag",
+    "H": "minecraft:sandstone_slab[type=bottom]",
+    "L": "minecraft:light[level=12]",
+    "A": "starfall_bastion:ammo_supply_crate"
+  },
+  "boxes": [
+    { "min": [0, 0, 0], "max": [6, 0, 6], "block": "F" },
+    { "min": [2, 0, 2], "max": [4, 0, 4], "block": "P" },
+    { "min": [0, 1, 0], "max": [0, 1, 6], "block": "S" },
+    { "min": [6, 1, 0], "max": [6, 1, 6], "block": "S" },
+    { "min": [1, 1, 0], "max": [1, 1, 0], "block": "B" },
+    { "min": [5, 1, 0], "max": [5, 1, 0], "block": "B" },
+    { "min": [2, 1, 0], "max": [4, 1, 0], "block": "H" },
+    { "min": [0, 2, 0], "max": [0, 2, 1], "block": "B" },
+    { "min": [6, 2, 0], "max": [6, 2, 1], "block": "B" },
+    { "min": [1, 2, 6], "max": [1, 2, 6], "block": "L" },
+    { "min": [5, 2, 6], "max": [5, 2, 6], "block": "L" },
+    { "min": [1, 1, 5], "max": [1, 1, 5], "block": "A" }
+  ]
+}

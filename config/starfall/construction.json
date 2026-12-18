@@ -1,0 +1,207 @@
+{
+  "corridorHalfWidth": 180,
+  "corridorWarnMargin": 25,
+  "corridorRoadChainTolerance": 32,
+  "outdoorNormalMaxLiftAboveSurface": 4,
+  "outdoorFortFrameMaxLiftAboveSurface": 8,
+  "outsideCorridorExemptBlocks": [
+    "starfall_bastion:foxhole_crate",
+    "starfall_bastion:timed_c4"
+  ],
+  "outsideCorridorExemptNamespaces": [
+    "superbwarfare",
+    "fcp",
+    "automobility"
+  ],
+  "hammer": {
+    "progressiveBlockBudgetPerStrike": 12,
+    "foxholeProgressiveSpeedMultiplier": 3.0,
+    "coopBonusPerExtraPlayer": 0.5,
+    "coopMaxMultiplier": 2.5,
+    "salvageHoldTicks": 40,
+    "salvageGraceSeconds": 60,
+    "salvagePostGraceRatio": 0.75,
+    "ghostRepairCreditsPerBatch": 2,
+    "ghostRepairBlocksPerClick": 8,
+    "ghostRepairRadius": 8,
+    "vehicleFlipHoldTicks": 60,
+    "vehicleFlipMaxDist": 6.0,
+    "vehicleRepairCredits": 15,
+    "vehicleHeavyRepairAlloy": 1,
+    "lineWallMaxLength": 48,
+    "lineWallStyles": {
+      "sandbag_wall": {
+        "label": "戰地沙包掩體牆",
+        "progressive": true,
+        "height": 2,
+        "primaryBlock": "fcp:hesco_sand",
+        "capBlock": "superbwarfare:sandbag",
+        "creditsPerMeter": 3,
+        "alloyPerNBlocks": 0,
+        "alloyBlocksInterval": 0
+      },
+      "barbed_wire": {
+        "label": "防步兵鐵絲網阻絕帶",
+        "progressive": true,
+        "height": 1,
+        "primaryBlock": "superbwarfare:barbed_wire",
+        "capBlock": "superbwarfare:barbed_wire",
+        "creditsPerMeter": 2,
+        "alloyPerNBlocks": 0,
+        "alloyBlocksInterval": 0
+      },
+      "steel_bastion_wall": {
+        "label": "重裝鋼板防壁",
+        "progressive": true,
+        "height": 3,
+        "primaryBlock": "oritech:iron_plating_block",
+        "capBlock": "factory_blocks:large_plating",
+        "creditsPerMeter": 6,
+        "alloyPerNBlocks": 1,
+        "alloyBlocksInterval": 4
+      }
+    },
+    "mineSpur": {
+      "maxLength": 96,
+      "width": 3,
+      "creditsPerMeter": 2,
+      "alloyPerSegment": 0,
+      "surfaceBlock": "minecraft:polished_deepslate",
+      "edgeBlock": "minecraft:deepslate_bricks"
+    },
+    "mineSpurStyles": {
+      "gravel_spur_3w": {
+        "label": "3 寬野戰碎石支路",
+        "width": 3,
+        "surfaceBlock": "minecraft:coarse_dirt",
+        "centerBlock": "minecraft:gravel",
+        "edgeBlock": "minecraft:andesite",
+        "railingBlock": "",
+        "subBaseBlock": "minecraft:cobblestone",
+        "creditsPerMeter": 2,
+        "alloyPerSegment": 0
+      },
+      "asphalt_road_3w": {
+        "label": "3 寬軍用深板岩標準路",
+        "width": 3,
+        "surfaceBlock": "minecraft:polished_deepslate",
+        "centerBlock": "minecraft:polished_deepslate",
+        "edgeBlock": "minecraft:deepslate_bricks",
+        "railingBlock": "",
+        "subBaseBlock": "minecraft:stone_bricks",
+        "creditsPerMeter": 3,
+        "alloyPerSegment": 0
+      },
+      "convoy_highway_5w": {
+        "label": "5 寬雙向車隊大道",
+        "width": 5,
+        "surfaceBlock": "minecraft:polished_blackstone",
+        "centerBlock": "minecraft:smooth_stone",
+        "edgeBlock": "minecraft:polished_deepslate",
+        "railingBlock": "",
+        "subBaseBlock": "minecraft:stone_bricks",
+        "creditsPerMeter": 5,
+        "alloyPerSegment": 1
+      },
+      "tactical_bridge_3w": {
+        "label": "3 寬鋼板戰術橋",
+        "width": 3,
+        "surfaceBlock": "oritech:iron_plating_block",
+        "centerBlock": "factory_blocks:large_plating",
+        "edgeBlock": "minecraft:polished_deepslate",
+        "railingBlock": "mcwfences:panelled_metal_fence",
+        "subBaseBlock": "minecraft:deepslate_bricks",
+        "creditsPerMeter": 6,
+        "alloyPerSegment": 1
+      }
+    }
+  },
+  "sapperTools": {
+    "trenchMaxDepthBelowSurface": 3,
+    "craterFillCreditsPerUse": 5,
+    "axeMaxBlocksPerSwing": 48
+  },
+  "heavyCrates": {
+    "foxhole_crate": {
+      "label": "散兵坑工兵貨箱",
+      "blueprintId": "json/field_foxhole",
+      "progressive": true,
+      "corridorRequired": false,
+      "creditsCost": 0,
+      "alloyCost": 0,
+      "maxCap": 0,
+      "entityType": "",
+      "entityOffsetY": 1.05,
+      "resupplyCredits": 0,
+      "resupplyAmmoItem": "",
+      "resupplyAmmoCount": 0
+    },
+    "bunker_crate": {
+      "label": "鋼板掩體堡壘貨箱",
+      "blueprintId": "json/field_fort_bunker",
+      "progressive": true,
+      "corridorRequired": true,
+      "creditsCost": 30,
+      "alloyCost": 0,
+      "maxCap": 0,
+      "entityType": "",
+      "entityOffsetY": 1.05,
+      "resupplyCredits": 0,
+      "resupplyAmmoItem": "",
+      "resupplyAmmoCount": 0
+    },
+    "fort_frame": {
+      "label": "未完工施工框架",
+      "blueprintId": "json/field_fort_bunker",
+      "progressive": true,
+      "corridorRequired": true,
+      "creditsCost": 30,
+      "alloyCost": 0,
+      "maxCap": 0,
+      "entityType": "",
+      "entityOffsetY": 1.05,
+      "resupplyCredits": 0,
+      "resupplyAmmoItem": "",
+      "resupplyAmmoCount": 0
+    },
+    "mg_emplacement": {
+      "label": "重機槍陣地貨箱",
+      "blueprintId": "json/field_mg_pit",
+      "progressive": true,
+      "corridorRequired": true,
+      "creditsCost": 0,
+      "alloyCost": 0,
+      "maxCap": 8,
+      "entityType": "fcp:empl_m2",
+      "entityOffsetY": 2.05,
+      "resupplyCredits": 15,
+      "resupplyAmmoItem": "superbwarfare:heavy_ammo",
+      "resupplyAmmoCount": 64,
+      "initialAmmoItem": "",
+      "initialAmmoCount": 0
+    },
+    "field_artillery": {
+      "label": "野戰火砲陣地貨箱",
+      "blueprintId": "json/field_artillery_pit",
+      "progressive": true,
+      "corridorRequired": true,
+      "creditsCost": 0,
+      "alloyCost": 0,
+      "maxCap": 4,
+      "entityType": "fcp:empl_zis3",
+      "entityOffsetY": 1.05,
+      "resupplyCredits": 30,
+      "resupplyAmmoItem": "superbwarfare:large_shell_he",
+      "resupplyAmmoCount": 8,
+      "initialAmmoItem": "superbwarfare:large_shell_he",
+      "initialAmmoCount": 4
+    }
+  },
+  "slotUpgradeCosts": {
+    "1": { "credits": 150, "alloy": 4, "techCores": 0 },
+    "2": { "credits": 350, "alloy": 10, "techCores": 1 },
+    "3": { "credits": 700, "alloy": 20, "techCores": 2 },
+    "4": { "credits": 1200, "alloy": 36, "techCores": 4 },
+    "5": { "credits": 2000, "alloy": 60, "techCores": 6 }
+  }
+}

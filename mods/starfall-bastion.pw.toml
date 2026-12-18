@@ -3,6 +3,6 @@ filename = "starfall_bastion-0.1.0.jar"
 side = "both"
 
 [download]
-url = "https://github.com/leacender01/2026_Starfall_Bastion_v2/releases/download/v0.2.0-phase1/starfall_bastion-0.1.0.jar"
+url = "https://github.com/leacender01/2026_Starfall_Bastion_v2/releases/download/v0.3.0-phase2/starfall_bastion-0.1.0.jar"
 hash-format = "sha1"
-hash = "abbd853320006ac877850f1e945b0e7cbcd38393"
+hash = "e4637a95a436a206adb21feb5f47b3108fc9e884"

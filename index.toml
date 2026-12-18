@@ -54,7 +54,7 @@ hash = "8e583ac5bffa5f59fca9e4671b190cdb45858a6505f22e0e9c7d67a712b7fde4"
 
 [[files]]
 file = "config/starfall_build_meta.json"
-hash = "bbf3d5df87348a95c50436e6885a67a8313a8281b99cd7e7f5e5d1e51e54c071"
+hash = "08ea89debe1f9120a4f33777f6a0d7a38db00270b4104edd69ec90a7e2662727"
 
 [[files]]
 file = "config/superbwarfare-server.toml"
@@ -127,6 +127,10 @@ file = "config/starfall/buildings.json"
 hash = "0a2b5b3fe09c2782ae6437019ecbd32026e2083be737966ed2549a733aeb28b4"
 
 [[files]]
+file = "config/starfall/construction.json"
+hash = "7f22dfb467c8202095cd4f0b671db74540d6e5ebbfc564690bfca2419145c9e6"
+
+[[files]]
 file = "config/starfall/core.json"
 hash = "754d4b2ef655175ef71bfd5fdb54b3eda6b8806860f3357dcfa98fdcb6412e98"
 
@@ -140,11 +144,27 @@ hash = "5a9bf0b1b15d3462193f4c80d92b423b49f31a64c6e785b16e3eabf57df3a388"
 
 [[files]]
 file = "config/starfall/spawns.json"
-hash = "8f57562956f5d9f12c0c0b5716525e2c174ac4476b3b64b3fb1ded6cd9c5244c"
+hash = "6ef64495ba04fc0ac3672f38c9bb23545acf91f9937161308be1fa24495cab4c"
 
 [[files]]
 file = "config/starfall/blueprints/manifest.json"
 hash = "968aa1aab28e343e45f24a4c5dd29e491753a2c97890b31fd76158344e25dcd8"
+
+[[files]]
+file = "config/starfall/blueprints/json/field_artillery_pit.json"
+hash = "1a5ca8d5e10cedd8eaa3f4744e5daa53c715e392e4cc848826a6448123543b3f"
+
+[[files]]
+file = "config/starfall/blueprints/json/field_fort_bunker.json"
+hash = "ca5a46c8074632a5c68e3224049801b949cb6fb9d651136f814a52193ab80d44"
+
+[[files]]
+file = "config/starfall/blueprints/json/field_foxhole.json"
+hash = "35d54bc038fc44e2cb89d42713c1ab737c1065c1b94b713af1a720581fdaf7ed"
+
+[[files]]
+file = "config/starfall/blueprints/json/field_mg_pit.json"
+hash = "be17bad936db23bf8cd532b0dfb226632da497d14b720f880a45f1f0e50b1594"
 
 [[files]]
 file = "config/starfall/blueprints/json/road_checkpoint_barricade.json"
@@ -1714,7 +1734,7 @@ metafile = true
 
 [[files]]
 file = "mods/starfall-bastion.pw.toml"
-hash = "fc17abebdac0d2c784991baffc8cf9e728b1a145f0450987dd4c256a5e87947f"
+hash = "f4354a4bf3e9406dddffd5dd498632bb863022272d2a0dfd727bcbed26ba56bc"
 metafile = true
 
 [[files]]

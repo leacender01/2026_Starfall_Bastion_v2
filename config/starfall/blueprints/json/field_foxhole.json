@@ -1,0 +1,26 @@
+{
+  "id": "json/field_foxhole",
+  "format": "json",
+  "category": "field",
+  "size": [5, 3, 5],
+  "groundY": 0,
+  "palette": {
+    "F": "minecraft:polished_deepslate",
+    "S": "fcp:hesco_sand",
+    "B": "superbwarfare:sandbag",
+    "L": "minecraft:light[level=10]"
+  },
+  "boxes": [
+    { "min": [0, 0, 0], "max": [4, 0, 4], "block": "F" },
+    { "min": [0, 1, 0], "max": [4, 1, 0], "block": "S" },
+    { "min": [0, 1, 1], "max": [0, 1, 4], "block": "S" },
+    { "min": [4, 1, 1], "max": [4, 1, 4], "block": "S" },
+    { "min": [1, 1, 4], "max": [1, 1, 4], "block": "S" },
+    { "min": [3, 1, 4], "max": [3, 1, 4], "block": "S" },
+    { "min": [0, 2, 0], "max": [1, 2, 0], "block": "B" },
+    { "min": [3, 2, 0], "max": [4, 2, 0], "block": "B" },
+    { "min": [0, 2, 4], "max": [0, 2, 4], "block": "B" },
+    { "min": [4, 2, 4], "max": [4, 2, 4], "block": "B" },
+    { "min": [2, 2, 2], "max": [2, 2, 2], "block": "L" }
+  ]
+}
