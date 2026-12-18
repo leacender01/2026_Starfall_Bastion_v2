@@ -13,6 +13,8 @@ import com.starfall.bastion.building.NbtBlueprintCache;
 import com.starfall.bastion.building.Phase1WorldSelftest;
 import com.starfall.bastion.building.StructureRegistry;
 import com.starfall.bastion.config.StarfallConfig;
+import com.starfall.bastion.construction.FrontlineCorridorLogic;
+import com.starfall.bastion.construction.Phase2WorldSelftest;
 import com.starfall.bastion.core.CoreCampaignManager;
 import com.starfall.bastion.core.DownedAndRelicManager;
 import com.starfall.bastion.core.DownedLogic;
@@ -160,7 +162,9 @@ public final class StarfallCommands {
                                                 .executes(ctx -> cmdTreasury(ctx.getSource(), false, LongArgumentType.getLong(ctx, "amount"))))))
                         .then(Commands.literal("giveup").executes(ctx -> cmdGiveup(ctx.getSource())))
                         .then(Commands.literal("drop").executes(ctx -> cmdDrop(ctx.getSource())))
+                        .then(Commands.literal("kit").executes(ctx -> cmdKit(ctx.getSource())))
                         .then(Commands.literal("crates").executes(ctx -> cmdCrates(ctx.getSource())))
+                        .then(Commands.literal("corridor").executes(ctx -> cmdCorridor(ctx.getSource())))
                         .then(Commands.literal("struct")
                                 .then(Commands.literal("list").executes(ctx -> cmdStructList(ctx.getSource())))
                                 .then(Commands.literal("sealcheck").executes(ctx -> cmdStructSealCheck(ctx.getSource())))
@@ -174,12 +178,24 @@ public final class StarfallCommands {
                                                         .executes(ctx -> cmdStructUpgrade(
                                                                 ctx.getSource(),
                                                                 StringArgumentType.getString(ctx, "slotId"),
-                                                                IntegerArgumentType.getInteger(ctx, "tier"))))))
+                                                                IntegerArgumentType.getInteger(ctx, "tier"),
+                                                                "instant"))
+                                                        .then(Commands.argument("mode", StringArgumentType.word())
+                                                                .executes(ctx -> cmdStructUpgrade(
+                                                                        ctx.getSource(),
+                                                                        StringArgumentType.getString(ctx, "slotId"),
+                                                                        IntegerArgumentType.getInteger(ctx, "tier"),
+                                                                        StringArgumentType.getString(ctx, "mode")))))))
                                 .then(Commands.literal("materialize")
                                         .requires(s -> s.hasPermission(2))
                                         .executes(ctx -> cmdStructMaterialize(ctx.getSource(), "all"))
                                         .then(Commands.argument("target", StringArgumentType.greedyString())
                                                 .executes(ctx -> cmdStructMaterialize(ctx.getSource(), StringArgumentType.getString(ctx, "target"))))))
+                        .then(Commands.literal("debug")
+                                .requires(s -> s.hasPermission(2))
+                                .then(Commands.literal("mobs")
+                                        .then(Commands.argument("mode", StringArgumentType.word())
+                                                .executes(ctx -> cmdDebugMobs(ctx.getSource(), StringArgumentType.getString(ctx, "mode"))))))
                         .then(Commands.literal("selftest")
                                 .requires(s -> s.hasPermission(2))
                                 .then(Commands.literal("phase0")
@@ -189,8 +205,36 @@ public final class StarfallCommands {
                                 .then(Commands.literal("phase1")
                                         .executes(ctx -> Phase1WorldSelftest.start(ctx.getSource(), "part1"))
                                         .then(Commands.argument("stage", StringArgumentType.word())
-                                                .executes(ctx -> Phase1WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage"))))))
+                                                .executes(ctx -> Phase1WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage")))))
+                                .then(Commands.literal("phase2")
+                                        .executes(ctx -> Phase2WorldSelftest.start(ctx.getSource(), "part1"))
+                                        .then(Commands.argument("stage", StringArgumentType.word())
+                                                .executes(ctx -> Phase2WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage"))))))
         );
+    }
+
+    private static int cmdDebugMobs(CommandSourceStack src, String mode) {
+        String norm = mode == null ? "" : mode.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("off".equals(norm) || "disable".equals(norm) || "false".equals(norm)) {
+            com.starfall.bastion.core.SpawnSuppressionHandler.setRuntimeHostileOverride(Boolean.TRUE);
+            int purged = com.starfall.bastion.core.SpawnSuppressionHandler.purgeHostileMobs(src.getServer().overworld());
+            src.sendSuccess(() -> Component.literal("§a[測試靜音] §f已全面關閉所有原版敵對怪物生成（並清除場上 " + purged + " 隻敵對怪；可用 /starfall debug mobs on 恢復）。"), true);
+            return 1;
+        }
+        if ("on".equals(norm) || "enable".equals(norm) || "true".equals(norm)) {
+            com.starfall.bastion.core.SpawnSuppressionHandler.setRuntimeHostileOverride(Boolean.FALSE);
+            src.sendSuccess(() -> Component.literal("§e[戰況恢復] §f已恢復依戰役階段生怪（僅於 STAGING/PAUSED 凍結自然敵怪）。"), true);
+            return 1;
+        }
+        if ("config".equals(norm) || "reset".equals(norm)) {
+            com.starfall.bastion.core.SpawnSuppressionHandler.setRuntimeHostileOverride(null);
+            boolean active = com.starfall.bastion.core.SpawnSuppressionHandler.isSuppressingHostileMonsters();
+            int purged = active ? com.starfall.bastion.core.SpawnSuppressionHandler.purgeHostileMobs(src.getServer().overworld()) : 0;
+            src.sendSuccess(() -> Component.literal("§b[生怪設定] §f已重設為跟隨 spawns.json（目前封鎖敵怪=" + active + (purged > 0 ? "，已清除 " + purged + " 隻" : "") + "）。"), true);
+            return 1;
+        }
+        src.sendFailure(Component.literal("用法：/starfall debug mobs <off|on|config>"));
+        return 0;
     }
 
     private static int cmdStatus(CommandSourceStack src) {
@@ -225,6 +269,9 @@ public final class StarfallCommands {
             return 0;
         }
         int removed = RecipeFilterService.reapplyOnConfigReload(srv);
+        if (com.starfall.bastion.core.SpawnSuppressionHandler.isSuppressingHostileMonsters()) {
+            com.starfall.bastion.core.SpawnSuppressionHandler.purgeHostileMobs(srv.overworld());
+        }
         src.sendSuccess(() -> Component.literal(String.format(
                 "§a[熱重載完成] §f已重載 %s + %d 組藍圖 (%d JSON)（配方封鎖過濾 %d 條）。",
                 String.join(", ", res.loadedFiles()), bpRes.templateCount(), bpRes.jsonCount(), removed
@@ -290,12 +337,52 @@ public final class StarfallCommands {
         return 1;
     }
 
-    private static int cmdStructUpgrade(CommandSourceStack src, String slotId, int tier) {
+    private static int cmdStructUpgrade(CommandSourceStack src, String slotId, int tier, String modeStr) {
+        StructureRegistry.ConstructionMode mode = "progressive".equalsIgnoreCase(modeStr)
+                ? StructureRegistry.ConstructionMode.PROGRESSIVE_SITE
+                : StructureRegistry.ConstructionMode.INSTANT_SLICED;
         CoreCampaignManager.ActionResult res = BuildingEngineManager.upgradeTarget(
-                src.getServer(), slotId, tier, StructureRegistry.ConstructionMode.INSTANT_SLICED
+                src.getServer(), slotId, tier, mode
         );
         replyAction(src, res);
         return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdCorridor(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        Vec3 p = src.getPosition();
+        var eval = FrontlineCorridorLogic.evaluate(
+                data.getStructureRegistry(), data.getHqAnchor(), p.x, p.z, StarfallConfig.get().construction()
+        );
+        if (!eval.hasAnchors()) {
+            src.sendSuccess(() -> Component.literal("§7[戰線走廊] §f尚未定址建立基地。"), false);
+            return 1;
+        }
+        src.sendSuccess(() -> Component.literal(String.format(
+                "%s[戰線走廊] §f狀態:%s | 距最近友軍錨點: §e%.1fm§f (上限 %dm) | 基地內:%s",
+                eval.insideCorridor() ? "§a" : "§c",
+                eval.insideCorridor() ? "合法可建造" : "越界封鎖",
+                eval.distanceToNearestAnchor(),
+                eval.corridorHalfWidth(),
+                eval.insideFriendlyBaseBounds() ? "是" : "否"
+        )), false);
+        return eval.insideCorridor() ? 1 : 0;
+    }
+
+    private static int cmdKit(CommandSourceStack src) {
+        if (!(src.getEntity() instanceof ServerPlayer sp)) {
+            src.sendFailure(Component.literal("§c僅玩家可領取預設工兵裝備。"));
+            return 0;
+        }
+        CampaignSavedData data = CampaignSavedData.get(src.getServer().overworld());
+        int granted = CoreCampaignManager.grantStarterEngineerKit(sp, data, true);
+        if (granted > 0) {
+            src.sendSuccess(() -> Component.literal("§a[工兵補給] §f已補齊遺失的預設工兵裝備（維修槌／工兵鍬／工兵斧）。"), false);
+        } else {
+            src.sendSuccess(() -> Component.literal("§7[工兵補給] §f預設工兵工具皆已在背包內。"), false);
+        }
+        return 1;
     }
 
     private static int cmdStructMaterialize(CommandSourceStack src, String target) {
@@ -557,6 +644,7 @@ public final class StarfallCommands {
 
     public static void onServerTickPost(ServerTickEvent.Post event) {
         Phase1WorldSelftest.onServerTickPost(event);
+        Phase2WorldSelftest.onServerTickPost(event);
         PendingPart1 p = pendingPart1;
         if (p == null) return;
         MinecraftServer srv = event.getServer();

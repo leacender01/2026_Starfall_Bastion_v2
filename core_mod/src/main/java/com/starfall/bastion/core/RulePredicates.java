@@ -68,6 +68,18 @@ public final class RulePredicates {
             boolean campaignFrozenForHostiles,
             StarfallConfig.SpawnRules rules
     ) {
+        return shouldSuppressSpawn(entityId, categoryName, spawnTypeName, isHostileMonster, campaignFrozenForHostiles, null, rules);
+    }
+
+    public static boolean shouldSuppressSpawn(
+            String entityId,
+            String categoryName,
+            String spawnTypeName,
+            boolean isHostileMonster,
+            boolean campaignFrozenForHostiles,
+            Boolean suppressAllHostilesOverride,
+            StarfallConfig.SpawnRules rules
+    ) {
         if (rules == null) return false;
         String eid = normalize(entityId);
         String ns = namespaceOf(eid);
@@ -76,6 +88,13 @@ public final class RulePredicates {
 
         if (rules.exemptEntityTypes().contains(eid) || rules.exemptNamespaces().contains(ns)) {
             return false;
+        }
+
+        boolean suppressAllHostiles = suppressAllHostilesOverride != null
+                ? suppressAllHostilesOverride
+                : rules.suppressHostileMonsters();
+        if (suppressAllHostiles && isHostileMonster) {
+            return true;
         }
 
         // Intentional spawns (commands, spawn eggs, summon, conversion) are never suppressed by passive rules

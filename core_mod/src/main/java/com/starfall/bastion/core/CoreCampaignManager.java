@@ -8,6 +8,8 @@ import com.starfall.bastion.building.StructureRegistry;
 import com.starfall.bastion.building.TerrainGrid;
 import com.starfall.bastion.building.TerrainSiteScanner;
 import com.starfall.bastion.config.StarfallConfig;
+import com.starfall.bastion.construction.RepairHammerService;
+import com.starfall.bastion.construction.SapperToolService;
 import com.starfall.bastion.registry.StarfallRegistry;
 import com.starfall.bastion.state.CampaignPhase;
 import com.starfall.bastion.state.CampaignSavedData;
@@ -122,23 +124,27 @@ public final class CoreCampaignManager {
             data.setDirty();
             sp.sendSystemMessage(Component.literal("§b[星殞系統] §f已套用核心歸零黎明回溯至 Day " + pending.dayNumber() + "。"));
         }
-        if (data.getPhase() == CampaignPhase.ACTIVE || data.getPhase() == CampaignPhase.PAUSED) {
-            DawnSnapshot latest = data.getDawnSnapshots().latest();
-            if (latest != null && latest.copyPlayerNbt(sp.getUUID()) == null) {
-                byte[] joinNbt = encodePlayerSnapshot(sp);
-                data.getDawnSnapshots().push(latest.withPlayerSnapshot(
-                        sp.getUUID(), data.getLedger().getCredits(sp.getUUID()), joinNbt
-                ));
-                data.setDirty();
-            }
-        }
         if (data.getPhase() == CampaignPhase.STAGING) {
             sp.sendSystemMessage(Component.literal(
                     "§b[星殞選址] §f目前處於安全待機。指令：§e/starfall site reroll [plains|mountain|sea]§f、"
                             + "§e/starfall site difficulty <relaxed|standard|nightmare|apocalypse>§f、"
                             + "§a/starfall site confirm"
             ));
+        } else {
+            grantStarterEngineerKit(sp, data, false);
+            if (data.getPhase() == CampaignPhase.ACTIVE || data.getPhase() == CampaignPhase.PAUSED) {
+                DawnSnapshot latest = data.getDawnSnapshots().latest();
+                if (latest != null && latest.copyPlayerNbt(sp.getUUID()) == null) {
+                    byte[] joinNbt = encodePlayerSnapshot(sp);
+                    data.getDawnSnapshots().push(latest.withPlayerSnapshot(
+                            sp.getUUID(), data.getLedger().getCredits(sp.getUUID()), joinNbt
+                    ));
+                    data.setDirty();
+                }
+            }
         }
+        RepairHammerService.syncHammerStateToPlayer(overworld, data, sp);
+        SapperToolService.syncShovelStateToPlayer(data, sp);
     }
 
     public static void onStagingDamageGuard(LivingDamageEvent.Pre event) {
@@ -250,6 +256,7 @@ public final class CoreCampaignManager {
             data.getLedger().ensurePlayerInitialized(sp.getUUID(), startCredits);
             sp.teleportTo(overworld, hq.x() + 0.5, hq.y() + 1.0, hq.z() + 0.5, sp.getYRot(), sp.getXRot());
             sp.fallDistance = 0.0f;
+            grantStarterEngineerKit(sp, data, false);
         }
         data.setDirty();
         BuildingEngineManager.beginInitialCampaignBuild(server, data);
@@ -263,6 +270,45 @@ public final class CoreCampaignManager {
         );
         broadcast(server, msg);
         return new ActionResult(true, msg);
+    }
+
+    public static int grantStarterEngineerKit(ServerPlayer sp, CampaignSavedData data, boolean toolsOnly) {
+        if (sp == null || data == null) return 0;
+        int given = 0;
+        given += ensureAtLeastItem(sp, com.starfall.bastion.registry.StarfallRegistry.REPAIR_HAMMER.get(), 1);
+        given += ensureAtLeastItem(sp, com.starfall.bastion.registry.StarfallRegistry.SAPPER_SHOVEL.get(), 1);
+        given += ensureAtLeastItem(sp, com.starfall.bastion.registry.StarfallRegistry.SAPPER_AXE.get(), 1);
+        if (!toolsOnly && data.markStarterKitGranted(sp.getUUID())) {
+            giveStackSafe(sp, new net.minecraft.world.item.ItemStack(com.starfall.bastion.registry.StarfallRegistry.FOXHOLE_CRATE.get(), 1));
+            giveStackSafe(sp, new net.minecraft.world.item.ItemStack(com.starfall.bastion.registry.StarfallRegistry.BUNKER_CRATE.get(), 1));
+            giveStackSafe(sp, new net.minecraft.world.item.ItemStack(com.starfall.bastion.registry.StarfallRegistry.MG_EMPLACEMENT.get(), 1));
+            giveStackSafe(sp, new net.minecraft.world.item.ItemStack(com.starfall.bastion.registry.StarfallRegistry.FIELD_ARTILLERY.get(), 1));
+            given += 4;
+            sp.sendSystemMessage(Component.literal(
+                    "§a[戰時工兵補給] §f已配發：戰術建築維修槌、工兵戰術鍬、工兵破障斧與 4 種戰地貨箱。"
+                            + "（§e普通右鍵§f規劃選點、§eShift+長按右鍵§f敲建／開挖、§eShift+滾輪§f切模式、§eV§f切樣式、§eH§f切高度）"
+            ));
+        }
+        return given;
+    }
+
+    private static int ensureAtLeastItem(ServerPlayer sp, net.minecraft.world.level.ItemLike itemLike, int targetCount) {
+        var item = itemLike.asItem();
+        int have = 0;
+        for (int i = 0; i < sp.getInventory().getContainerSize(); i++) {
+            var st = sp.getInventory().getItem(i);
+            if (!st.isEmpty() && st.is(item)) have += st.getCount();
+        }
+        int need = targetCount - have;
+        if (need <= 0) return 0;
+        giveStackSafe(sp, new net.minecraft.world.item.ItemStack(item, need));
+        return need;
+    }
+
+    private static void giveStackSafe(ServerPlayer sp, net.minecraft.world.item.ItemStack stack) {
+        if (!sp.getInventory().add(stack) && !stack.isEmpty()) {
+            sp.drop(stack, false);
+        }
     }
 
     public static ActionResult startCampaign(MinecraftServer server) {

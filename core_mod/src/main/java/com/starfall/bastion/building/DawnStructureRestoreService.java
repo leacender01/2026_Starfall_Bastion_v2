@@ -1,7 +1,10 @@
 package com.starfall.bastion.building;
 
 import com.starfall.bastion.config.StarfallConfig;
+import com.starfall.bastion.construction.FieldConstructionStore;
+import com.starfall.bastion.construction.HeavyCrateDeploymentService;
 import com.starfall.bastion.core.CoreCampaignManager;
+import com.starfall.bastion.registry.StarfallRegistry;
 import com.starfall.bastion.state.CampaignPhase;
 import com.starfall.bastion.state.CampaignSavedData;
 import com.starfall.bastion.state.DawnSnapshot;
@@ -10,6 +13,9 @@ import com.starfall.bastion.state.TerrainMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.LevelResource;
@@ -18,8 +24,10 @@ import net.neoforged.neoforge.event.level.ExplosionEvent;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +44,14 @@ public final class DawnStructureRestoreService {
     private static final Set<BlockPos> TRACKED_DIRTY = ConcurrentHashMap.newKeySet();
     private static final Set<BlockPos> POST_DAWN_DIRTY = ConcurrentHashMap.newKeySet();
     private static final Map<BlockPos, BlockState> POST_DAWN_ORIGINALS = new ConcurrentHashMap<>();
+    private static final Map<String, Map<Long, String>> BASELINE_POS_CACHE = Collections.synchronizedMap(
+            new LinkedHashMap<>(32, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Map<Long, String>> eldest) {
+                    return size() > 64;
+                }
+            }
+    );
 
     private DawnStructureRestoreService() {}
 
@@ -79,6 +95,7 @@ public final class DawnStructureRestoreService {
         TRACKED_DIRTY.clear();
         POST_DAWN_DIRTY.clear();
         POST_DAWN_ORIGINALS.clear();
+        BASELINE_POS_CACHE.clear();
         if (ow == null || data == null) return;
         for (long packed : data.getTrackedStructureDirtyCoords()) {
             TRACKED_DIRTY.add(BlockPos.of(packed));
@@ -129,7 +146,46 @@ public final class DawnStructureRestoreService {
         TerrainGrid grid = BuildingEngineManager.createBackgroundTerrainGrid(overworld);
 
         List<DawnDiffCodec.SlotDawnState> states = new ArrayList<>();
+        List<DawnDiffCodec.EmplacementDawnSnapshot> dawnEmpls = new ArrayList<>();
         Map<BlockPos, BlockState> baselineByPos = new HashMap<>();
+        FieldConstructionStore fieldStore = data.getFieldConstructionStore();
+
+        for (FieldConstructionStore.FieldSiteRecord site : new ArrayList<>(fieldStore.allSites())) {
+            if (site.createdDay() > dayNumber) continue;
+            if (StructureRegistry.StructureKind.PLAYER_EMPLACEMENT.name().equals(site.kindName())) {
+                long chunkKey = ChunkPos.asLong(((int) Math.floor(site.entityX())) >> 4, ((int) Math.floor(site.entityZ())) >> 4);
+                if (!overworld.areEntitiesLoaded(chunkKey) && site.entityAliveAtDawn()
+                        && site.linkedEntityUuid() != null && !site.linkedEntityUuid().isBlank()) {
+                    // Entity section is unloaded at dawn: preserve existing UUID binding & emit snapshot instead of wiping!
+                    dawnEmpls.add(new DawnDiffCodec.EmplacementDawnSnapshot(
+                            site.structureId(), site.linkedEntityType(),
+                            site.entityX(), site.entityY(), site.entityZ(),
+                            HeavyCrateDeploymentService.blueprintRotationToEntityYaw(site.facingDeg()), -1.0f, -1.0f
+                    ));
+                    continue;
+                }
+                Entity ent = HeavyCrateDeploymentService.findBoundEmplacementEntity(overworld, site);
+                boolean alive = ent != null && ent.isAlive();
+                float[] hm = alive ? HeavyCrateDeploymentService.getEntityHealthAndMax(ent) : new float[]{0.0f, 40.0f};
+                float hp = hm[0];
+                float maxHp = hm[1];
+                if (alive) {
+                    fieldStore.putSite(site.withEntityBinding(
+                            ent.getUUID().toString(), site.linkedEntityType(),
+                            ent.getX(), ent.getY(), ent.getZ(), true
+                    ));
+                    dawnEmpls.add(new DawnDiffCodec.EmplacementDawnSnapshot(
+                            site.structureId(), site.linkedEntityType(),
+                            ent.getX(), ent.getY(), ent.getZ(),
+                            ent.getYRot(), hp, maxHp
+                    ));
+                } else {
+                    fieldStore.putSite(site.withEntityBinding(
+                            "", site.linkedEntityType(), site.entityX(), site.entityY(), site.entityZ(), false
+                    ));
+                }
+            }
+        }
 
         for (StructureRegistry.StructureEntry e : reg.all()) {
             states.add(new DawnDiffCodec.SlotDawnState(
@@ -137,10 +193,11 @@ public final class DawnStructureRestoreService {
                     e.originX(), e.originY(), e.originZ(),
                     e.minX(), e.minY(), e.minZ(),
                     e.maxX(), e.maxY(), e.maxZ(),
-                    e.totalBlocks(), e.materialized()
+                    e.totalBlocks(), e.materialized(),
+                    e.targetTier(), e.buildState().name(), e.constructionMode().name(), e.placedBlocks()
             ));
             if (!e.materialized()) continue;
-            List<ChunkSectionBatchWriter.BlockEdit> edits = expandBaselineForEntry(overworld, reg, e, cfg, grid);
+            List<ChunkSectionBatchWriter.BlockEdit> edits = expandBaselineForEntry(overworld, reg, e, cfg, grid, fieldStore);
             for (ChunkSectionBatchWriter.BlockEdit ed : edits) {
                 baselineByPos.put(new BlockPos(ed.x(), ed.y(), ed.z()), ed.state());
             }
@@ -178,7 +235,13 @@ public final class DawnStructureRestoreService {
             int keepDays = StarfallConfig.get().core().dawnSnapshotKeepDays();
             DawnDiffCodec.writeDayFileAndPrune(
                     getDawnDir(overworld.getServer()),
-                    new DawnDiffCodec.DawnStructureDiffFile(dayNumber, states, diffs),
+                    new DawnDiffCodec.DawnStructureDiffFile(dayNumber, states, diffs, dawnEmpls),
+                    keepDays
+            );
+            DawnDiffCodec.writeFieldDayBytesAndPrune(
+                    getDawnDir(overworld.getServer()),
+                    dayNumber,
+                    fieldStore.toCompressedBytes(),
                     keepDays
             );
         } catch (Exception ignored) {
@@ -236,6 +299,16 @@ public final class DawnStructureRestoreService {
             }
         }
 
+        FieldConstructionStore dawnFieldStore = null;
+        try {
+            byte[] fieldBytes = DawnDiffCodec.readFieldDayBytes(getDawnDir(server), dayNumber);
+            if (fieldBytes != null && fieldBytes.length > 0) {
+                dawnFieldStore = new FieldConstructionStore();
+                dawnFieldStore.loadCompressedBytes(fieldBytes);
+            }
+        } catch (Exception ignored) {
+        }
+
         List<ChunkSectionBatchWriter.BlockEdit> restoreEdits = new ArrayList<>();
         Set<String> entriesNeedingRestamp = new java.util.LinkedHashSet<>();
         List<int[]> changedPadsXZ = new ArrayList<>();
@@ -278,19 +351,113 @@ public final class DawnStructureRestoreService {
                 appendSubfloorRestoration(restoreEdits, pMinX, pMinZ, pMaxX, pMaxZ, subLow, floorY, cfg, terrainMode);
             }
         } else {
-            // 1. Collect structures created AFTER dawn dayNumber before mutating registry
-            List<StructureRegistry.StructureEntry> removedPostDawn = reg.removeStructuresCreatedAfterDay(dayNumber);
-            for (StructureRegistry.StructureEntry rem : removedPostDawn) {
-                if (!rem.materialized()) continue;
-                int minY = Math.max(cfg.minCutY(), rem.minY());
-                removedBoxes.add(new int[]{rem.minX(), minY, rem.minZ(), rem.maxX(), rem.maxY(), rem.maxZ()});
-                for (int y = minY; y <= rem.maxY(); y++) {
-                    for (int z = rem.minZ(); z <= rem.maxZ(); z++) {
-                        for (int x = rem.minX(); x <= rem.maxX(); x++) {
-                            restoreEdits.add(new ChunkSectionBatchWriter.BlockEdit(x, y, z, Blocks.AIR.defaultBlockState()));
+            // 1. Collect structures & field sites created AFTER dawn dayNumber (including same-day post-dawn) before mutating registry
+            FieldConstructionStore curFieldStore = data.getFieldConstructionStore();
+            // Clear active trench construction frame markers before restoring dawn field store
+            for (FieldConstructionStore.ActiveTrenchJob tj : curFieldStore.allActiveTrenches()) {
+                if (tj.markerBlocks == null) continue;
+                for (int[] mp : tj.markerBlocks) {
+                    if (mp.length >= 3 && mp[1] >= cfg.minCutY()) {
+                        BlockPos mPos = new BlockPos(mp[0], mp[1], mp[2]);
+                        if (ow.getBlockState(mPos).is(StarfallRegistry.FORT_FRAME.get())) {
+                            restoreEdits.add(new ChunkSectionBatchWriter.BlockEdit(mp[0], mp[1], mp[2], Blocks.AIR.defaultBlockState()));
                         }
                     }
                 }
+            }
+            List<String> postDawnFieldIds = new ArrayList<>();
+            Map<String, FieldConstructionStore.FieldSiteRecord> removedFieldSites = new LinkedHashMap<>();
+            Set<Long> removedFieldSiteKeys = new HashSet<>();
+            List<DawnDiffCodec.BlockDiffEntry> removedSiteOrigList = new ArrayList<>();
+            for (FieldConstructionStore.FieldSiteRecord site : new ArrayList<>(curFieldStore.allSites())) {
+                boolean isPostDawn = site.createdDay() > dayNumber
+                        || (dawnFieldStore != null && dawnFieldStore.getSite(site.structureId()) == null);
+                if (isPostDawn) {
+                    postDawnFieldIds.add(site.structureId());
+                    removedFieldSites.put(site.structureId(), site);
+                    HeavyCrateDeploymentService.discardEmplacementEntities(
+                            ow, site.structureId(), site.linkedEntityUuid(),
+                            site.entityX(), site.entityY(), site.entityZ()
+                    );
+                    for (FieldConstructionStore.SavedBlock pb : site.plannedBlocks()) {
+                        removedFieldSiteKeys.add(BlockPos.asLong(pb.x(), pb.y(), pb.z()));
+                    }
+                    for (FieldConstructionStore.SavedBlock sb : site.originalTerrainBlocks()) {
+                        removedFieldSiteKeys.add(BlockPos.asLong(sb.x(), sb.y(), sb.z()));
+                        if (sb.y() >= cfg.minWritableY()) {
+                            removedSiteOrigList.add(new DawnDiffCodec.BlockDiffEntry(sb.x(), sb.y(), sb.z(), sb.blockSpec()));
+                        }
+                    }
+                } else if (dawnFieldStore != null) {
+                    FieldConstructionStore.FieldSiteRecord dawnSite = dawnFieldStore.getSite(site.structureId());
+                    if (dawnSite != null && "PLAYER_EMPLACEMENT".equals(dawnSite.kindName()) && !dawnSite.entityAliveAtDawn()) {
+                        HeavyCrateDeploymentService.discardEmplacementEntities(
+                                ow, site.structureId(), site.linkedEntityUuid(),
+                                site.entityX(), site.entityY(), site.entityZ()
+                        );
+                    }
+                }
+            }
+
+            List<StructureRegistry.StructureEntry> removedPostDawn = new ArrayList<>(reg.removeStructuresCreatedAfterDay(dayNumber));
+            for (String pfId : postDawnFieldIds) {
+                StructureRegistry.StructureEntry pfEntry = reg.get(pfId);
+                if (pfEntry != null) {
+                    reg.remove(pfId);
+                    removedPostDawn.add(pfEntry);
+                }
+            }
+            for (StructureRegistry.StructureEntry rem : removedPostDawn) {
+                if (!rem.materialized() && rem.buildState() != StructureRegistry.BuildState.UNDER_CONSTRUCTION) continue;
+                var remBox = HeavyCrateDeploymentService.findAmmoBoxInSite(ow, rem);
+                if (remBox != null) {
+                    remBox.clearAllItems();
+                }
+                int minY = Math.max(cfg.minCutY(), rem.minY());
+                FieldConstructionStore.FieldSiteRecord remSite = removedFieldSites.get(rem.id());
+                if (remSite != null && !remSite.plannedBlocks().isEmpty()) {
+                    // Only clear planned footprint + any corner FORT_FRAME markers (never wipe untouched corners of diagonal walls/spurs!)
+                    for (FieldConstructionStore.SavedBlock pb : remSite.plannedBlocks()) {
+                        if (pb.y() < cfg.minCutY()) continue;
+                        BlockState revert = (pb.y() <= 62 && grid.sample(pb.x(), pb.z()).isWater())
+                                ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState();
+                        restoreEdits.add(new ChunkSectionBatchWriter.BlockEdit(pb.x(), pb.y(), pb.z(), revert));
+                    }
+                    BlockPos.MutableBlockPos fmPos = new BlockPos.MutableBlockPos();
+                    for (int y = minY; y <= rem.maxY(); y++) {
+                        for (int z = rem.minZ(); z <= rem.maxZ(); z++) {
+                            for (int x = rem.minX(); x <= rem.maxX(); x++) {
+                                if (!FieldConstructionStore.doesSiteFootprintContain(rem, remSite, x, y, z)) continue;
+                                if (ow.getBlockState(fmPos.set(x, y, z)).is(StarfallRegistry.FORT_FRAME.get())) {
+                                    restoreEdits.add(new ChunkSectionBatchWriter.BlockEdit(x, y, z, Blocks.AIR.defaultBlockState()));
+                                }
+                            }
+                        }
+                    }
+                    if (rem.kind() == StructureRegistry.StructureKind.MINE_SPUR_ROAD && rem.roadCenterline() != null) {
+                        for (int[] cpt : rem.roadCenterline()) {
+                            if (cpt.length >= 3 && ow.getBlockState(fmPos.set(cpt[0], cpt[1] + 1, cpt[2])).is(StarfallRegistry.FORT_FRAME.get())) {
+                                restoreEdits.add(new ChunkSectionBatchWriter.BlockEdit(cpt[0], cpt[1] + 1, cpt[2], Blocks.AIR.defaultBlockState()));
+                            }
+                        }
+                    }
+                } else {
+                    removedBoxes.add(new int[]{rem.minX(), minY, rem.minZ(), rem.maxX(), rem.maxY(), rem.maxZ()});
+                    for (int y = minY; y <= rem.maxY(); y++) {
+                        for (int z = rem.minZ(); z <= rem.maxZ(); z++) {
+                            for (int x = rem.minX(); x <= rem.maxX(); x++) {
+                                restoreEdits.add(new ChunkSectionBatchWriter.BlockEdit(x, y, z, Blocks.AIR.defaultBlockState()));
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (dawnFieldStore != null) {
+                curFieldStore.loadCompressedBytes(dawnFieldStore.toCompressedBytes());
+            } else {
+                curFieldStore.removeSitesCreatedAfterDay(dayNumber);
+                curFieldStore.removeGhostsDamagedAfterDay(dayNumber);
             }
 
             // 2. Compare against dawn baseline, compute pad clearing/subfloor fills, persist pendingRec BEFORE mutating reg
@@ -302,17 +469,46 @@ public final class DawnStructureRestoreService {
                 }
                 for (DawnDiffCodec.SlotDawnState st : dawnStates.values()) {
                     StructureRegistry.StructureEntry cur = reg.get(st.id());
-                    if (cur == null) continue;
+                    if (cur == null) {
+                        // Reconstruct pre-dawn field fortification / emplacement / mine spur if salvaged post-dawn
+                        FieldConstructionStore.FieldSiteRecord dawnSite = curFieldStore.getSite(st.id());
+                        if (dawnSite != null) {
+                            StructureRegistry.StructureKind sk = StructureRegistry.StructureKind.valueOf(dawnSite.kindName());
+                            StructureRegistry.BuildState bs = parseBuildState(st.buildStateName(), st.materialized());
+                            StructureRegistry.ConstructionMode cm = parseConstructionMode(st.constructionModeName());
+                            StructureRegistry.StructureEntry rebuilt = new StructureRegistry.StructureEntry(
+                                    st.id(), sk, st.blueprintId(), "",
+                                    st.tier(), st.targetTier(),
+                                    st.originX(), st.originY(), st.originZ(), dawnSite.facingDeg(),
+                                    st.minX(), st.minY(), st.minZ(), st.maxX(), st.maxY(), st.maxZ(),
+                                    st.minX(), st.minZ(), st.maxX(), st.maxZ(),
+                                    bs, cm, st.placedBlocks(), st.totalBlocks(), st.materialized(),
+                                    dawnSite.createdDay(),
+                                    dawnSite.roadCenterline() != null ? dawnSite.roadCenterline() : List.of(),
+                                    dawnSite.roadWidth()
+                            );
+                            toRestore.add(rebuilt);
+                            entriesNeedingRestamp.add(rebuilt.id());
+                        }
+                        continue;
+                    }
                     boolean inFlightPostDawnStream = !st.materialized()
                             && cur.buildState() == StructureRegistry.BuildState.UNDER_CONSTRUCTION;
                     boolean changed = !cur.blueprintId().equals(st.blueprintId())
                             || cur.tier() != st.tier()
+                            || cur.targetTier() != st.targetTier()
                             || cur.originX() != st.originX()
                             || cur.originY() != st.originY()
                             || cur.originZ() != st.originZ()
                             || cur.materialized() != st.materialized()
+                            || !cur.buildState().name().equals(st.buildStateName())
+                            || !cur.constructionMode().name().equals(st.constructionModeName())
+                            || cur.placedBlocks() != st.placedBlocks()
                             || inFlightPostDawnStream;
-                    if (changed && (st.materialized() || cur.materialized() || inFlightPostDawnStream)) {
+                    boolean dawnProgressive = !st.materialized()
+                            && "UNDER_CONSTRUCTION".equals(st.buildStateName())
+                            && "PROGRESSIVE_SITE".equals(st.constructionModeName());
+                    if (changed && (st.materialized() || cur.materialized() || inFlightPostDawnStream || dawnProgressive)) {
                         entriesNeedingRestamp.add(cur.id());
                     }
                     if (changed && cur.kind() == StructureRegistry.StructureKind.HQ_SLOT) {
@@ -333,16 +529,21 @@ public final class DawnStructureRestoreService {
                         int subLow = Math.max(cfg.minWritableY(), Math.min(cur.minY(), floorY - 2));
                         appendSubfloorRestoration(restoreEdits, cur.padMinX(), cur.padMinZ(), cur.padMaxX(), cur.padMaxZ(), subLow, floorY, cfg, terrainMode);
                     }
-                    toRestore.add(cur.withRestoredDawnBounds(
-                            st.blueprintId(), st.tier(),
+                    toRestore.add(cur.withDawnProgressiveState(
+                            st.blueprintId(), st.tier(), st.targetTier(),
                             st.originX(), st.originY(), st.originZ(),
                             st.minX(), st.minY(), st.minZ(),
                             st.maxX(), st.maxY(), st.maxZ(),
-                            st.totalBlocks(), st.materialized()
+                            parseBuildState(st.buildStateName(), st.materialized()),
+                            parseConstructionMode(st.constructionModeName()),
+                            st.placedBlocks(), st.totalBlocks(), st.materialized()
                     ));
                 }
             }
             for (BlockPos postPos : POST_DAWN_DIRTY) {
+                if (removedFieldSiteKeys.contains(postPos.asLong())) {
+                    continue; // originalTerrainBlocks takes strict precedence for removed post-dawn field sites
+                }
                 for (StructureRegistry.StructureEntry hit : reg.findContaining(postPos.getX(), postPos.getY(), postPos.getZ())) {
                     entriesNeedingRestamp.add(hit.id());
                 }
@@ -351,6 +552,7 @@ public final class DawnStructureRestoreService {
                         postPos.getX(), postPos.getY(), postPos.getZ(), NbtBlueprintCache.serializeBlockState(orig)
                 ));
             }
+            postDawnOrigList.addAll(removedSiteOrigList);
             try {
                 DawnDiffCodec.writePendingRestore(
                         getDawnDir(server),
@@ -371,55 +573,165 @@ public final class DawnStructureRestoreService {
 
         // Cancel stale queued jobs & progressive caches for entries being rolled back
         BuildingEngineManager.clearProgressiveSlots();
+        BASELINE_POS_CACHE.clear();
         for (String id : entriesNeedingRestamp) {
             BuildingEngineManager.getScheduler().cancelCategoryForStructure(SlicedBuildScheduler.JobCategory.SLOT_UPGRADE, id);
             BuildingEngineManager.getScheduler().cancelCategoryForStructure(SlicedBuildScheduler.JobCategory.STREAM_BUILD, id);
             BuildingEngineManager.getScheduler().cancelCategoryForStructure(SlicedBuildScheduler.JobCategory.HQ_BUILD, id);
         }
 
-        // 3. Collect clearing of post-dawn streamed structures first, then re-stamp dirty/changed dawn structures
+        // 3. Collect clearing of post-dawn streamed structures first, restore original terrain of removed sites,
+        //    and then re-stamp dirty/changed dawn structures & progressive sites cleanly on top.
         Map<BlockPos, BlockState> targetMap = new LinkedHashMap<>();
         for (ChunkSectionBatchWriter.BlockEdit pre : restoreEdits) {
             targetMap.put(new BlockPos(pre.x(), pre.y(), pre.z()), pre.state());
         }
-        // Pass 3B: clear blocks of PLANNED structures (createdDay <= dawn) that were streamed post-dawn (materialized -> false)
-        for (StructureRegistry.StructureEntry e : reg.all()) {
-            if (!e.materialized() && entriesNeedingRestamp.contains(e.id())) {
-                for (ChunkSectionBatchWriter.BlockEdit ed : expandBaselineForEntry(ow, reg, e, cfg, grid)) {
-                    if (ed.y() < cfg.minCutY()) continue;
-                    BlockState revertState = (!ed.state().isAir() && ed.y() <= 62 && grid.sample(ed.x(), ed.z()).isWater())
-                            ? Blocks.WATER.defaultBlockState()
-                            : Blocks.AIR.defaultBlockState();
-                    targetMap.put(new BlockPos(ed.x(), ed.y(), ed.z()), revertState);
-                }
+        // Pass 3A-orig: unconditionally restore original terrain / pre-mutation originals (overwriting AIR clears of removed post-dawn boxes)
+        for (DawnDiffCodec.BlockDiffEntry postOrig : postDawnOrigList) {
+            BlockPos postPos = new BlockPos(postOrig.x(), postOrig.y(), postOrig.z());
+            BlockState orig = NbtBlueprintCache.parseBlockSpec(postOrig.blockStateSpec());
+            if (orig.isAir() && postPos.getY() < cfg.minCutY()) continue;
+            if (postPos.getY() >= cfg.minWritableY()) {
+                targetMap.put(postPos, orig);
             }
         }
-        // Pass 3C: re-stamp dirty/changed dawn-existing structures
+        FieldConstructionStore fieldStore = data.getFieldConstructionStore();
+        // Pass 3A-perim: stamp dirty HQ_PERIMETER segments BEFORE Pass 3B so PROGRESSIVE_SITE HQ_SLOT floors win
         for (StructureRegistry.StructureEntry e : reg.all()) {
-            if (!e.materialized()) continue;
-            if (!entriesNeedingRestamp.contains(e.id()) && !(e.kind() == StructureRegistry.StructureKind.HQ_PERIMETER && !changedPadsXZ.isEmpty())) {
-                continue;
-            }
-            if (e.kind() == StructureRegistry.StructureKind.HQ_PERIMETER) {
-                for (ChunkSectionBatchWriter.BlockEdit ed : expandBaselineForEntry(ow, reg, e, cfg, grid)) {
-                    if (isNearPostDawnDirtyOrPad(ed.x(), ed.z(), changedPadsXZ, postDawnOrigList)) {
-                        targetMap.put(new BlockPos(ed.x(), ed.y(), ed.z()), ed.state());
-                    }
-                }
-            } else {
-                for (ChunkSectionBatchWriter.BlockEdit ed : expandBaselineForEntry(ow, reg, e, cfg, grid)) {
+            if (!e.materialized() || e.kind() != StructureRegistry.StructureKind.HQ_PERIMETER) continue;
+            if (!entriesNeedingRestamp.contains(e.id()) && changedPadsXZ.isEmpty()) continue;
+            for (ChunkSectionBatchWriter.BlockEdit ed : expandBaselineForEntry(ow, reg, e, cfg, grid, fieldStore)) {
+                if (isNearPostDawnDirtyOrPad(ed.x(), ed.z(), changedPadsXZ, postDawnOrigList)) {
                     targetMap.put(new BlockPos(ed.x(), ed.y(), ed.z()), ed.state());
                 }
             }
         }
-        for (DawnDiffCodec.BlockDiffEntry postOrig : postDawnOrigList) {
-            BlockPos postPos = new BlockPos(postOrig.x(), postOrig.y(), postOrig.z());
-            if (!targetMap.containsKey(postPos)) {
-                BlockState orig = NbtBlueprintCache.parseBlockSpec(postOrig.blockStateSpec());
-                if (orig.isAir() && postPos.getY() < cfg.minCutY()) continue;
-                if (postPos.getY() >= cfg.minWritableY()) {
-                    targetMap.put(postPos, orig);
+        // Pass 3B: clear blocks of PLANNED structures OR restore exact partial PROGRESSIVE_SITE progress
+        for (StructureRegistry.StructureEntry e : reg.all()) {
+            if (!e.materialized() && entriesNeedingRestamp.contains(e.id())) {
+                if (e.buildState() == StructureRegistry.BuildState.UNDER_CONSTRUCTION
+                        && e.constructionMode() == StructureRegistry.ConstructionMode.PROGRESSIVE_SITE
+                        && e.createdDay() <= dayNumber) {
+                    int clearFromY = Math.max(cfg.minCutY(), e.minY());
+                    if (e.kind() == StructureRegistry.StructureKind.HQ_SLOT) {
+                        BlueprintManifest.TemplateDef def = BlueprintManifest.get().templates().get(e.blueprintId());
+                        int floorY = e.originY() + (def != null ? def.groundY() : 0);
+                        clearFromY = Math.max(cfg.minCutY(), floorY + 1);
+                    }
+                    FieldConstructionStore.FieldSiteRecord dawnProgSite = fieldStore.getSite(e.id());
+                    if (dawnProgSite != null && !dawnProgSite.plannedBlocks().isEmpty()) {
+                        for (FieldConstructionStore.SavedBlock pb : dawnProgSite.plannedBlocks()) {
+                            if (pb.y() >= clearFromY) {
+                                targetMap.put(new BlockPos(pb.x(), pb.y(), pb.z()), Blocks.AIR.defaultBlockState());
+                            }
+                        }
+                        for (FieldConstructionStore.SavedBlock ob : dawnProgSite.originalTerrainBlocks()) {
+                            if (ob.y() >= cfg.minWritableY()) {
+                                targetMap.put(new BlockPos(ob.x(), ob.y(), ob.z()), NbtBlueprintCache.parseBlockSpec(ob.blockSpec()));
+                            }
+                        }
+                    } else {
+                        for (int y = clearFromY; y <= e.maxY(); y++) {
+                            for (int z = e.minZ(); z <= e.maxZ(); z++) {
+                                for (int x = e.minX(); x <= e.maxX(); x++) {
+                                    targetMap.put(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState());
+                                }
+                            }
+                        }
+                    }
+                    // Preserve standing old-tier blocks for partial pre-dawn HQ_SLOT upgrades before replaying clear/new edits
+                    if (e.kind() == StructureRegistry.StructureKind.HQ_SLOT && e.tier() < e.targetTier() && !e.slotId().isBlank()) {
+                        BlueprintManifest.Catalog cat = BlueprintManifest.get();
+                        BlueprintManifest.SlotDef sd = cat.findSlot(e.slotId());
+                        if (sd != null) {
+                            String oldTplId = sd.resolveTemplateForTier(e.tier());
+                            BlueprintManifest.TemplateDef oldDef = oldTplId != null ? cat.templates().get(oldTplId) : null;
+                            BlueprintManifest.TemplateDef newDef = cat.templates().get(e.blueprintId());
+                            if (oldDef != null && newDef != null) {
+                                int floorY = e.originY() + newDef.groundY();
+                                int oldOy = floorY - oldDef.groundY();
+                                net.minecraft.world.level.block.Rotation rot = NbtBlueprintCache.toRotation(e.rotation());
+                                boolean swapXZ = rot == net.minecraft.world.level.block.Rotation.CLOCKWISE_90
+                                        || rot == net.minecraft.world.level.block.Rotation.COUNTERCLOCKWISE_90;
+                                int rotSx = swapXZ ? oldDef.sizeZ() : oldDef.sizeX();
+                                int rotSz = swapXZ ? oldDef.sizeX() : oldDef.sizeZ();
+                                int oldOx = ((e.padMinX() + e.padMaxX()) / 2) - rotSx / 2;
+                                int oldOz = ((e.padMinZ() + e.padMaxZ()) / 2) - rotSz / 2;
+                                int minOldKeepY = oldDef.groundY() > 0 ? Math.max(cfg.minWritableY(), oldOy) : Math.max(cfg.minCutY(), floorY);
+                                for (ChunkSectionBatchWriter.BlockEdit oldEd : NbtBlueprintCache.expandTemplateToEdits(
+                                        oldTplId, oldOx, oldOy, oldOz, e.rotation(), cfg)) {
+                                    if (oldEd.y() < minOldKeepY || oldEd.state() == null) continue;
+                                    // Preserve underground basement AIR rooms (overwriting appendSubfloorRestoration SOLID stone!) + floorY deck + solid upper structure
+                                    if (oldEd.y() <= floorY) {
+                                        if (!oldEd.state().isAir() || oldEd.y() >= cfg.minCutY()) {
+                                            targetMap.put(new BlockPos(oldEd.x(), oldEd.y(), oldEd.z()), oldEd.state());
+                                        }
+                                    } else if (!oldEd.state().isAir()) {
+                                        targetMap.put(new BlockPos(oldEd.x(), oldEd.y(), oldEd.z()), oldEd.state());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    List<ChunkSectionBatchWriter.BlockEdit> fullProg = expandProgressiveDawnEdits(ow, reg, e, cfg, grid, fieldStore);
+                    int limit = Math.min(fullProg.size(), Math.max(0, e.placedBlocks()));
+                    for (int i = 0; i < limit; i++) {
+                        ChunkSectionBatchWriter.BlockEdit ed = fullProg.get(i);
+                        targetMap.put(new BlockPos(ed.x(), ed.y(), ed.z()), ed.state());
+                    }
+                    if (limit == 0 && (e.kind() == StructureRegistry.StructureKind.PLAYER_FORTIFICATION
+                            || e.kind() == StructureRegistry.StructureKind.PLAYER_EMPLACEMENT
+                            || e.kind() == StructureRegistry.StructureKind.MINE_SPUR_ROAD)) {
+                        if (e.kind() == StructureRegistry.StructureKind.MINE_SPUR_ROAD
+                                && e.roadCenterline() != null && !e.roadCenterline().isEmpty()) {
+                            int[] firstPt = e.roadCenterline().get(0);
+                            int[] lastPt = e.roadCenterline().get(e.roadCenterline().size() - 1);
+                            targetMap.put(new BlockPos(firstPt[0], Math.max(cfg.minCutY(), firstPt[1] + 1), firstPt[2]),
+                                    StarfallRegistry.FORT_FRAME.get().defaultBlockState());
+                            targetMap.put(new BlockPos(lastPt[0], Math.max(cfg.minCutY(), lastPt[1] + 1), lastPt[2]),
+                                    StarfallRegistry.FORT_FRAME.get().defaultBlockState());
+                        } else if (e.kind() == StructureRegistry.StructureKind.PLAYER_FORTIFICATION
+                                && e.blueprintId() != null && e.blueprintId().startsWith("wall/")
+                                && dawnProgSite != null && !dawnProgSite.plannedBlocks().isEmpty()) {
+                            FieldConstructionStore.SavedBlock first = dawnProgSite.plannedBlocks().get(0);
+                            FieldConstructionStore.SavedBlock last = dawnProgSite.plannedBlocks().get(dawnProgSite.plannedBlocks().size() - 1);
+                            for (FieldConstructionStore.SavedBlock sb : dawnProgSite.plannedBlocks()) {
+                                if (sb.x() == first.x() && sb.z() == first.z() && sb.y() < first.y()) first = sb;
+                                if (sb.x() == last.x() && sb.z() == last.z() && sb.y() < last.y()) last = sb;
+                            }
+                            targetMap.put(new BlockPos(first.x(), Math.max(cfg.minCutY(), first.y()), first.z()),
+                                    StarfallRegistry.FORT_FRAME.get().defaultBlockState());
+                            targetMap.put(new BlockPos(last.x(), Math.max(cfg.minCutY(), last.y()), last.z()),
+                                    StarfallRegistry.FORT_FRAME.get().defaultBlockState());
+                        } else {
+                            int markerY = Math.max(cfg.minCutY(), (e.minY() + 1 <= e.maxY()) ? e.minY() + 1 : e.minY());
+                            int cx = (e.minX() + e.maxX()) / 2;
+                            int cz = (e.minZ() + e.maxZ()) / 2;
+                            int[][] corners = {{e.minX(), e.minZ()}, {e.maxX(), e.minZ()}, {e.minX(), e.maxZ()}, {e.maxX(), e.maxZ()}, {cx, cz}};
+                            for (int[] c : corners) {
+                                targetMap.put(new BlockPos(c[0], markerY, c[1]), StarfallRegistry.FORT_FRAME.get().defaultBlockState());
+                            }
+                        }
+                    }
+                } else {
+                    for (ChunkSectionBatchWriter.BlockEdit ed : expandBaselineForEntry(ow, reg, e, cfg, grid, fieldStore)) {
+                        if (ed.y() < cfg.minCutY()) continue;
+                        BlockState revertState = (!ed.state().isAir() && ed.y() <= 62 && grid.sample(ed.x(), ed.z()).isWater())
+                                ? Blocks.WATER.defaultBlockState()
+                                : Blocks.AIR.defaultBlockState();
+                        targetMap.put(new BlockPos(ed.x(), ed.y(), ed.z()), revertState);
+                    }
                 }
+            }
+        }
+        // Pass 3C: re-stamp dirty/changed materialized structures (HQ_PERIMETER already applied in Pass 3A-perim)
+        for (StructureRegistry.StructureEntry e : reg.all()) {
+            if (!e.materialized() || e.kind() == StructureRegistry.StructureKind.HQ_PERIMETER) continue;
+            if (!entriesNeedingRestamp.contains(e.id())) {
+                continue;
+            }
+            for (ChunkSectionBatchWriter.BlockEdit ed : expandBaselineForEntry(ow, reg, e, cfg, grid, fieldStore)) {
+                targetMap.put(new BlockPos(ed.x(), ed.y(), ed.z()), ed.state());
             }
         }
         if (diffFile != null) {
@@ -441,6 +753,7 @@ public final class DawnStructureRestoreService {
                 .thenComparingInt(e -> e.z() >> 4)
                 .thenComparingInt(ChunkSectionBatchWriter.BlockEdit::y));
 
+        final DawnDiffCodec.DawnStructureDiffFile completedDiffFile = diffFile;
         BuildingEngineManager.getScheduler().enqueue(new SlicedBuildScheduler.BuildJob(
                 "dawn_restore_day_" + dayNumber,
                 SlicedBuildScheduler.JobCategory.DAWN_RESTORE,
@@ -451,6 +764,19 @@ public final class DawnStructureRestoreService {
                     if (hq != null) {
                         BuildingEngineManager.ensureBastionCoreBlock(ow, hq);
                     }
+                    if (completedDiffFile != null && completedDiffFile.emplacements() != null) {
+                        for (DawnDiffCodec.EmplacementDawnSnapshot em : completedDiffFile.emplacements()) {
+                            HeavyCrateDeploymentService.ensureDawnEmplacementAlive(ow, data, em);
+                        }
+                    }
+                    for (FieldConstructionStore.FieldSiteRecord fs : data.getFieldConstructionStore().allSites()) {
+                        if ("PLAYER_EMPLACEMENT".equals(fs.kindName()) && !fs.entityAliveAtDawn()) {
+                            HeavyCrateDeploymentService.discardEmplacementEntities(
+                                    ow, fs.structureId(), fs.linkedEntityUuid(), fs.entityX(), fs.entityY(), fs.entityZ()
+                            );
+                        }
+                    }
+                    data.getFieldConstructionStore().removeGhostsDamagedAfterDay(dayNumber);
                     POST_DAWN_DIRTY.clear();
                     POST_DAWN_ORIGINALS.clear();
                     data.clearPostDawnDirtyOriginals();
@@ -498,13 +824,40 @@ public final class DawnStructureRestoreService {
         }
     }
 
+    private static List<ChunkSectionBatchWriter.BlockEdit> expandProgressiveDawnEdits(
+            ServerLevel ow,
+            StructureRegistry reg,
+            StructureRegistry.StructureEntry e,
+            BuildingConfig cfg,
+            TerrainGrid grid,
+            FieldConstructionStore fieldStore
+    ) {
+        if (e.kind() == StructureRegistry.StructureKind.HQ_SLOT) {
+            return BuildingEngineManager.rebuildSlotEdits(e, cfg);
+        }
+        return expandBaselineForEntry(ow, reg, e, cfg, grid, fieldStore);
+    }
+
     private static List<ChunkSectionBatchWriter.BlockEdit> expandBaselineForEntry(
             ServerLevel ow,
             StructureRegistry reg,
             StructureRegistry.StructureEntry e,
             BuildingConfig cfg,
-            TerrainGrid grid
+            TerrainGrid grid,
+            FieldConstructionStore fieldStore
     ) {
+        if (e.kind() == StructureRegistry.StructureKind.PLAYER_FORTIFICATION
+                || e.kind() == StructureRegistry.StructureKind.PLAYER_EMPLACEMENT
+                || e.kind() == StructureRegistry.StructureKind.MINE_SPUR_ROAD) {
+            FieldConstructionStore.FieldSiteRecord site = fieldStore != null ? fieldStore.getSite(e.id()) : null;
+            if (site != null && !site.plannedBlocks().isEmpty()) {
+                List<ChunkSectionBatchWriter.BlockEdit> out = new ArrayList<>(site.plannedBlocks().size());
+                for (FieldConstructionStore.SavedBlock sb : site.plannedBlocks()) {
+                    out.add(new ChunkSectionBatchWriter.BlockEdit(sb.x(), sb.y(), sb.z(), NbtBlueprintCache.parseBlockSpec(sb.blockSpec())));
+                }
+                return out;
+            }
+        }
         if (e.kind() == StructureRegistry.StructureKind.HQ_PERIMETER) {
             StructureRegistry.HqCompoundState hqs = reg.getHqState();
             if (hqs == null) return List.of();
@@ -531,6 +884,26 @@ public final class DawnStructureRestoreService {
         return NbtBlueprintCache.expandTemplateToEdits(e.blueprintId(), e.originX(), e.originY(), e.originZ(), e.rotation(), cfg);
     }
 
+    private static StructureRegistry.BuildState parseBuildState(String name, boolean materialized) {
+        if (name != null && !name.isBlank()) {
+            try {
+                return StructureRegistry.BuildState.valueOf(name);
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return materialized ? StructureRegistry.BuildState.COMPLETED : StructureRegistry.BuildState.PLANNED;
+    }
+
+    private static StructureRegistry.ConstructionMode parseConstructionMode(String name) {
+        if (name != null && !name.isBlank()) {
+            try {
+                return StructureRegistry.ConstructionMode.valueOf(name);
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return StructureRegistry.ConstructionMode.INSTANT_SLICED;
+    }
+
     private static boolean isNearPostDawnDirtyOrPad(
             int x, int z, List<int[]> changedPadsXZ, List<DawnDiffCodec.BlockDiffEntry> postDawnOrigList
     ) {
@@ -550,5 +923,89 @@ public final class DawnStructureRestoreService {
             }
         }
         return false;
+    }
+
+    public static String lookupBaselineBlockSpec(
+            ServerLevel ow,
+            CampaignSavedData data,
+            StructureRegistry.StructureEntry e,
+            BlockPos pos
+    ) {
+        if (ow == null || data == null || e == null || pos == null) return null;
+        String cacheKey = e.id() + "|" + e.blueprintId() + "|" + e.tier() + "|" + e.originX() + "," + e.originY() + "," + e.originZ() + "," + e.rotation();
+        Map<Long, String> map = BASELINE_POS_CACHE.get(cacheKey);
+        if (map == null) {
+            BuildingEngineManager.ensureBlueprintsLoaded();
+            BuildingConfig cfg = StarfallConfig.get().buildings();
+            TerrainGrid grid = BuildingEngineManager.createBackgroundTerrainGrid(ow);
+            List<ChunkSectionBatchWriter.BlockEdit> edits = expandBaselineForEntry(
+                    ow, data.getStructureRegistry(), e, cfg, grid, data.getFieldConstructionStore()
+            );
+            Map<Long, String> built = new HashMap<>(edits.size());
+            for (ChunkSectionBatchWriter.BlockEdit ed : edits) {
+                if (ed.state() != null && !ed.state().isAir()) {
+                    built.put(BlockPos.asLong(ed.x(), ed.y(), ed.z()), NbtBlueprintCache.serializeBlockState(ed.state()));
+                }
+            }
+            BASELINE_POS_CACHE.put(cacheKey, built);
+            map = built;
+        }
+        return map.get(pos.asLong());
+    }
+
+    public static String lookupTemplateBlockSpec(
+            String templateId,
+            int originX,
+            int originY,
+            int originZ,
+            int rotation,
+            BlockPos pos
+    ) {
+        if (templateId == null || templateId.isBlank() || pos == null) return null;
+        String cacheKey = "tpl|" + templateId + "|" + originX + "," + originY + "," + originZ + "," + rotation;
+        Map<Long, String> map = BASELINE_POS_CACHE.get(cacheKey);
+        if (map == null) {
+            BuildingEngineManager.ensureBlueprintsLoaded();
+            BuildingConfig cfg = StarfallConfig.get().buildings();
+            List<ChunkSectionBatchWriter.BlockEdit> edits = NbtBlueprintCache.expandTemplateToEdits(
+                    templateId, originX, originY, originZ, rotation, cfg
+            );
+            Map<Long, String> built = new HashMap<>(edits.size());
+            for (ChunkSectionBatchWriter.BlockEdit ed : edits) {
+                if (ed.state() != null && !ed.state().isAir()) {
+                    built.put(BlockPos.asLong(ed.x(), ed.y(), ed.z()), NbtBlueprintCache.serializeBlockState(ed.state()));
+                }
+            }
+            BASELINE_POS_CACHE.put(cacheKey, built);
+            map = built;
+        }
+        return map.get(pos.asLong());
+    }
+
+    public static boolean isSiteInLatestDawn(MinecraftServer server, CampaignSavedData data, String structureId) {
+        if (server == null || data == null || structureId == null || structureId.isBlank()) return false;
+        DawnSnapshot latest = data.getDawnSnapshots().latest();
+        int dawnDay = latest != null ? latest.dayNumber() : 0;
+        if (dawnDay <= 0) return false;
+        try {
+            byte[] raw = DawnDiffCodec.readFieldDayBytes(getDawnDir(server), dawnDay);
+            if (raw != null && raw.length > 0) {
+                FieldConstructionStore dawnFs = new FieldConstructionStore();
+                dawnFs.loadCompressedBytes(raw);
+                return dawnFs.getSite(structureId) != null;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    public static void clearPostDawnDirtyAt(CampaignSavedData data, BlockPos pos) {
+        if (pos == null) return;
+        BlockPos imm = pos.immutable();
+        POST_DAWN_DIRTY.remove(imm);
+        POST_DAWN_ORIGINALS.remove(imm);
+        if (data != null) {
+            data.removePostDawnDirtyOriginal(imm.asLong());
+        }
     }
 }

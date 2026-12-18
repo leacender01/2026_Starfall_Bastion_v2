@@ -2,6 +2,7 @@ package com.starfall.bastion.state;
 
 import com.starfall.bastion.building.StructureRegistry;
 import com.starfall.bastion.config.StarfallConfig;
+import com.starfall.bastion.construction.FieldConstructionStore;
 import com.starfall.bastion.core.DownedLogic;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -57,11 +58,13 @@ public final class CampaignSavedData extends SavedData {
     private final DawnSnapshotRingBuffer dawnSnapshots;
     private final DownedLogic downedLogic = new DownedLogic();
     private final StructureRegistry structureRegistry = new StructureRegistry();
+    private final FieldConstructionStore fieldConstructionStore = new FieldConstructionStore();
     private int pendingDawnRestoreDay = 0;
     private final java.util.Set<Long> trackedStructureDirtyCoords = new java.util.LinkedHashSet<>();
     private final Map<Long, String> postDawnDirtyOriginals = new LinkedHashMap<>();
     private final Map<UUID, RelicCrateRecord> relicCrates = new LinkedHashMap<>();
     private final Map<UUID, PendingRollback> pendingRollbacks = new LinkedHashMap<>();
+    private final java.util.Set<UUID> starterKitGranted = new java.util.LinkedHashSet<>();
 
     public CampaignSavedData() {
         int keepDays = StarfallConfig.get().core().dawnSnapshotKeepDays();
@@ -235,6 +238,10 @@ public final class CampaignSavedData extends SavedData {
         return structureRegistry;
     }
 
+    public FieldConstructionStore getFieldConstructionStore() {
+        return fieldConstructionStore;
+    }
+
     public int getPendingDawnRestoreDay() {
         return pendingDawnRestoreDay;
     }
@@ -242,6 +249,13 @@ public final class CampaignSavedData extends SavedData {
     public void setPendingDawnRestoreDay(int day) {
         this.pendingDawnRestoreDay = Math.max(0, day);
         setDirty();
+    }
+
+    public boolean markStarterKitGranted(UUID playerId) {
+        if (playerId == null) return false;
+        boolean added = starterKitGranted.add(playerId);
+        if (added) setDirty();
+        return added;
     }
 
     public java.util.Set<Long> getTrackedStructureDirtyCoords() {
@@ -267,6 +281,12 @@ public final class CampaignSavedData extends SavedData {
     public void putPostDawnDirtyOriginal(long packedBlockPos, String blockSpec) {
         String spec = blockSpec == null || blockSpec.isEmpty() ? "minecraft:air" : blockSpec;
         if (postDawnDirtyOriginals.putIfAbsent(packedBlockPos, spec) == null) {
+            setDirty();
+        }
+    }
+
+    public void removePostDawnDirtyOriginal(long packedBlockPos) {
+        if (postDawnDirtyOriginals.remove(packedBlockPos) != null) {
             setDirty();
         }
     }
@@ -411,6 +431,7 @@ public final class CampaignSavedData extends SavedData {
 
         tag.putInt("pendingDawnRestoreDay", pendingDawnRestoreDay);
         tag.putByteArray("structureRegistryGz", structureRegistry.toCompressedBytes());
+        tag.putByteArray("fieldConstructionGz", fieldConstructionStore.toCompressedBytes());
         tag.putLongArray("trackedDirtyCoords", trackedStructureDirtyCoords.stream().mapToLong(Long::longValue).toArray());
         ListTag pdList = new ListTag();
         for (Map.Entry<Long, String> e : postDawnDirtyOriginals.entrySet()) {
@@ -420,6 +441,12 @@ public final class CampaignSavedData extends SavedData {
             pdList.add(pt);
         }
         tag.put("postDawnDirtyOriginals", pdList);
+
+        ListTag kitList = new ListTag();
+        for (UUID u : starterKitGranted) {
+            kitList.add(StringTag.valueOf(u.toString()));
+        }
+        tag.put("starterKitGranted", kitList);
 
         return tag;
     }
@@ -562,6 +589,9 @@ public final class CampaignSavedData extends SavedData {
         if (tag.contains("structureRegistryGz", Tag.TAG_BYTE_ARRAY)) {
             data.structureRegistry.loadCompressedBytes(tag.getByteArray("structureRegistryGz"));
         }
+        if (tag.contains("fieldConstructionGz", Tag.TAG_BYTE_ARRAY)) {
+            data.fieldConstructionStore.loadCompressedBytes(tag.getByteArray("fieldConstructionGz"));
+        }
         data.trackedStructureDirtyCoords.clear();
         if (tag.contains("trackedDirtyCoords", Tag.TAG_LONG_ARRAY)) {
             for (long v : tag.getLongArray("trackedDirtyCoords")) {
@@ -573,6 +603,15 @@ public final class CampaignSavedData extends SavedData {
         for (int i = 0; i < pdList.size(); i++) {
             CompoundTag pt = pdList.getCompound(i);
             data.postDawnDirtyOriginals.put(pt.getLong("pos"), pt.getString("spec"));
+        }
+
+        data.starterKitGranted.clear();
+        ListTag kitList = tag.getList("starterKitGranted", Tag.TAG_STRING);
+        for (int i = 0; i < kitList.size(); i++) {
+            try {
+                data.starterKitGranted.add(UUID.fromString(kitList.getString(i)));
+            } catch (IllegalArgumentException ignored) {
+            }
         }
 
         return data;

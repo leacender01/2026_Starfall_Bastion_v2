@@ -1,6 +1,10 @@
 package com.starfall.bastion.building;
 
 import com.starfall.bastion.config.StarfallConfig;
+import com.starfall.bastion.construction.ConstructionConfig;
+import com.starfall.bastion.construction.ConstructionLedgerLogic;
+import com.starfall.bastion.construction.FieldConstructionStore;
+import com.starfall.bastion.construction.HeavyCrateDeploymentService;
 import com.starfall.bastion.core.CoreCampaignManager;
 import com.starfall.bastion.registry.StarfallRegistry;
 import com.starfall.bastion.state.CampaignPhase;
@@ -558,6 +562,7 @@ public final class BuildingEngineManager {
 
         for (StructureRegistry.StructureEntry e : reg.all()) {
             if (e.materialized()) continue;
+            if (isPlayerOrProgressiveEntry(e)) continue;
             if (hqOnly && (e.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY
                     || e.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY
                     || e.kind() == StructureRegistry.StructureKind.CITADEL_SHELL
@@ -589,11 +594,30 @@ public final class BuildingEngineManager {
         }
     }
 
+    public static boolean isPlayerOrProgressiveEntry(StructureRegistry.StructureEntry e) {
+        if (e == null) return true;
+        return e.constructionMode() == StructureRegistry.ConstructionMode.PROGRESSIVE_SITE
+                || e.kind() == StructureRegistry.StructureKind.PLAYER_FORTIFICATION
+                || e.kind() == StructureRegistry.StructureKind.PLAYER_EMPLACEMENT
+                || e.kind() == StructureRegistry.StructureKind.MINE_SPUR_ROAD;
+    }
+
     private static void streamNearbyPlannedStructures(
             MinecraftServer server, ServerLevel ow, CampaignSavedData data, BuildingConfig cfg
     ) {
         List<ServerPlayer> players = server.getPlayerList().getPlayers();
         if (players.isEmpty()) return;
+        List<double[]> positions = new ArrayList<>(players.size());
+        for (ServerPlayer sp : players) {
+            positions.add(new double[]{sp.getX(), sp.getZ()});
+        }
+        streamNearbyPlannedStructuresForPositions(server, ow, data, cfg, positions);
+    }
+
+    public static void streamNearbyPlannedStructuresForPositions(
+            MinecraftServer server, ServerLevel ow, CampaignSavedData data, BuildingConfig cfg, List<double[]> playerPositions
+    ) {
+        if (playerPositions == null || playerPositions.isEmpty()) return;
 
         StructureRegistry reg = data.getStructureRegistry();
         double streamRadius = cfg.roads().streamRadiusChunks() * 16.0;
@@ -601,6 +625,7 @@ public final class BuildingEngineManager {
 
         for (StructureRegistry.StructureEntry e : new ArrayList<>(reg.all())) {
             if (e.materialized()) continue;
+            if (isPlayerOrProgressiveEntry(e)) continue;
             if (e.kind() == StructureRegistry.StructureKind.HQ_SLOT
                     || e.kind() == StructureRegistry.StructureKind.HQ_GATE
                     || e.kind() == StructureRegistry.StructureKind.HQ_BASTION
@@ -612,8 +637,8 @@ public final class BuildingEngineManager {
             double cx = (e.minX() + e.maxX()) * 0.5;
             double cz = (e.minZ() + e.maxZ()) * 0.5;
             boolean near = false;
-            for (ServerPlayer sp : players) {
-                if (Math.hypot(sp.getX() - cx, sp.getZ() - cz) <= streamRadius) {
+            for (double[] pos : playerPositions) {
+                if (pos.length >= 2 && Math.hypot(pos[0] - cx, pos[1] - cz) <= streamRadius) {
                     near = true;
                     break;
                 }
@@ -647,6 +672,7 @@ public final class BuildingEngineManager {
             BuildingConfig cfg,
             TerrainGrid grid
     ) {
+        if (isPlayerOrProgressiveEntry(e)) return;
         StructureRegistry reg = data.getStructureRegistry();
         List<ChunkSectionBatchWriter.BlockEdit> edits;
 
@@ -1159,6 +1185,10 @@ public final class BuildingEngineManager {
         if (cur == null) {
             return new CoreCampaignManager.ActionResult(false, "找不到槽位：" + slotId);
         }
+        if (cur.buildState() == StructureRegistry.BuildState.COMPLETED) {
+            PROGRESSIVE_PENDING.remove(slotId);
+            return new CoreCampaignManager.ActionResult(true, "槽位 " + slotId + " 已完工。");
+        }
         BuildingConfig cfg = StarfallConfig.get().buildings();
         List<ChunkSectionBatchWriter.BlockEdit> pending = PROGRESSIVE_PENDING.get(slotId);
         if (pending == null
@@ -1174,8 +1204,7 @@ public final class BuildingEngineManager {
             return new CoreCampaignManager.ActionResult(true, "槽位 " + slotId + " 已完工。");
         }
 
-        long deadline = System.nanoTime() + (long) (cfg.maxMillisPerTick() * 1_000_000.0);
-        int wrote = ChunkSectionBatchWriter.applyBatch(ow, pending, cur.placedBlocks(), Math.max(1, blockBudget), deadline, cfg);
+        int wrote = ChunkSectionBatchWriter.applyBatch(ow, pending, cur.placedBlocks(), Math.max(1, blockBudget), Long.MAX_VALUE, cfg);
         StructureRegistry.StructureEntry next = reg.advanceSlotProgress(slotId, wrote);
         if (next != null && next.buildState() == StructureRegistry.BuildState.COMPLETED) {
             PROGRESSIVE_PENDING.remove(slotId);
@@ -1189,7 +1218,179 @@ public final class BuildingEngineManager {
         return new CoreCampaignManager.ActionResult(true, "槽位 " + slotId + " 施工推進 +" + wrote + " (" + pct + "%)");
     }
 
-    private static List<ChunkSectionBatchWriter.BlockEdit> rebuildSlotEdits(
+    /**
+     * Phase 2 player-facing progressive slot upgrade with strict 3-resource ledger checks.
+     */
+    public static CoreCampaignManager.ActionResult beginProgressiveSlotUpgrade(
+            MinecraftServer server,
+            ServerPlayer player,
+            String rawSlotId,
+            int targetTier
+    ) {
+        if (player == null) {
+            return new CoreCampaignManager.ActionResult(false, "需由玩家操作以核對背包精煉合金與帳本。");
+        }
+        final String slotId = (rawSlotId != null && rawSlotId.startsWith("slot:")) ? rawSlotId.substring(5) : rawSlotId;
+        ServerLevel ow = server.overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        StructureRegistry.StructureEntry cur = data.getStructureRegistry().findBySlot(slotId);
+        if (cur == null) {
+            return new CoreCampaignManager.ActionResult(false, "找不到基地槽位：" + slotId);
+        }
+        if (cur.buildState() == StructureRegistry.BuildState.UNDER_CONSTRUCTION) {
+            return new CoreCampaignManager.ActionResult(false, "槽位 " + slotId + " 正在施工中，請使用建築槌繼續敲擊。");
+        }
+        if (targetTier <= cur.tier()) {
+            return new CoreCampaignManager.ActionResult(false, "目標階級 T" + targetTier + " 須高於目前階級 T" + cur.tier() + "。");
+        }
+        ensureBlueprintsLoaded();
+        BlueprintManifest.Catalog cat = BlueprintManifest.get();
+        BlueprintManifest.SlotDef sd = cat.findSlot(slotId);
+        if (sd == null) {
+            return new CoreCampaignManager.ActionResult(false, "藍圖清單未定義槽位：" + slotId);
+        }
+        if (targetTier < sd.startTier() || targetTier > sd.maxTier()) {
+            return new CoreCampaignManager.ActionResult(false, "槽位 " + slotId + " 階級須介於 " + sd.startTier() + ".." + sd.maxTier());
+        }
+        String nextTplId = sd.resolveTemplateForTier(targetTier);
+        BlueprintManifest.TemplateDef nextDef = nextTplId != null ? cat.templates().get(nextTplId) : null;
+        if (nextDef == null) {
+            return new CoreCampaignManager.ActionResult(false, "找不到目標階級藍圖：" + nextTplId);
+        }
+        ConstructionConfig.SlotCostConfig cost = StarfallConfig.get().construction().slotCostForTier(targetTier);
+        if (!player.isCreative()) {
+            var split = ConstructionLedgerLogic.planCreditSplit(
+                    data.getLedger().getCredits(player.getUUID()),
+                    data.getLedger().getTeamTreasuryCredits(),
+                    cost.credits()
+            );
+            if (!split.affordable()) {
+                return new CoreCampaignManager.ActionResult(false, "信用幣不足（需 " + cost.credits() + "，缺 " + split.shortfall() + "）。");
+            }
+            if (data.getLedger().getTeamTechCores() < cost.techCores()) {
+                return new CoreCampaignManager.ActionResult(false, "團隊科技核心不足（需 " + cost.techCores() + "）。");
+            }
+            int alloyHave = countPlayerAlloy(player);
+            if (alloyHave < cost.alloy()) {
+                return new CoreCampaignManager.ActionResult(false, "背包實體精煉合金錠不足（需 " + cost.alloy() + "，持有 " + alloyHave + "）。");
+            }
+            ConstructionLedgerLogic.CreditSplitPlan creditPlan = ConstructionLedgerLogic.executeCreditSplitDetailed(
+                    data.getLedger(), player.getUUID(), cost.credits()
+            );
+            if (creditPlan == null) {
+                return new CoreCampaignManager.ActionResult(false, "信用幣扣款失敗。");
+            }
+            if (cost.techCores() > 0 && !data.getLedger().spendTechCores(cost.techCores())) {
+                ConstructionLedgerLogic.rollbackCreditSplit(data.getLedger(), player.getUUID(), creditPlan);
+                return new CoreCampaignManager.ActionResult(false, "科技核心扣款失敗。");
+            }
+            if (cost.alloy() > 0 && !consumePlayerAlloy(player, cost.alloy())) {
+                if (cost.techCores() > 0) data.getLedger().grantTechCores(cost.techCores());
+                ConstructionLedgerLogic.rollbackCreditSplit(data.getLedger(), player.getUUID(), creditPlan);
+                return new CoreCampaignManager.ActionResult(false, "精煉合金錠扣除失敗。");
+            }
+            data.setDirty();
+        }
+        return upgradeSlot(server, slotId, targetTier, StructureRegistry.ConstructionMode.PROGRESSIVE_SITE);
+    }
+
+    /**
+     * Phase 2 Builder Hammer entry point: advances a field PROGRESSIVE_SITE (fort_frame / heavy wall).
+     */
+    public static CoreCampaignManager.ActionResult advanceFieldProgressiveSite(
+            ServerLevel ow,
+            CampaignSavedData data,
+            String structureId,
+            int blockBudget
+    ) {
+        return advanceFieldProgressiveSite(ow, data, structureId, blockBudget, null);
+    }
+
+    public static CoreCampaignManager.ActionResult advanceFieldProgressiveSite(
+            ServerLevel ow,
+            CampaignSavedData data,
+            String structureId,
+            int blockBudget,
+            ServerPlayer striker
+    ) {
+        StructureRegistry reg = data.getStructureRegistry();
+        StructureRegistry.StructureEntry cur = reg.get(structureId);
+        FieldConstructionStore store = data.getFieldConstructionStore();
+        FieldConstructionStore.FieldSiteRecord site = store.getSite(structureId);
+        if (cur == null || site == null) {
+            return new CoreCampaignManager.ActionResult(false, "找不到野外工地：" + structureId);
+        }
+        if (cur.buildState() == StructureRegistry.BuildState.COMPLETED) {
+            return new CoreCampaignManager.ActionResult(true, "工事 " + structureId + " 已完工。");
+        }
+        BuildingConfig cfg = StarfallConfig.get().buildings();
+        List<FieldConstructionStore.SavedBlock> planned = site.plannedBlocks();
+        if (planned.isEmpty() || cur.placedBlocks() >= planned.size()) {
+            StructureRegistry.StructureEntry doneEntry = reg.advanceEntryProgress(structureId, Math.max(1, cur.totalBlocks()));
+            FieldConstructionStore.FieldSiteRecord doneSite = site.withCompletedTime(ow.getGameTime());
+            store.putSite(doneSite);
+            store.clearGhostsForStructure(structureId);
+            if (doneEntry != null) {
+                HeavyCrateDeploymentService.clearSiteMarkers(ow, doneEntry, doneSite, cfg);
+                if ("PLAYER_EMPLACEMENT".equals(doneSite.kindName())) {
+                    HeavyCrateDeploymentService.spawnBoundEmplacementOnCompletion(ow, data, doneSite, striker);
+                }
+            }
+            data.setDirty();
+            return new CoreCampaignManager.ActionResult(true, "工事 " + structureId + " 已完工！");
+        }
+
+        List<ChunkSectionBatchWriter.BlockEdit> edits = new ArrayList<>(planned.size());
+        for (FieldConstructionStore.SavedBlock sb : planned) {
+            edits.add(new ChunkSectionBatchWriter.BlockEdit(sb.x(), sb.y(), sb.z(), NbtBlueprintCache.parseBlockSpec(sb.blockSpec())));
+        }
+        int wrote = ChunkSectionBatchWriter.applyBatch(ow, edits, cur.placedBlocks(), Math.max(1, blockBudget), Long.MAX_VALUE, cfg);
+        StructureRegistry.StructureEntry next = reg.advanceEntryProgress(structureId, wrote);
+        if (next != null && next.buildState() == StructureRegistry.BuildState.COMPLETED) {
+            FieldConstructionStore.FieldSiteRecord doneSite = site.withCompletedTime(ow.getGameTime());
+            store.putSite(doneSite);
+            store.clearGhostsForStructure(structureId);
+            HeavyCrateDeploymentService.clearSiteMarkers(ow, next, doneSite, cfg);
+            if ("PLAYER_EMPLACEMENT".equals(doneSite.kindName())) {
+                HeavyCrateDeploymentService.spawnBoundEmplacementOnCompletion(ow, data, doneSite, striker);
+            }
+        }
+        data.setDirty();
+        int pct = next == null ? 100 : (int) Math.round(next.progressRatio() * 100.0);
+        return new CoreCampaignManager.ActionResult(true, "工事推進 +" + wrote + " (" + pct + "%)");
+    }
+
+    public static int countPlayerAlloy(ServerPlayer player) {
+        if (player == null) return 0;
+        var item = StarfallRegistry.REFINED_ALLOY_INGOT.get();
+        int sum = 0;
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            var st = player.getInventory().getItem(i);
+            if (!st.isEmpty() && st.is(item)) {
+                sum += st.getCount();
+            }
+        }
+        return sum;
+    }
+
+    public static boolean consumePlayerAlloy(ServerPlayer player, int amount) {
+        if (amount <= 0) return true;
+        if (countPlayerAlloy(player) < amount) return false;
+        var item = StarfallRegistry.REFINED_ALLOY_INGOT.get();
+        int rem = amount;
+        for (int i = 0; i < player.getInventory().getContainerSize() && rem > 0; i++) {
+            var st = player.getInventory().getItem(i);
+            if (!st.isEmpty() && st.is(item)) {
+                int take = Math.min(rem, st.getCount());
+                st.shrink(take);
+                rem -= take;
+            }
+        }
+        player.getInventory().setChanged();
+        return rem == 0;
+    }
+
+    public static List<ChunkSectionBatchWriter.BlockEdit> rebuildSlotEdits(
             StructureRegistry.StructureEntry cur, BuildingConfig cfg
     ) {
         BlueprintManifest.TemplateDef def = BlueprintManifest.get().templates().get(cur.blueprintId());
@@ -1224,7 +1425,7 @@ public final class BuildingEngineManager {
         String resolvedTargetId = null;
         if ("all".equalsIgnoreCase(target)) {
             for (StructureRegistry.StructureEntry e : new ArrayList<>(reg.all())) {
-                if (!e.materialized() && !SCHEDULER.isQueuedOrActive(e.id())) {
+                if (!e.materialized() && !isPlayerOrProgressiveEntry(e) && !SCHEDULER.isQueuedOrActive(e.id())) {
                     enqueueSingleEntryWithGrid(server, ow, data, e, SlicedBuildScheduler.JobCategory.STREAM_BUILD, cfg, grid);
                     enqueued++;
                 }

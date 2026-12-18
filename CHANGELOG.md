@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.0 (Phase 2)
+- 完成 **180m 動態戰線走廊**（`FrontlineCorridorLogic` / `CorridorEnforcementHandler`）：依 `StructureRegistry` 基地、友軍前哨與已完工連通路網／礦脈支路計算走廊邊界，落實野外高度鎖（一般方塊 `+4`、工事框架 `+8`）、敵軍據點禁建與水岩漿跨區防繞過。
+- 完成 **建築槌／維修槌（Builder / Repair Hammer）**（`RepairHammerService`、`ConstructionHologramRenderer`、`HammerInputHandler`、`StarfallConstructionClientState`）：接通 `PROGRESSIVE_SITE` 槽位與前線漸進敲建、統一 `Shift+右鍵` 敲建／`右鍵` 選點預覽與 `PgUp`/`PgDn` 三段高度模式（貼地跟隨／水平鎖定Y／3D自由坡度）、`computeRoadColumns` 不平整斜坡支路鋪設、已完成支路上方加蓋沙袋／牆體、受損虛影批次修復、長按回收三資源守恆與 3 秒液壓載具翻正／維修，並以輕量 `RenderType.debugQuads()` 暴露面＋視錐剔除渲染未完工工地。
+- 完成 **工兵戰術鏟／工兵斧**（`SapperToolService`、`SapperProtectionRules`、`TrenchGeometryLogic`）：多節點折線垂直／階梯戰壕開挖（附 `FORT_FRAME` 進度標記）、3×3 彈坑填平、薄地殼 `minCutY >= 50`／`y=48` 基岩紅線、植被與鐵絲網快清。
+- 完成 **重型工兵貨箱與實體陣地**（`HeavyCrateDeploymentService`、`AmmoSupplyCrateBlockEntity`、`ArtilleryAmmoBoxMenu`）：外部 JSON 藍圖驅動散兵坑、防禦掩體箱（0 合金）、坐式重機槍（`fcp:empl_m2` 補彈與傷害防重複扣款）與野戰砲陣地（`fcp:empl_zis3` 純手動單發裝填與實體彈藥供應箱 AP/HE 購買按鈕），完整對接 `DawnStructureRestoreService` 與冷重啟 SFD3 持久化。
+- 備註：`config/starfall/spawns.json` 暫維持 `suppressHostileMonsters: true`（便於 Phase 2–3 建造與物流測試，後續視自研 AI 敵人規劃再決定敵怪整合方式）。
+
 ## v0.2.0 (Phase 1)
 - 完成純 Java 極速施工與整地引擎（`ChunkSectionBatchWriter`、`SlicedBuildScheduler < 3ms/tick`、`ChunkMapUnloadLivelockMixin`）與雙軌外部藍圖載入（`.nbt` + `manifest.json` + `.json` + `buildings.json` + `/starfall reload` 原子熱重載）。
 - 實作 8 步動態有機堡壘＋曲線多邊形圍牆（`CompoundLayoutPlanner`：T0 核心起手、T1–T5 槽位、四向城門、密閉檢查、無鐵絲網雉堞、角堡/門樓防穿牆與實心護坡底座）。

@@ -25,7 +25,7 @@ import java.util.function.Consumer;
  */
 public final class StarfallUpdateChecker {
     private static final String DEFAULT_REPO = "leacender01/2026_Starfall_Bastion_v2";
-    private static final String DEFAULT_VERSION = "0.2.0";
+    private static final String DEFAULT_VERSION = "0.3.0";
     private static final AtomicBoolean IN_FLIGHT = new AtomicBoolean(false);
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(6))
@@ -71,7 +71,7 @@ public final class StarfallUpdateChecker {
                 HttpRequest req = HttpRequest.newBuilder(URI.create(apiUrl))
                         .timeout(Duration.ofSeconds(8))
                         .header("Accept", "application/vnd.github+json")
-                        .header("User-Agent", "StarfallBastionV2/0.2.0")
+                        .header("User-Agent", "StarfallBastionV2/0.3.0")
                         .GET()
                         .build();
                 HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));

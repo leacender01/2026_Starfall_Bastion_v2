@@ -1,19 +1,24 @@
 package com.starfall.bastion.registry;
 
+import com.starfall.bastion.construction.AmmoSupplyCrateBlockEntity;
+import com.starfall.bastion.construction.ArtilleryAmmoBoxMenu;
 import com.starfall.bastion.core.CoreCampaignManager;
 import com.starfall.bastion.core.DownedAndRelicManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.Containers;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.food.FoodProperties;
@@ -22,6 +27,8 @@ import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
@@ -56,11 +63,19 @@ public final class StarfallRegistry {
 
     // --- Items (ported from legacy startup_scripts + Phase 0 injector) ---
     public static final DeferredItem<Item> REPAIR_HAMMER = ITEMS.register("repair_hammer",
-            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+            () -> new TooltipItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON),
+                    "§7普通右鍵：設定拉線起終點／修復載具",
+                    "§eShift+長按右鍵：敲建施工中工地／補彈／翻正",
+                    "§7Shift+滾輪切模式 | V切樣式 | H切高度"));
     public static final DeferredItem<Item> SAPPER_SHOVEL = ITEMS.register("sapper_shovel",
-            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+            () -> new TooltipItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON),
+                    "§7普通右鍵：設定戰壕節點（雙擊末點或 Enter 開工）",
+                    "§eShift+長按右鍵：挖掘施工中戰壕",
+                    "§7左鍵退回節點 | 滾輪調寬 | Shift+滾輪調深 | V/Alt+滾輪切模式"));
     public static final DeferredItem<Item> SAPPER_AXE = ITEMS.register("sapper_axe",
-            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+            () -> new TooltipItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON),
+                    "§7右鍵／左鍵：快速清除樹木花草與道路誤放鐵絲網",
+                    "§c受保護基地建築、玩家牆體與 Y<50 地殼紅線禁破"));
     public static final DeferredItem<Item> REFINED_ALLOY_INGOT = ITEMS.register("refined_alloy_ingot",
             () -> new Item(new Item.Properties().stacksTo(64).rarity(Rarity.UNCOMMON)));
     public static final DeferredItem<Item> AIRDROP_BEACON = ITEMS.register("airdrop_beacon",
@@ -91,12 +106,31 @@ public final class StarfallRegistry {
 
     // --- Blocks ---
     public static final DeferredBlock<Block> REFINED_ALLOY_CRATE = registerCrateBlock("refined_alloy_crate", SoundType.METAL, 2.0f, 6.0f, 1, false);
-    public static final DeferredBlock<Block> AMMO_SUPPLY_CRATE = registerCrateBlock("ammo_supply_crate", SoundType.METAL, 2.0f, 6.0f, 1, false);
+    public static final DeferredBlock<Block> AMMO_SUPPLY_CRATE = BLOCKS.register("ammo_supply_crate",
+            () -> new AmmoSupplyCrateBlock(BlockBehaviour.Properties.of()
+                    .sound(SoundType.METAL)
+                    .strength(2.0f, 6.0f)));
+    public static final DeferredItem<BlockItem> AMMO_SUPPLY_CRATE_ITEM = ITEMS.register("ammo_supply_crate",
+            () -> new TooltipBlockItem(AMMO_SUPPLY_CRATE.get(), new Item.Properties().stacksTo(1),
+                    "§7右鍵打開：0-6 格存放彈藥，最右 2 格可購買 AP 穿甲彈 / HE 高爆彈"));
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<AmmoSupplyCrateBlockEntity>> AMMO_SUPPLY_CRATE_BE =
+            BLOCK_ENTITIES.register("ammo_supply_crate",
+                    () -> BlockEntityType.Builder.of(AmmoSupplyCrateBlockEntity::new, AMMO_SUPPLY_CRATE.get()).build(null));
     public static final DeferredBlock<Block> MEDICAL_SUPPLY_CRATE = registerCrateBlock("medical_supply_crate", SoundType.METAL, 1.8f, 5.0f, 1, false);
-    public static final DeferredBlock<Block> FOXHOLE_CRATE = registerCrateBlock("foxhole_crate", SoundType.WOOD, 1.5f, 4.0f, 1, false);
-    public static final DeferredBlock<Block> FORT_FRAME = registerCrateBlock("fort_frame", SoundType.METAL, 1.5f, 4.0f, 16, true);
-    public static final DeferredBlock<Block> MG_EMPLACEMENT = registerCrateBlock("mg_emplacement", SoundType.METAL, 2.5f, 8.0f, 1, false);
-    public static final DeferredBlock<Block> FIELD_ARTILLERY = registerCrateBlock("field_artillery", SoundType.METAL, 3.0f, 10.0f, 1, false);
+    public static final DeferredBlock<Block> FOXHOLE_CRATE = registerCrateBlock("foxhole_crate", SoundType.WOOD, 1.5f, 4.0f, 1, false,
+            "§7走廊外亦可部署 5×5 快速散兵坑掩體（落箱即鋪底板）",
+            "§e部署後以建築槌 Shift+長按右鍵 敲 2 下完工");
+    public static final DeferredBlock<Block> BUNKER_CRATE = registerCrateBlock("bunker_crate", SoundType.METAL, 2.5f, 8.0f, 1, false,
+            "§7於 180m 走廊內部署 7×7 鋼板掩體堡壘（需 30 信用幣）",
+            "§e部署後以建築槌 Shift+長按右鍵 漸進敲建");
+    public static final DeferredBlock<Block> FORT_FRAME = registerCrateBlock("fort_frame", SoundType.METAL, 1.5f, 4.0f, 16, true,
+            "§7系統工地鷹架／施工標記（一般無需手動放置）");
+    public static final DeferredBlock<Block> MG_EMPLACEMENT = registerCrateBlock("mg_emplacement", SoundType.METAL, 2.5f, 8.0f, 1, false,
+            "§7於 180m 走廊內部署高台重機槍陣地（fcp:empl_m2）",
+            "§e完工後修復模式對槍體 Shift+右鍵 可消費補彈");
+    public static final DeferredBlock<Block> FIELD_ARTILLERY = registerCrateBlock("field_artillery", SoundType.METAL, 3.0f, 10.0f, 1, false,
+            "§7於 180m 走廊內部署野戰火砲陣地（fcp:empl_zis3）",
+            "§e完工附 1 發砲膛彈＋內建彈藥箱 4 發高爆備彈（支援箱內購買）");
 
     public static final DeferredBlock<BastionCoreBlock> BASTION_CORE = BLOCKS.register("bastion_core",
             () -> new BastionCoreBlock(BlockBehaviour.Properties.of()
@@ -133,6 +167,7 @@ public final class StarfallRegistry {
                         output.accept(AMMO_SUPPLY_CRATE.get());
                         output.accept(MEDICAL_SUPPLY_CRATE.get());
                         output.accept(FOXHOLE_CRATE.get());
+                        output.accept(BUNKER_CRATE.get());
                         output.accept(FORT_FRAME.get());
                         output.accept(MG_EMPLACEMENT.get());
                         output.accept(FIELD_ARTILLERY.get());
@@ -166,7 +201,8 @@ public final class StarfallRegistry {
             float hardness,
             float resistance,
             int stackSize,
-            boolean noCollision
+            boolean noCollision,
+            String... tooltips
     ) {
         DeferredBlock<Block> blk = BLOCKS.register(name, () -> {
             BlockBehaviour.Properties props = BlockBehaviour.Properties.of()
@@ -177,11 +213,86 @@ public final class StarfallRegistry {
             }
             return new Block(props);
         });
-        ITEMS.register(name, () -> new BlockItem(blk.get(), new Item.Properties().stacksTo(stackSize)));
+        ITEMS.register(name, () -> tooltips.length > 0
+                ? new TooltipBlockItem(blk.get(), new Item.Properties().stacksTo(stackSize), tooltips)
+                : new BlockItem(blk.get(), new Item.Properties().stacksTo(stackSize)));
         return blk;
     }
 
     // --- Custom Block & Item Classes ---
+
+    public static final class TooltipItem extends Item {
+        private final String[] lines;
+
+        public TooltipItem(Properties properties, String... lines) {
+            super(properties);
+            this.lines = lines;
+        }
+
+        @Override
+        public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
+            super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
+            for (String line : lines) {
+                tooltipComponents.add(Component.literal(line));
+            }
+        }
+    }
+
+    public static final class TooltipBlockItem extends BlockItem {
+        private final String[] lines;
+
+        public TooltipBlockItem(Block block, Properties properties, String... lines) {
+            super(block, properties);
+            this.lines = lines;
+        }
+
+        @Override
+        public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
+            super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
+            for (String line : lines) {
+                tooltipComponents.add(Component.literal(line));
+            }
+            CustomData cd = stack.get(DataComponents.CUSTOM_DATA);
+            if (cd != null && cd.contains("starfall_no_initial_ammo") && cd.copyTag().getBoolean("starfall_no_initial_ammo")) {
+                tooltipComponents.add(Component.literal("§c已拆封：重放不附免費初始彈藥（可於箱內購買補彈）"));
+            }
+        }
+    }
+
+    public static final class AmmoSupplyCrateBlock extends Block implements EntityBlock {
+        public AmmoSupplyCrateBlock(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+            return new AmmoSupplyCrateBlockEntity(pos, state);
+        }
+
+        @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+            if (level.isClientSide()) {
+                return InteractionResult.SUCCESS;
+            }
+            if (player instanceof ServerPlayer sp && level.getBlockEntity(pos) instanceof AmmoSupplyCrateBlockEntity box) {
+                sp.openMenu(new SimpleMenuProvider(
+                        (cid, inv, p) -> new ArtilleryAmmoBoxMenu(cid, inv, box),
+                        Component.literal("軍需彈藥補給箱")
+                ));
+            }
+            return InteractionResult.CONSUME;
+        }
+
+        @Override
+        protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+            if (!state.is(newState.getBlock())) {
+                if (!level.isClientSide() && level.getBlockEntity(pos) instanceof AmmoSupplyCrateBlockEntity box) {
+                    Containers.dropContents(level, pos, box.getItems());
+                }
+                super.onRemove(state, level, pos, newState, movedByPiston);
+            }
+        }
+    }
 
     public static final class SelfReviveInjectorItem extends Item {
         public SelfReviveInjectorItem(Properties properties) {

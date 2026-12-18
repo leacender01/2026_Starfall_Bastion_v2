@@ -55,6 +55,18 @@ public final class LedgerState {
         return true;
     }
 
+    public boolean grantTeamTreasuryCredits(long amount) {
+        if (amount <= 0L) return false;
+        long next;
+        try {
+            next = Math.addExact(teamTreasuryCredits, amount);
+        } catch (ArithmeticException ex) {
+            return false;
+        }
+        teamTreasuryCredits = next;
+        return true;
+    }
+
     public boolean spendCredits(UUID player, long amount) {
         if (player == null || amount <= 0L) return false;
         long cur = getCredits(player);

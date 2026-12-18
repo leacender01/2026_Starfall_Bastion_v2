@@ -1,0 +1,34 @@
+{
+  "id": "json/field_fort_bunker",
+  "format": "json",
+  "category": "field",
+  "size": [7, 4, 7],
+  "groundY": 0,
+  "palette": {
+    "F": "minecraft:polished_deepslate",
+    "I": "oritech:iron_plating_block",
+    "P": "factory_blocks:large_plating",
+    "B": "superbwarfare:sandbag",
+    "L": "minecraft:light[level=12]"
+  },
+  "boxes": [
+    { "min": [0, 0, 0], "max": [6, 0, 6], "block": "F" },
+    { "min": [0, 1, 0], "max": [6, 1, 0], "block": "I" },
+    { "min": [0, 1, 1], "max": [0, 1, 6], "block": "I" },
+    { "min": [6, 1, 1], "max": [6, 1, 6], "block": "I" },
+    { "min": [1, 1, 6], "max": [2, 1, 6], "block": "I" },
+    { "min": [4, 1, 6], "max": [5, 1, 6], "block": "I" },
+    { "min": [0, 2, 0], "max": [1, 2, 0], "block": "P" },
+    { "min": [3, 2, 0], "max": [3, 2, 0], "block": "P" },
+    { "min": [5, 2, 0], "max": [6, 2, 0], "block": "P" },
+    { "min": [0, 2, 1], "max": [0, 2, 2], "block": "P" },
+    { "min": [0, 2, 4], "max": [0, 2, 6], "block": "P" },
+    { "min": [6, 2, 1], "max": [6, 2, 2], "block": "P" },
+    { "min": [6, 2, 4], "max": [6, 2, 6], "block": "P" },
+    { "min": [1, 2, 6], "max": [2, 2, 6], "block": "P" },
+    { "min": [4, 2, 6], "max": [5, 2, 6], "block": "P" },
+    { "min": [0, 3, 0], "max": [6, 3, 6], "block": "P" },
+    { "min": [2, 3, 0], "max": [4, 3, 0], "block": "B" },
+    { "min": [3, 2, 3], "max": [3, 2, 3], "block": "L" }
+  ]
+}

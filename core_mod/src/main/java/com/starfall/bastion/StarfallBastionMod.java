@@ -4,15 +4,25 @@ import com.starfall.bastion.building.BuildingEngineManager;
 import com.starfall.bastion.building.DawnStructureRestoreService;
 import com.starfall.bastion.building.StructureProtectionHandler;
 import com.starfall.bastion.client.StarfallClientSetup;
+import com.starfall.bastion.client.StarfallConstructionClientState;
 import com.starfall.bastion.client.StarfallDownedClientState;
 import com.starfall.bastion.command.StarfallCommands;
 import com.starfall.bastion.config.StarfallConfig;
+import com.starfall.bastion.construction.CorridorEnforcementHandler;
+import com.starfall.bastion.construction.HeavyCrateDeploymentService;
+import com.starfall.bastion.construction.RepairHammerService;
+import com.starfall.bastion.construction.SapperToolService;
 import com.starfall.bastion.core.CoreCampaignManager;
 import com.starfall.bastion.core.DownedAndRelicManager;
 import com.starfall.bastion.core.LootFilterHandler;
 import com.starfall.bastion.core.RecipeFilterService;
 import com.starfall.bastion.core.SpawnSuppressionHandler;
 import com.starfall.bastion.core.StarfallUpdateChecker;
+import com.starfall.bastion.network.C2SHammerModePayload;
+import com.starfall.bastion.network.C2SShovelActionPayload;
+import com.starfall.bastion.network.S2CDamagedGhostsPayload;
+import com.starfall.bastion.network.S2CHammerStatePayload;
+import com.starfall.bastion.network.S2CShovelStatePayload;
 import com.starfall.bastion.network.SyncDownedStatePayload;
 import com.starfall.bastion.registry.StarfallRegistry;
 import net.minecraft.network.chat.Component;
@@ -73,6 +83,33 @@ public final class StarfallBastionMod {
         gameBus.addListener(EventPriority.LOW, DawnStructureRestoreService::onBlockBreak);
         gameBus.addListener(EventPriority.LOW, DawnStructureRestoreService::onExplosionDetonate);
 
+        // Phase 2: 180m frontline corridor, Builder/Repair Hammer, Sapper tools, Heavy Sapper Crates
+        gameBus.addListener(RepairHammerService::onServerStarted);
+        gameBus.addListener(RepairHammerService::onServerTickPost);
+        gameBus.addListener(EventPriority.HIGH, CorridorEnforcementHandler::onBlockPlace);
+        gameBus.addListener(EventPriority.HIGH, CorridorEnforcementHandler::onBucketRightClickBlock);
+        gameBus.addListener(EventPriority.HIGH, CorridorEnforcementHandler::onBucketRightClickItem);
+        gameBus.addListener(EventPriority.HIGH, CorridorEnforcementHandler::onFluidPlaceBlock);
+        gameBus.addListener(EventPriority.HIGH, CorridorEnforcementHandler::onBlockBreakHigh);
+        gameBus.addListener(EventPriority.LOW, CorridorEnforcementHandler::onBlockBreakLow);
+        gameBus.addListener(EventPriority.LOW, CorridorEnforcementHandler::onExplosionDetonateLow);
+        gameBus.addListener(EventPriority.HIGH, CorridorEnforcementHandler::onBlockDrops);
+        gameBus.addListener(EventPriority.HIGH, HeavyCrateDeploymentService::onRightClickCrateBlockPrePlace);
+        gameBus.addListener(EventPriority.NORMAL, HeavyCrateDeploymentService::onCrateBlockPlaced);
+        gameBus.addListener(EventPriority.HIGH, HeavyCrateDeploymentService::onEmplacementEntityInteract);
+        gameBus.addListener(EventPriority.HIGH, HeavyCrateDeploymentService::onEmplacementEntityInteractSpecific);
+        gameBus.addListener(HeavyCrateDeploymentService::onEntityDeath);
+        gameBus.addListener(HeavyCrateDeploymentService::onEntityLeaveLevel);
+        gameBus.addListener(HeavyCrateDeploymentService::onEntityJoinLevel);
+        gameBus.addListener(EventPriority.HIGH, SapperToolService::onSapperLeftClickBreakCheck);
+        gameBus.addListener(EventPriority.HIGH, SapperToolService::onRightClickBlock);
+        gameBus.addListener(EventPriority.HIGH, SapperToolService::onRightClickItem);
+        gameBus.addListener(EventPriority.HIGH, RepairHammerService::onRightClickBlock);
+        gameBus.addListener(EventPriority.HIGH, RepairHammerService::onRightClickItem);
+        gameBus.addListener(EventPriority.HIGH, RepairHammerService::onEntityInteract);
+        gameBus.addListener(EventPriority.HIGH, RepairHammerService::onEntityInteractSpecific);
+        gameBus.addListener(RepairHammerService::onPlayerDamaged);
+
         gameBus.addListener(DownedAndRelicManager::onServerStarted);
         gameBus.addListener(DownedAndRelicManager::onPlayerLoggedIn);
         gameBus.addListener(DownedAndRelicManager::onPlayerLoggedOut);
@@ -88,6 +125,7 @@ public final class StarfallBastionMod {
         gameBus.addListener(DownedAndRelicManager::onEntityInteractSpecific);
         gameBus.addListener(DownedAndRelicManager::onServerTickPost);
 
+        gameBus.addListener(SpawnSuppressionHandler::onServerStarted);
         gameBus.addListener(SpawnSuppressionHandler::onFinalizeSpawn);
         gameBus.addListener(RecipeFilterService::onServerStarted);
         gameBus.addListener(RecipeFilterService::onDatapackSync);
@@ -126,10 +164,44 @@ public final class StarfallBastionMod {
     }
 
     private void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToClient(
+        var registrar = event.registrar("1");
+        registrar.playToClient(
                 SyncDownedStatePayload.TYPE,
                 SyncDownedStatePayload.STREAM_CODEC,
                 (payload, context) -> context.enqueueWork(() -> StarfallDownedClientState.applyPayload(payload))
+        );
+        registrar.playToClient(
+                S2CHammerStatePayload.TYPE,
+                S2CHammerStatePayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> StarfallConstructionClientState.applyHammerState(payload))
+        );
+        registrar.playToClient(
+                S2CDamagedGhostsPayload.TYPE,
+                S2CDamagedGhostsPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> StarfallConstructionClientState.applyDamagedGhosts(payload))
+        );
+        registrar.playToServer(
+                C2SHammerModePayload.TYPE,
+                C2SHammerModePayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> {
+                    if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                        RepairHammerService.handleModePacket(sp, payload);
+                    }
+                })
+        );
+        registrar.playToClient(
+                S2CShovelStatePayload.TYPE,
+                S2CShovelStatePayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> StarfallConstructionClientState.applyShovelState(payload))
+        );
+        registrar.playToServer(
+                C2SShovelActionPayload.TYPE,
+                C2SShovelActionPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> {
+                    if (context.player() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                        SapperToolService.handleShovelAction(sp, payload);
+                    }
+                })
         );
     }
 }

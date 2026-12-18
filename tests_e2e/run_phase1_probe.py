@@ -128,7 +128,7 @@ def _provision_server(seed: str, *, wipe_world: bool) -> None:
     write_utf8(TMP_SERVER / "server.properties", props)
 
 
-def _run_server_stage(stage: str, *, boot_timeout_s: int = 300, test_timeout_s: int = 180) -> dict[str, Any]:
+def _run_server_stage(stage: str, *, boot_timeout_s: int = 300, test_timeout_s: int = 300) -> dict[str, Any]:
     java_exe = find_jdk21_bin("java")
     cmd = [
         java_exe,

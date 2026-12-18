@@ -48,7 +48,10 @@ public final class StructureRegistry {
         CITADEL_SHELL,
         POI,
         SEA_HARBOR,
-        ROAD_SEGMENT
+        ROAD_SEGMENT,
+        PLAYER_FORTIFICATION,
+        PLAYER_EMPLACEMENT,
+        MINE_SPUR_ROAD
     }
 
     public record StructureEntry(
@@ -128,14 +131,32 @@ public final class StructureRegistry {
                 int nextMaxX, int nextMaxY, int nextMaxZ,
                 int nextTotal, boolean nextMat
         ) {
+            return withDawnProgressiveState(
+                    nextBlueprint, nextTier, nextTier,
+                    nextOx, nextOy, nextOz,
+                    nextMinX, nextMinY, nextMinZ, nextMaxX, nextMaxY, nextMaxZ,
+                    nextMat ? BuildState.COMPLETED : BuildState.PLANNED,
+                    ConstructionMode.INSTANT_SLICED,
+                    nextMat ? nextTotal : 0, nextTotal, nextMat
+            );
+        }
+
+        public StructureEntry withDawnProgressiveState(
+                String nextBlueprint, int nextTier, int nextTargetTier,
+                int nextOx, int nextOy, int nextOz,
+                int nextMinX, int nextMinY, int nextMinZ,
+                int nextMaxX, int nextMaxY, int nextMaxZ,
+                BuildState nextState, ConstructionMode nextMode,
+                int nextPlaced, int nextTotal, boolean nextMat
+        ) {
             return new StructureEntry(
-                    id, kind, nextBlueprint, slotId, nextTier, nextTier,
+                    id, kind, nextBlueprint, slotId, nextTier, nextTargetTier,
                     nextOx, nextOy, nextOz, rotation,
                     nextMinX, nextMinY, nextMinZ, nextMaxX, nextMaxY, nextMaxZ,
                     padMinX, padMinZ, padMaxX, padMaxZ,
-                    nextMat ? BuildState.COMPLETED : BuildState.PLANNED,
-                    ConstructionMode.INSTANT_SLICED,
-                    nextMat ? nextTotal : 0, nextTotal, nextMat, createdDay,
+                    nextState != null ? nextState : (nextMat ? BuildState.COMPLETED : BuildState.PLANNED),
+                    nextMode != null ? nextMode : ConstructionMode.INSTANT_SLICED,
+                    Math.max(0, nextPlaced), nextTotal, nextMat, createdDay,
                     roadCenterline, roadWidth
             );
         }
@@ -282,6 +303,15 @@ public final class StructureRegistry {
      */
     public StructureEntry advanceSlotProgress(String slotId, int deltaBlocks) {
         StructureEntry cur = findBySlot(slotId);
+        if (cur == null) return null;
+        return advanceEntryProgress(cur.id(), deltaBlocks);
+    }
+
+    /**
+     * Advances construction progress on any registered structure entry by its ID.
+     */
+    public StructureEntry advanceEntryProgress(String entryId, int deltaBlocks) {
+        StructureEntry cur = get(entryId);
         if (cur == null) return null;
         int nextPlaced = Math.min(cur.totalBlocks(), Math.max(0, cur.placedBlocks() + Math.max(0, deltaBlocks)));
         boolean done = cur.totalBlocks() <= 0 || nextPlaced >= cur.totalBlocks();

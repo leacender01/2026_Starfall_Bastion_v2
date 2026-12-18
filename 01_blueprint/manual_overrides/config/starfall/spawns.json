@@ -1,5 +1,6 @@
 {
   "suppressVanillaPassiveAnimals": true,
+  "suppressHostileMonsters": true,
   "blockedCategories": [
     "CREATURE",
     "WATER_CREATURE",

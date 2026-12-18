@@ -1,5 +1,5 @@
 {
-  "item.starfall_bastion.repair_hammer": "Tactical Repair Hammer",
+  "item.starfall_bastion.repair_hammer": "Tactical Builder & Repair Hammer",
   "item.starfall_bastion.sapper_shovel": "Sapper Tactical Shovel",
   "item.starfall_bastion.sapper_axe": "Sapper Breaching Axe",
   "item.starfall_bastion.refined_alloy_ingot": "Refined Alloy Ingot",
@@ -18,12 +18,23 @@
   "block.starfall_bastion.ammo_supply_crate": "Ammo Supply Crate",
   "block.starfall_bastion.medical_supply_crate": "Medical Supply Crate",
   "block.starfall_bastion.foxhole_crate": "Foxhole Engineer Crate",
-  "block.starfall_bastion.fort_frame": "Prefabricated Fortification Frame",
+  "block.starfall_bastion.bunker_crate": "Steel Bunker Crate",
+  "block.starfall_bastion.fort_frame": "Construction Frame",
   "block.starfall_bastion.mg_emplacement": "Heavy MG Emplacement Crate",
   "block.starfall_bastion.field_artillery": "Field Artillery Emplacement Crate",
   "curios.identifier.class_rig": "Tactical Class Rig",
   "block.starfall_bastion.bastion_core": "Starfall Bastion Core Altar",
   "block.starfall_bastion.foxhole_relic_crate": "Foxhole Field Relic Crate",
   "item.starfall_bastion.self_revive_injector": "Emergency Self-Revive Injector",
-  "itemGroup.starfall_bastion": "Starfall Bastion Arsenal"
+  "itemGroup.starfall_bastion": "Starfall Bastion Arsenal",
+  "key.categories.starfall_bastion": "Starfall Bastion",
+  "key.starfall_bastion.hammer_style": "Cycle Hammer Style / Shift+Clear Anchors",
+  "key.starfall_bastion.hammer_height_mode": "Cycle Build Height Mode (Ground/Horizontal/Free3D)",
+  "key.starfall_bastion.hammer_nudge_fwd": "Nudge Locked Endpoint: Forward (+1)",
+  "key.starfall_bastion.hammer_nudge_back": "Nudge Locked Endpoint: Back (-1)",
+  "key.starfall_bastion.hammer_nudge_left": "Nudge Locked Endpoint: Left (-1)",
+  "key.starfall_bastion.hammer_nudge_right": "Nudge Locked Endpoint: Right (+1)",
+  "key.starfall_bastion.hammer_nudge_up": "Nudge Locked Endpoint: Up (+1)",
+  "key.starfall_bastion.hammer_nudge_down": "Nudge Locked Endpoint: Down (-1)",
+  "key.starfall_bastion.hammer_confirm": "Confirm Locked Build Preview"
 }

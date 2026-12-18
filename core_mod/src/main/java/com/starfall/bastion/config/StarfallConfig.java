@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.starfall.bastion.building.BuildingConfig;
+import com.starfall.bastion.construction.ConstructionConfig;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -45,12 +46,24 @@ public final class StarfallConfig {
 
     public record SpawnRules(
             boolean suppressVanillaPassiveAnimals,
+            boolean suppressHostileMonsters,
             Set<String> blockedCategories,
             Set<String> blockedEntityTypes,
             Set<String> exemptEntityTypes,
             Set<String> exemptNamespaces,
             Set<String> allowedSpawnTypes
-    ) {}
+    ) {
+        public SpawnRules(
+                boolean suppressVanillaPassiveAnimals,
+                Set<String> blockedCategories,
+                Set<String> blockedEntityTypes,
+                Set<String> exemptEntityTypes,
+                Set<String> exemptNamespaces,
+                Set<String> allowedSpawnTypes
+        ) {
+            this(suppressVanillaPassiveAnimals, false, blockedCategories, blockedEntityTypes, exemptEntityTypes, exemptNamespaces, allowedSpawnTypes);
+        }
+    }
 
     public record RecipeFilterRules(
             Set<String> blockedNamespaces,
@@ -76,7 +89,8 @@ public final class StarfallConfig {
             SpawnRules spawns,
             RecipeFilterRules recipeFilters,
             LootRules loot,
-            BuildingConfig buildings
+            BuildingConfig buildings,
+            ConstructionConfig construction
     ) {}
 
     public record ReloadResult(boolean ok, List<String> loadedFiles, List<String> errors) {}
@@ -109,6 +123,7 @@ public final class StarfallConfig {
         );
         SpawnRules spawns = new SpawnRules(
                 true,
+                false,
                 Set.of("CREATURE", "WATER_CREATURE", "WATER_AMBIENT", "UNDERGROUND_WATER_CREATURE", "AMBIENT", "AXOLOTLS"),
                 Set.of("minecraft:iron_golem", "minecraft:allay", "minecraft:snow_golem"),
                 Set.of("minecraft:villager", "minecraft:wandering_trader", "easy_npc:humanoid"),
@@ -141,7 +156,7 @@ public final class StarfallConfig {
                 Set.of("minecraft:rotten_flesh", "minecraft:bone", "minecraft:string", "minecraft:spider_eye"),
                 List.of("minecraft:iron_", "minecraft:leather_", "minecraft:chainmail_", "minecraft:golden_", "minecraft:wooden_", "minecraft:stone_", "create:", "createbigcannons:", "ritchiesprojectilelib:")
         );
-        return new Snapshot(core, spawns, rf, loot, BuildingConfig.defaults());
+        return new Snapshot(core, spawns, rf, loot, BuildingConfig.defaults(), ConstructionConfig.defaults());
     }
 
     public static synchronized ReloadResult reload(Path starfallConfigDir) {
@@ -162,6 +177,7 @@ public final class StarfallConfig {
         RecipeFilterRules rf = prev.recipeFilters();
         LootRules loot = prev.loot();
         BuildingConfig buildings = prev.buildings();
+        ConstructionConfig construction = prev.construction();
 
         try {
             Path p = starfallConfigDir.resolve("core.json");
@@ -215,8 +231,16 @@ public final class StarfallConfig {
             errors.add("buildings.json: " + ex.getMessage());
         }
 
+        try {
+            Path p = starfallConfigDir.resolve("construction.json");
+            construction = ConstructionConfig.loadOrCreate(p);
+            loaded.add("construction.json");
+        } catch (Exception ex) {
+            errors.add("construction.json: " + ex.getMessage());
+        }
+
         if (errors.isEmpty()) {
-            CURRENT = new Snapshot(core, spawns, rf, loot, buildings);
+            CURRENT = new Snapshot(core, spawns, rf, loot, buildings, construction);
             return new ReloadResult(true, List.copyOf(loaded), List.of());
         }
         // Keep previous snapshot intact if ANY file failed to parse/validate
@@ -279,12 +303,13 @@ public final class StarfallConfig {
 
     private static SpawnRules parseSpawns(JsonObject o, SpawnRules fb) {
         boolean suppress = getBoolStrict(o, "suppressVanillaPassiveAnimals", fb.suppressVanillaPassiveAnimals());
+        boolean suppressHostiles = getBoolStrict(o, "suppressHostileMonsters", fb.suppressHostileMonsters());
         Set<String> cats = readStrSet(o, "blockedCategories", true, fb.blockedCategories());
         Set<String> types = readStrSet(o, "blockedEntityTypes", false, fb.blockedEntityTypes());
         Set<String> exemptTypes = readStrSet(o, "exemptEntityTypes", false, fb.exemptEntityTypes());
         Set<String> exemptNs = readStrSet(o, "exemptNamespaces", false, fb.exemptNamespaces());
         Set<String> allowedSpawn = readStrSet(o, "allowedSpawnTypes", true, fb.allowedSpawnTypes());
-        return new SpawnRules(suppress, cats, types, exemptTypes, exemptNs, allowedSpawn);
+        return new SpawnRules(suppress, suppressHostiles, cats, types, exemptTypes, exemptNs, allowedSpawn);
     }
 
     private static RecipeFilterRules parseRecipeFilters(JsonObject o) {
@@ -488,6 +513,7 @@ public final class StarfallConfig {
     private static void writeDefaultSpawns(Path p, SpawnRules s) throws IOException {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("suppressVanillaPassiveAnimals", s.suppressVanillaPassiveAnimals());
+        m.put("suppressHostileMonsters", s.suppressHostileMonsters());
         m.put("blockedCategories", new ArrayList<>(s.blockedCategories()));
         m.put("blockedEntityTypes", new ArrayList<>(s.blockedEntityTypes()));
         m.put("exemptEntityTypes", new ArrayList<>(s.exemptEntityTypes()));

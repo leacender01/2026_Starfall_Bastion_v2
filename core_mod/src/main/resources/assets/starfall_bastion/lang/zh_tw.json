@@ -1,5 +1,5 @@
 {
-  "item.starfall_bastion.repair_hammer": "戰術工程維修槌",
+  "item.starfall_bastion.repair_hammer": "戰術建築維修槌",
   "item.starfall_bastion.sapper_shovel": "工兵戰術鍬",
   "item.starfall_bastion.sapper_axe": "工兵破障斧",
   "item.starfall_bastion.refined_alloy_ingot": "精煉合金錠",
@@ -18,12 +18,23 @@
   "block.starfall_bastion.ammo_supply_crate": "軍需彈藥補給箱",
   "block.starfall_bastion.medical_supply_crate": "戰地醫療補給箱",
   "block.starfall_bastion.foxhole_crate": "散兵坑工兵貨箱",
-  "block.starfall_bastion.fort_frame": "星殞預製工事框架",
+  "block.starfall_bastion.bunker_crate": "鋼板掩體堡壘貨箱",
+  "block.starfall_bastion.fort_frame": "未完工施工框架",
   "block.starfall_bastion.mg_emplacement": "重機槍陣地貨箱",
   "block.starfall_bastion.field_artillery": "野戰火砲陣地貨箱",
   "curios.identifier.class_rig": "戰術兵種背架",
   "block.starfall_bastion.bastion_core": "星殞堡壘核心祭壇",
   "block.starfall_bastion.foxhole_relic_crate": "散兵坑戰地遺物箱",
   "item.starfall_bastion.self_revive_injector": "緊急單兵自救注射針",
-  "itemGroup.starfall_bastion": "星殞堡壘核心軍需"
+  "itemGroup.starfall_bastion": "星殞堡壘核心軍需",
+  "key.categories.starfall_bastion": "星殞堡壘系統",
+  "key.starfall_bastion.hammer_style": "切換建築槌樣式／Shift+清除起終點",
+  "key.starfall_bastion.hammer_height_mode": "切換建築高度模式 (貼地/水平鎖定/3D自由)",
+  "key.starfall_bastion.hammer_nudge_fwd": "預覽終點微調：前移 (+1格)",
+  "key.starfall_bastion.hammer_nudge_back": "預覽終點微調：後移 (-1格)",
+  "key.starfall_bastion.hammer_nudge_left": "預覽終點微調：左移 (-1格)",
+  "key.starfall_bastion.hammer_nudge_right": "預覽終點微調：右移 (+1格)",
+  "key.starfall_bastion.hammer_nudge_up": "預覽終點微調：上升 (+1格)",
+  "key.starfall_bastion.hammer_nudge_down": "預覽終點微調：下降 (-1格)",
+  "key.starfall_bastion.hammer_confirm": "確認建造已鎖定的拉線預覽"
 }
