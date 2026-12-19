@@ -19,6 +19,12 @@ import com.starfall.bastion.core.LootFilterHandler;
 import com.starfall.bastion.core.RecipeFilterService;
 import com.starfall.bastion.core.SpawnSuppressionHandler;
 import com.starfall.bastion.core.StarfallUpdateChecker;
+import com.starfall.bastion.defense.Ae2AndHelipadService;
+import com.starfall.bastion.defense.CbcTurretService;
+import com.starfall.bastion.defense.DefenseManager;
+import com.starfall.bastion.defense.MffsShieldService;
+import com.starfall.bastion.defense.SmartMinefieldService;
+import com.starfall.bastion.defense.TaczTurretService;
 import com.starfall.bastion.logistics.PhysicalCargoCarryService;
 import com.starfall.bastion.logistics.PlayerFleetService;
 import com.starfall.bastion.logistics.SupplyConvoyManager;
@@ -150,6 +156,40 @@ public final class StarfallBastionMod {
         gameBus.addListener(EventPriority.LOW, SupplyConvoyManager::onBlockBreak);
         gameBus.addListener(EventPriority.LOW, SupplyConvoyManager::onExplosionDetonate);
         gameBus.addListener(SupplyConvoyManager::onServerTickPost);
+
+        // Phase 4: Base Power Grid, MFFS 4-gate + core mini-dome shields, HQ smart minefields, CBC/TaCZ turrets, B1 AE2, Helipad
+        // Pure /starfall command control (ZERO terminal right-click handlers until Phase 10)
+        gameBus.addListener(EventPriority.LOWEST, DefenseManager::onServerStarted);
+        gameBus.addListener(DefenseManager::onServerStopping);
+        gameBus.addListener(DefenseManager::onServerTickPost);
+        gameBus.addListener(EventPriority.HIGHEST, CbcTurretService::onEntityInteract);
+        gameBus.addListener(EventPriority.HIGHEST, CbcTurretService::onEntityInteractSpecific);
+        gameBus.addListener(EventPriority.HIGHEST, CbcTurretService::onAttackEntity);
+        gameBus.addListener(EventPriority.HIGHEST, CbcTurretService::onRightClickBlock);
+        gameBus.addListener(EventPriority.HIGHEST, CbcTurretService::onRightClickItem);
+        gameBus.addListener(EventPriority.HIGHEST, CbcTurretService::onLeftClickBlock);
+        gameBus.addListener(EventPriority.HIGHEST, CbcTurretService::onBlockBreak);
+        gameBus.addListener(EventPriority.HIGHEST, CbcTurretService::onBlockPlace);
+        gameBus.addListener(EventPriority.HIGHEST, CbcTurretService::onBlockDrops);
+        gameBus.addListener(EventPriority.HIGHEST, CbcTurretService::onLivingDrops);
+        gameBus.addListener(EventPriority.HIGHEST, CbcTurretService::onExplosionDetonate);
+        gameBus.addListener(EventPriority.HIGHEST, CbcTurretService::onPistonPre);
+        gameBus.addListener(TaczTurretService::onEntityJoinLevel);
+        gameBus.addListener(EventPriority.HIGHEST, TaczTurretService::onAttackEntity);
+        gameBus.addListener(EventPriority.HIGHEST, TaczTurretService::onEntityInteract);
+        gameBus.addListener(EventPriority.HIGHEST, TaczTurretService::onEntityInteractSpecific);
+        gameBus.addListener(EventPriority.HIGHEST, TaczTurretService::onLivingDrops);
+        gameBus.addListener(EventPriority.HIGH, MffsShieldService::onBlockBreak);
+        gameBus.addListener(EventPriority.HIGH, MffsShieldService::onRightClickBlock);
+        gameBus.addListener(EventPriority.HIGH, MffsShieldService::onExplosionDetonate);
+        gameBus.addListener(EventPriority.HIGH, MffsShieldService::onPistonPre);
+        gameBus.addListener(EventPriority.HIGH, SmartMinefieldService::onBlockBreak);
+        gameBus.addListener(EventPriority.HIGH, SmartMinefieldService::onExplosionDetonate);
+        gameBus.addListener(EventPriority.HIGH, SmartMinefieldService::onPistonPre);
+        gameBus.addListener(EventPriority.HIGH, Ae2AndHelipadService::onBlockBreak);
+        gameBus.addListener(EventPriority.HIGH, Ae2AndHelipadService::onRightClickBlock);
+        gameBus.addListener(EventPriority.HIGH, Ae2AndHelipadService::onExplosionDetonate);
+        gameBus.addListener(EventPriority.HIGH, Ae2AndHelipadService::onPistonPre);
 
         gameBus.addListener(DownedAndRelicManager::onServerStarted);
         gameBus.addListener(DownedAndRelicManager::onPlayerLoggedIn);

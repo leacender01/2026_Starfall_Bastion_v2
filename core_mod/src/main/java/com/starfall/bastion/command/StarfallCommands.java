@@ -21,6 +21,17 @@ import com.starfall.bastion.core.DownedLogic;
 import com.starfall.bastion.core.RecipeFilterService;
 import com.starfall.bastion.core.SitePlanner;
 import com.starfall.bastion.core.StarfallUpdateChecker;
+import com.starfall.bastion.defense.Ae2AndHelipadService;
+import com.starfall.bastion.defense.CbcTurretService;
+import com.starfall.bastion.defense.DefenseConfig;
+import com.starfall.bastion.defense.DefenseManager;
+import com.starfall.bastion.defense.DefenseStore;
+import com.starfall.bastion.defense.DefenseTargetingLogic;
+import com.starfall.bastion.defense.MffsShieldService;
+import com.starfall.bastion.defense.Phase4WorldSelftest;
+import com.starfall.bastion.defense.PowerGridLogic;
+import com.starfall.bastion.defense.SmartMinefieldService;
+import com.starfall.bastion.defense.TaczTurretService;
 import com.starfall.bastion.logistics.FleetPolicyLogic;
 import com.starfall.bastion.logistics.LogisticsConfig;
 import com.starfall.bastion.logistics.LogisticsStore;
@@ -222,7 +233,74 @@ public final class StarfallCommands {
                                 .then(Commands.literal("phase3")
                                         .executes(ctx -> Phase3WorldSelftest.start(ctx.getSource(), "plains_part1"))
                                         .then(Commands.argument("stage", StringArgumentType.word())
-                                                .executes(ctx -> Phase3WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage"))))))
+                                                .executes(ctx -> Phase3WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage")))))
+                                .then(Commands.literal("phase4")
+                                        .executes(ctx -> Phase4WorldSelftest.start(ctx.getSource(), "plains_part1"))
+                                        .then(Commands.argument("stage", StringArgumentType.word())
+                                                .executes(ctx -> Phase4WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage"))))))
+                        .then(Commands.literal("power")
+                                .executes(ctx -> cmdPowerStatus(ctx.getSource()))
+                                .then(Commands.literal("status").executes(ctx -> cmdPowerStatus(ctx.getSource())))
+                                .then(Commands.literal("reboot").executes(ctx -> cmdPowerReboot(ctx.getSource())))
+                                .then(Commands.literal("battery").executes(ctx -> cmdPowerBattery(ctx.getSource())))
+                                .then(Commands.literal("shed")
+                                        .then(Commands.argument("system", StringArgumentType.word())
+                                                .then(Commands.argument("state", StringArgumentType.word())
+                                                        .executes(ctx -> cmdPowerShed(
+                                                                ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "system"),
+                                                                StringArgumentType.getString(ctx, "state"))))))
+                                .then(Commands.literal("blackout")
+                                        .requires(s -> s.hasPermission(2))
+                                        .then(Commands.argument("seconds", IntegerArgumentType.integer(1, 600))
+                                                .executes(ctx -> cmdPowerBlackout(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "seconds"))))))
+                        .then(Commands.literal("defense")
+                                .executes(ctx -> cmdDefenseStatus(ctx.getSource()))
+                                .then(Commands.literal("status").executes(ctx -> cmdDefenseStatus(ctx.getSource())))
+                                .then(Commands.literal("mffs")
+                                        .executes(ctx -> cmdDefenseMffs(ctx.getSource(), "status"))
+                                        .then(Commands.argument("action", StringArgumentType.word())
+                                                .executes(ctx -> cmdDefenseMffs(ctx.getSource(), StringArgumentType.getString(ctx, "action")))))
+                                .then(Commands.literal("minefield")
+                                        .executes(ctx -> cmdDefenseMinefield(ctx.getSource(), "status"))
+                                        .then(Commands.argument("action", StringArgumentType.word())
+                                                .executes(ctx -> cmdDefenseMinefield(ctx.getSource(), StringArgumentType.getString(ctx, "action")))))
+                                .then(Commands.literal("turret")
+                                        .executes(ctx -> cmdDefenseTurretStatus(ctx.getSource()))
+                                        .then(Commands.literal("status").executes(ctx -> cmdDefenseTurretStatus(ctx.getSource())))
+                                        .then(Commands.literal("mode")
+                                                .then(Commands.argument("mode", StringArgumentType.word())
+                                                        .executes(ctx -> cmdDefenseTurretMode(ctx.getSource(), StringArgumentType.getString(ctx, "mode")))))
+                                        .then(Commands.literal("deploy")
+                                                .requires(s -> s.hasPermission(2))
+                                                .executes(ctx -> cmdDefenseTurretDeploy(ctx.getSource(), "hq", ""))
+                                                .then(Commands.argument("zone", StringArgumentType.word())
+                                                        .executes(ctx -> cmdDefenseTurretDeploy(ctx.getSource(), StringArgumentType.getString(ctx, "zone"), ""))
+                                                        .then(Commands.argument("gunId", StringArgumentType.greedyString())
+                                                                .executes(ctx -> cmdDefenseTurretDeploy(
+                                                                        ctx.getSource(),
+                                                                        StringArgumentType.getString(ctx, "zone"),
+                                                                        StringArgumentType.getString(ctx, "gunId"))))))
+                                        .then(Commands.literal("reclaim")
+                                                .requires(s -> s.hasPermission(2))
+                                                .then(Commands.argument("turretId", StringArgumentType.word())
+                                                        .executes(ctx -> cmdDefenseTurretReclaim(ctx.getSource(), StringArgumentType.getString(ctx, "turretId"))))))
+                                .then(Commands.literal("cbc")
+                                        .executes(ctx -> cmdDefenseCbcStatus(ctx.getSource()))
+                                        .then(Commands.literal("status").executes(ctx -> cmdDefenseCbcStatus(ctx.getSource())))
+                                        .then(Commands.literal("reassemble")
+                                                .requires(s -> s.hasPermission(2))
+                                                .executes(ctx -> cmdDefenseCbcReassemble(ctx.getSource())))
+                                        .then(Commands.literal("role")
+                                                .requires(s -> s.hasPermission(2))
+                                                .then(Commands.argument("turretId", StringArgumentType.word())
+                                                        .then(Commands.argument("role", StringArgumentType.word())
+                                                                .executes(ctx -> cmdDefenseCbcRole(
+                                                                        ctx.getSource(),
+                                                                        StringArgumentType.getString(ctx, "turretId"),
+                                                                        StringArgumentType.getString(ctx, "role")))))))
+                                .then(Commands.literal("ae2").executes(ctx -> cmdDefenseAe2Status(ctx.getSource())))
+                                .then(Commands.literal("helipad").executes(ctx -> cmdDefenseHelipadStatus(ctx.getSource()))))
                         .then(Commands.literal("logistics")
                                 .then(Commands.literal("status").executes(ctx -> cmdLogisticsStatus(ctx.getSource())))
                                 .then(Commands.literal("take_upkeep").executes(ctx -> cmdLogisticsTakeUpkeep(ctx.getSource())))
@@ -295,6 +373,11 @@ public final class StarfallCommands {
 
     private static int cmdReload(CommandSourceStack src) {
         MinecraftServer srv = src.getServer();
+        CampaignSavedData reloadGuardData = CampaignSavedData.get(srv.overworld());
+        if (reloadGuardData.getPendingDawnRestoreDay() > 0) {
+            src.sendFailure(Component.literal("§e[熱重載] §f黎明回溯進行中，請稍候完成後再執行 /starfall reload。"));
+            return 0;
+        }
         Path cfgDir = FMLPaths.CONFIGDIR.get().resolve("starfall");
         StarfallConfig.Snapshot prevCfg = StarfallConfig.get();
         StarfallConfig.ReloadResult res = StarfallConfig.reload(cfgDir);
@@ -310,6 +393,7 @@ public final class StarfallCommands {
         }
         int removed = RecipeFilterService.reapplyOnConfigReload(srv);
         SupplyConvoyManager.onConfigReloaded();
+        DefenseManager.onConfigReloaded(srv);
         if (com.starfall.bastion.core.SpawnSuppressionHandler.isSuppressingHostileMonsters()) {
             com.starfall.bastion.core.SpawnSuppressionHandler.purgeHostileMobs(srv.overworld());
         }
@@ -687,6 +771,7 @@ public final class StarfallCommands {
         Phase1WorldSelftest.onServerTickPost(event);
         Phase2WorldSelftest.onServerTickPost(event);
         Phase3WorldSelftest.onServerTickPost(event);
+        Phase4WorldSelftest.onServerTickPost(event);
         PendingPart1 p = pendingPart1;
         if (p == null) return;
         MinecraftServer srv = event.getServer();
@@ -1631,5 +1716,419 @@ public final class StarfallCommands {
         }
         src.sendFailure(Component.literal("§c[拖吊拒絕] §f" + res.message()));
         return 0;
+    }
+
+    // --- Phase 4 Commands: /starfall power & /starfall defense (pure command control, zero terminal right-click) ---
+
+    private static int cmdPowerStatus(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        DefenseConfig cfg = StarfallConfig.get().defense();
+        DefenseStore store = data.getDefenseStore();
+        DefenseStore.PowerGridState p = store.getPower();
+        PowerGridLogic.syncCapacity(p, cfg);
+        PowerGridLogic.LoadBreakdown lb = PowerGridLogic.computeDemand(store, cfg, DefenseManager.isRadarBuilt(data.getStructureRegistry()));
+        p.demandKw = lb.totalKw();
+        String stateStr = p.blackoutActive
+                ? ("§c全網跳電 (" + p.blackoutReason + ", 剩餘 " + (p.blackoutRemainingTicks / 20) + "s)")
+                : (p.demandKw > p.supplyKw ? "§e過載消耗備援電池" : "§a穩定供電");
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[基地電網] §f狀態:%s §7| §f反應爐:T%d%s §7| §f負載:%d / %d kW §7| §f電池:%.0f / %.0f kWs §7| §f卸載:%s",
+                stateStr, p.reactorTier, p.substationOnline ? "+S6" : "",
+                p.demandKw, p.supplyKw, p.batteryKwSec, p.batteryMaxKwSec,
+                p.shedSystems.isEmpty() ? "無" : String.join(",", p.shedSystems)
+        )), false);
+        src.sendSuccess(() -> Component.literal(String.format(
+                "  §7耗電明細：核心=%dkW MFFS=%dkW CBC=%dkW TaCZ=%dkW AE2=%dkW 停機坪=%dkW 雷達=%dkW (跳電次數=%d 穩壓=%ds)",
+                lb.coreKw(), lb.mffsKw(), lb.cbcKw(), lb.taczKw(), lb.ae2Kw(), lb.helipadKw(), lb.radarKw(),
+                p.tripCount, p.batteryStabilizeRemainingTicks / 20
+        )), false);
+        return 1;
+    }
+
+    private static int cmdPowerReboot(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        if (data.getPendingDawnRestoreDay() > 0) {
+            src.sendFailure(Component.literal("§e[電網合閘] §f黎明回溯進行中，請稍候。"));
+            return 0;
+        }
+        DefenseConfig cfg = StarfallConfig.get().defense();
+        var res = PowerGridLogic.tryManualReboot(data.getDefenseStore(), cfg, DefenseManager.isRadarBuilt(data.getStructureRegistry()));
+        data.setDirty();
+        if (res.ok()) {
+            src.sendSuccess(() -> Component.literal("§a[電網合閘] §f" + ("already_online".equals(res.reason()) ? "電網目前已在線。" : "已成功執行手動合閘復電，所有非卸載子系統恢復上線！")), true);
+            return 1;
+        }
+        src.sendFailure(Component.literal("§c[合閘失敗] §f" + res.reason() + "（請先用 /starfall power shed <system> on 卸載負載或啟用備援電池）"));
+        return 0;
+    }
+
+    private static int cmdPowerBattery(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        if (data.getPhase() == CampaignPhase.STAGING) {
+            src.sendFailure(Component.literal("§c[備援電池] §f尚未開局定址，無法啟用。"));
+            return 0;
+        }
+        if (data.getPendingDawnRestoreDay() > 0) {
+            src.sendFailure(Component.literal("§e[備援電池] §f黎明回溯進行中，請稍候。"));
+            return 0;
+        }
+        DefenseStore.PowerGridState p = data.getDefenseStore().getPower();
+        if (p.batteryStabilizeRemainingTicks > 0) {
+            src.sendFailure(Component.literal("§e[備援電池] §f目前已在穩壓中（剩餘 " + (p.batteryStabilizeRemainingTicks / 20) + "s），未重複扣款。"));
+            return 0;
+        }
+        if (p.blackoutActive && "disaster".equals(p.blackoutReason)) {
+            src.sendFailure(Component.literal("§c[備援電池] §f天災跳電無法以備援電池解除，請使用 /starfall power reboot 合閘復電（未扣款）。"));
+            return 0;
+        }
+        DefenseConfig cfg = StarfallConfig.get().defense();
+        long cost = Math.max(0L, cfg.batteryStabilizeCreditsCost());
+        if (cost > 0 && !data.getLedger().spendTeamTreasuryCredits(cost)) {
+            src.sendFailure(Component.literal("§c[備援電池] §f團隊金庫不足（需 " + cost + " 信用幣）。"));
+            return 0;
+        }
+        PowerGridLogic.activateBatteryStabilize(data.getDefenseStore(), cfg);
+        data.setDirty();
+        src.sendSuccess(() -> Component.literal("§b[備援電池] §f已啟用 " + cfg.batteryStabilizeSeconds() + "s 緊急穩壓（扣金庫 " + cost + " 信用幣）。"), true);
+        return 1;
+    }
+
+    private static int cmdPowerShed(CommandSourceStack src, String system, String state) {
+        String sLow = state == null ? "" : state.trim().toLowerCase(java.util.Locale.ROOT);
+        boolean shed;
+        if ("on".equals(sLow) || "true".equals(sLow) || "shed".equals(sLow) || "off_power".equals(sLow)) {
+            shed = true;
+        } else if ("off".equals(sLow) || "false".equals(sLow) || "restore".equals(sLow) || "online".equals(sLow)) {
+            shed = false;
+        } else {
+            src.sendFailure(Component.literal("用法：/starfall power shed <mffs|cbc|tacz|ae2|helipad|radar> <on|off>"));
+            return 0;
+        }
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        if (data.getPendingDawnRestoreDay() > 0) {
+            src.sendFailure(Component.literal("§e[負載卸載] §f黎明回溯進行中，請稍候。"));
+            return 0;
+        }
+        if (!PowerGridLogic.setShed(data.getDefenseStore(), system, shed)) {
+            src.sendFailure(Component.literal("無效子系統：" + system + "（可用：mffs, cbc, tacz, ae2, helipad, radar）"));
+            return 0;
+        }
+        if (shed && "tacz".equalsIgnoreCase(system)) {
+            TaczTurretService.tickAll(src.getServer(), ow, data, StarfallConfig.get().defense(), false);
+        } else if (shed && "mffs".equalsIgnoreCase(system)) {
+            data.getDefenseStore().getMffs().fieldPhysicallyActive = false;
+            MffsShieldService.clearAllForceFieldBlocksImmediate(ow, data);
+        } else if (shed && "ae2".equalsIgnoreCase(system)) {
+            Ae2AndHelipadService.tickAe2(ow, data, StarfallConfig.get().defense(), false);
+        } else if (shed && "helipad".equalsIgnoreCase(system)) {
+            data.getDefenseStore().getHelipad().online = false;
+        }
+        data.setDirty();
+        src.sendSuccess(() -> Component.literal("§e[負載卸載] §f子系統 §b" + system + " §f已設為 " + (shed ? "§c切離省電" : "§a併網供電")), true);
+        return 1;
+    }
+
+    private static int cmdPowerBlackout(CommandSourceStack src, int seconds) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        if (data.getPendingDawnRestoreDay() > 0) {
+            src.sendFailure(Component.literal("§e[天災跳電] §f黎明回溯進行中，請稍候。"));
+            return 0;
+        }
+        PowerGridLogic.triggerDisasterBlackout(data.getDefenseStore(), StarfallConfig.get().defense(), seconds, "disaster");
+        data.getDefenseStore().getMffs().fieldPhysicallyActive = false;
+        data.getDefenseStore().getHelipad().online = false;
+        MffsShieldService.clearAllForceFieldBlocksImmediate(ow, data);
+        TaczTurretService.tickAll(src.getServer(), ow, data, StarfallConfig.get().defense(), false);
+        Ae2AndHelipadService.tickAe2(ow, data, StarfallConfig.get().defense(), false);
+        data.setDirty();
+        src.sendSuccess(() -> Component.literal("§c[天災跳電] §f已觸發全網跳電 " + seconds + "s（MFFS/CBC/TaCZ/AE2/停機坪離線）。"), true);
+        return 1;
+    }
+
+    private static int cmdDefenseStatus(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        DefenseStore ds = data.getDefenseStore();
+        DefenseStore.PowerGridState p = ds.getPower();
+        DefenseStore.MffsShieldState m = ds.getMffs();
+        long armedMines = ds.allMinefieldNodes().stream().filter(n -> n.armed).count();
+        long assembledCbc = ds.allCbcTurrets().stream().filter(c -> c.assembled).count();
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[基地防禦總覽] §f電網:%s (%d/%dkW) | MFFS:T%d %d/%d HP (%s) | 雷區:%d/%d | CBC:%d/%d | TaCZ:%d (%s) | AE2:%s | 停機坪:%s",
+                p.blackoutActive ? "§c跳電" : "§a在線", p.demandKw, p.supplyKw,
+                m.tier, m.shieldHp, m.shieldMaxHp, m.fieldPhysicallyActive ? "開啟" : (m.collapsed ? "崩潰" : "待機"),
+                armedMines, ds.allMinefieldNodes().size(),
+                assembledCbc, ds.allCbcTurrets().size(),
+                ds.allTaczTurrets().size(), ds.getTurretFireMode().zhLabel(),
+                ds.getAe2().online ? "在線" : "離線",
+                ds.getHelipad().online ? "在線" : "離線"
+        )), false);
+        return 1;
+    }
+
+    private static int cmdDefenseMffs(CommandSourceStack src, String action) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        DefenseConfig cfg = StarfallConfig.get().defense();
+        DefenseStore.MffsShieldState m = data.getDefenseStore().getMffs();
+        String act = action == null ? "status" : action.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("on".equals(act)) {
+            if (data.getPhase() == CampaignPhase.STAGING) {
+                src.sendFailure(Component.literal("§c[MFFS] §f尚未開局定址，無法啟用。"));
+                return 0;
+            }
+            if (data.getPendingDawnRestoreDay() > 0) {
+                src.sendFailure(Component.literal("§e[MFFS] §f黎明回溯進行中，請稍候。"));
+                return 0;
+            }
+            m.enabled = true;
+            data.setDirty();
+            src.sendSuccess(() -> Component.literal("§b[MFFS] §f已啟用四門護盾與核心小穹頂。"), true);
+            return 1;
+        }
+        if ("off".equals(act)) {
+            if (data.getPhase() == CampaignPhase.STAGING) {
+                src.sendFailure(Component.literal("§c[MFFS] §f尚未開局定址，無法關閉。"));
+                return 0;
+            }
+            if (data.getPendingDawnRestoreDay() > 0) {
+                src.sendFailure(Component.literal("§e[MFFS] §f黎明回溯進行中，請稍候。"));
+                return 0;
+            }
+            m.enabled = false;
+            m.fieldPhysicallyActive = false;
+            MffsShieldService.clearAllForceFieldBlocksImmediate(ow, data);
+            data.setDirty();
+            src.sendSuccess(() -> Component.literal("§e[MFFS] §f已切入待機省電並降下力場。"), true);
+            return 1;
+        }
+        if ("recharge".equals(act)) {
+            if (data.getPhase() == CampaignPhase.STAGING) {
+                src.sendFailure(Component.literal("§c[MFFS] §f尚未開局定址，無法充能。"));
+                return 0;
+            }
+            if (data.getPendingDawnRestoreDay() > 0) {
+                src.sendFailure(Component.literal("§e[MFFS] §f黎明回溯進行中，請稍候。"));
+                return 0;
+            }
+            if (m.shieldHp >= m.shieldMaxHp && !m.collapsed) {
+                src.sendFailure(Component.literal("§e[MFFS] §f護盾已滿血且未崩潰，未扣款。"));
+                return 0;
+            }
+            long cost = Math.max(0L, cfg.mffsEmergencyRechargeCreditsCost());
+            if (cost > 0 && !data.getLedger().spendTeamTreasuryCredits(cost)) {
+                src.sendFailure(Component.literal("§c[MFFS] §f團隊金庫不足（需 " + cost + " 信用幣）。"));
+                return 0;
+            }
+            m.shieldHp = m.shieldMaxHp;
+            m.collapsed = false;
+            data.setDirty();
+            src.sendSuccess(() -> Component.literal("§a[MFFS] §f已完成緊急充能至 " + m.shieldHp + "/" + m.shieldMaxHp + " HP（扣 " + cost + " 信用幣）。"), true);
+            return 1;
+        }
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[MFFS 護盾] §fT%d | HP:%d/%d | 啟用:%s | 崩潰:%s | 實體力場:%s | 門盾數:%d | 核心穹頂R=%d | 累計吸傷:%d",
+                m.tier, m.shieldHp, m.shieldMaxHp, m.enabled, m.collapsed, m.fieldPhysicallyActive,
+                m.gateSpans.size(), m.coreDomeRadius, m.totalAbsorbedDamage
+        )), false);
+        return 1;
+    }
+
+    private static int cmdDefenseMinefield(CommandSourceStack src, String action) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        String act = action == null ? "status" : action.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("deploy".equals(act)) {
+            if (data.getPhase() == CampaignPhase.STAGING) {
+                src.sendFailure(Component.literal("§c[智能雷區] §f尚未開局定址，無法部署。"));
+                return 0;
+            }
+            if (data.getPendingDawnRestoreDay() > 0) {
+                src.sendFailure(Component.literal("§e[智能雷區] §f黎明回溯進行中，請稍候。"));
+                return 0;
+            }
+            int n = SmartMinefieldService.deployAroundHqGates(ow, data, StarfallConfig.get().defense());
+            src.sendSuccess(() -> Component.literal("§a[智能雷區] §f已於 HQ 四門外圍部署／同步 " + n + " 顆敵我識別感應地雷（前哨不設雷區）。"), true);
+            return 1;
+        }
+        var nodes = data.getDefenseStore().allMinefieldNodes();
+        long armed = nodes.stream().filter(nd -> nd.armed).count();
+        int triggers = nodes.stream().mapToInt(nd -> nd.triggeredCount).sum();
+        int kills = nodes.stream().mapToInt(nd -> nd.killCount).sum();
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§6[智能雷區] §f節點:%d (武裝中:%d) | 累計觸發:%d | 累計擊殺:%d（僅限 HQ 四門外圍，零友傷零破壞）",
+                nodes.size(), armed, triggers, kills
+        )), false);
+        return 1;
+    }
+
+    private static int cmdDefenseTurretStatus(CommandSourceStack src) {
+        CampaignSavedData data = CampaignSavedData.get(src.getServer().overworld());
+        DefenseStore ds = data.getDefenseStore();
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§6[TaCZ 砲塔網] §f登記 %d 座 | 火控模式:%s | 說明:HQ與補給前哨通電無限彈，斷補前哨切換殘彈倒數",
+                ds.allTaczTurrets().size(), ds.getTurretFireMode().zhLabel()
+        )), false);
+        for (DefenseStore.TaczTurretRecord t : ds.allTaczTurrets()) {
+            src.sendSuccess(() -> Component.literal(String.format(
+                    "  §7- §e%s §fzone=%s gun=%s active=%s reserve=%d shots=%d kills=%d",
+                    t.turretId, t.ownerZone, t.gunId, t.active, t.starvedReserveShotsRemaining, t.shotsFired, t.kills
+            )), false);
+        }
+        return 1;
+    }
+
+    private static int cmdDefenseTurretMode(CommandSourceStack src, String mode) {
+        CampaignSavedData data = CampaignSavedData.get(src.getServer().overworld());
+        if (data.getPendingDawnRestoreDay() > 0) {
+            src.sendFailure(Component.literal("§e[砲塔火控] §f黎明回溯進行中，請稍候。"));
+            return 0;
+        }
+        String mLow = mode == null ? "" : mode.trim().toLowerCase(java.util.Locale.ROOT);
+        DefenseStore.TurretFireMode parsed;
+        if ("balanced".equals(mLow)) {
+            parsed = DefenseStore.TurretFireMode.BALANCED;
+        } else if ("ap".equals(mLow)) {
+            parsed = DefenseStore.TurretFireMode.AP;
+        } else if ("aa".equals(mLow)) {
+            parsed = DefenseStore.TurretFireMode.AA;
+        } else {
+            src.sendFailure(Component.literal("用法：/starfall defense turret mode <balanced|ap|aa>"));
+            return 0;
+        }
+        data.getDefenseStore().setTurretFireMode(parsed);
+        data.setDirty();
+        src.sendSuccess(() -> Component.literal("§b[砲塔火控] §f已切換為「§e" + parsed.zhLabel() + "§f」(" + parsed.id() + ")。"), true);
+        return 1;
+    }
+
+    private static int cmdDefenseTurretDeploy(CommandSourceStack src, String zone, String gunId) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        if (data.getPhase() == CampaignPhase.STAGING || data.getPendingDawnRestoreDay() > 0) {
+            src.sendFailure(Component.literal("§c[TaCZ 部署失敗] §f尚未開局定址或黎明回溯進行中。"));
+            return 0;
+        }
+        Vec3 pos = src.getPosition();
+        DefenseStore.TaczTurretRecord rec = TaczTurretService.deployTurret(
+                ow, data, StarfallConfig.get().defense(), zone, pos.x, pos.y, pos.z, gunId
+        );
+        if (rec == null) {
+            src.sendFailure(Component.literal("§c[TaCZ 部署失敗] §f區域無效、已達砲塔數量上限或無法生成實體。"));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.literal("§a[TaCZ 部署] §f已部署 " + rec.turretId + " @ " + rec.ownerZone + " (" + rec.gunId + ")。"), true);
+        return 1;
+    }
+
+    private static int cmdDefenseTurretReclaim(CommandSourceStack src, String turretId) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        if (data.getPendingDawnRestoreDay() > 0) {
+            src.sendFailure(Component.literal("§e[TaCZ 回收失敗] §f黎明回溯進行中，請稍候。"));
+            return 0;
+        }
+        if (!TaczTurretService.reclaimTurret(ow, data, turretId)) {
+            src.sendFailure(Component.literal("§c[TaCZ 回收失敗] §f找不到砲塔 " + turretId));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.literal("§a[TaCZ 回收] §f已安全無損回收 " + turretId + "。"), true);
+        return 1;
+    }
+
+    private static int cmdDefenseCbcStatus(CommandSourceStack src) {
+        CampaignSavedData data = CampaignSavedData.get(src.getServer().overworld());
+        var list = data.getDefenseStore().allCbcTurrets();
+        src.sendSuccess(() -> Component.literal("§6[CBC 系統砲塔] §f共 " + list.size() + " 座（零友傷、零方塊毀損、生存防拆零掉落）"), false);
+        for (DefenseStore.CbcTurretRecord c : list) {
+            src.sendSuccess(() -> Component.literal(String.format(
+                    "  §7- §e%s §frole=%s (%d,%d,%d) assembled=%s yaw=%.1f pitch=%.1f shots=%d reasm=%d",
+                    c.turretId, c.role, c.mountX, c.mountY, c.mountZ, c.assembled, c.yawDeg, c.pitchDeg, c.shotsFired, c.reassembleCount
+            )), false);
+        }
+        return 1;
+    }
+
+    private static int cmdDefenseCbcReassemble(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        if (data.getPendingDawnRestoreDay() > 0) {
+            src.sendFailure(Component.literal("§e[CBC 重組] §f黎明回溯進行中，請稍候。"));
+            return 0;
+        }
+        int ok = CbcTurretService.reassembleAll(ow, data);
+        src.sendSuccess(() -> Component.literal("§a[CBC 重組] §f已完成 " + ok + " 座系統 CBC 砲座組裝校準。"), true);
+        return 1;
+    }
+
+    private static int cmdDefenseCbcRole(CommandSourceStack src, String turretId, String role) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        if (data.getPendingDawnRestoreDay() > 0) {
+            src.sendFailure(Component.literal("§e[CBC 切換] §f黎明回溯進行中，請稍候。"));
+            return 0;
+        }
+        DefenseStore.CbcTurretRecord rec = data.getDefenseStore().getCbcTurret(turretId);
+        if (rec == null) {
+            src.sendFailure(Component.literal("找不到 CBC 砲塔：" + turretId));
+            return 0;
+        }
+        String rLow = role == null ? "" : role.trim().toLowerCase(java.util.Locale.ROOT);
+        String nextRole;
+        if ("aa".equals(rLow) || "friendly_aa".equals(rLow)) {
+            nextRole = "friendly_aa";
+        } else if ("ag".equals(rLow) || "friendly_ag".equals(rLow)) {
+            nextRole = "friendly_ag";
+        } else {
+            src.sendFailure(Component.literal("用法：/starfall defense cbc role <id> <ag|aa>"));
+            return 0;
+        }
+        int reactorTier = data.getDefenseStore().getPower().reactorTier;
+        if (reactorTier < 1 || !rec.enabled) {
+            src.sendFailure(Component.literal("§c[CBC 切換] §f砲塔目前未啟用或反應爐尚未達 T1。"));
+            return 0;
+        }
+        if ("friendly_aa".equals(nextRole) && reactorTier < 2) {
+            src.sendFailure(Component.literal("§c[CBC 切換] §f防空模式 (AA) 需反應爐達 T2 以上（目前 T" + reactorTier + "）。"));
+            return 0;
+        }
+        String prevRole = rec.role;
+        rec.role = nextRole;
+        boolean ok = CbcTurretService.spawnAndAssemble(ow, rec);
+        if (!ok) {
+            rec.role = prevRole;
+            if (!rec.assembled) {
+                CbcTurretService.spawnAndAssemble(ow, rec);
+            }
+            data.setDirty();
+            src.sendFailure(Component.literal("§c[CBC 切換] §f區塊未載入或組裝失敗，已保留原模式 " + prevRole + "。"));
+            return 0;
+        }
+        data.setDirty();
+        src.sendSuccess(() -> Component.literal("§a[CBC 切換] §f" + turretId + " -> " + rec.role + " (assembled=true)"), true);
+        return 1;
+    }
+
+    private static int cmdDefenseAe2Status(CommandSourceStack src) {
+        DefenseStore.Ae2StorageState a = CampaignSavedData.get(src.getServer().overworld()).getDefenseStore().getAe2();
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[B1 AE2 倉儲] §f在線:%s | 物流階級:T%d | 磁碟機:(%d,%d,%d) located=%s | 元件:%d (%s) | 注入FE:%d",
+                a.online, a.logisticsTier, a.driveX, a.driveY, a.driveZ, a.driveLocated, a.installedCells, a.installedCellItemId, a.lastEnergyInjectedFe
+        )), false);
+        return 1;
+    }
+
+    private static int cmdDefenseHelipadStatus(CommandSourceStack src) {
+        DefenseStore.HelipadServiceState h = CampaignSavedData.get(src.getServer().overworld()).getDefenseStore().getHelipad();
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[停機坪服務] §f在線:%s | 座標:(%d,%d,%d) | 免費補油:%d | 付費修補:%d | 付費補彈:%d | 累計扣金庫:%d | 餘額不足略過:%d",
+                h.online, h.padX, h.padY, h.padZ, h.totalRefuels, h.totalRepairs, h.totalRearms, h.totalCreditsCharged, h.insufficientFundsSkips
+        )), false);
+        return 1;
     }
 }

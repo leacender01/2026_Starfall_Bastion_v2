@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.starfall.bastion.building.BuildingConfig;
 import com.starfall.bastion.construction.ConstructionConfig;
+import com.starfall.bastion.defense.DefenseConfig;
 import com.starfall.bastion.logistics.LogisticsConfig;
 
 import java.io.IOException;
@@ -92,7 +93,8 @@ public final class StarfallConfig {
             LootRules loot,
             BuildingConfig buildings,
             ConstructionConfig construction,
-            LogisticsConfig logistics
+            LogisticsConfig logistics,
+            DefenseConfig defense
     ) {
         public Snapshot(
                 CoreRules core,
@@ -102,7 +104,19 @@ public final class StarfallConfig {
                 BuildingConfig buildings,
                 ConstructionConfig construction
         ) {
-            this(core, spawns, recipeFilters, loot, buildings, construction, LogisticsConfig.defaults());
+            this(core, spawns, recipeFilters, loot, buildings, construction, LogisticsConfig.defaults(), DefenseConfig.defaults());
+        }
+
+        public Snapshot(
+                CoreRules core,
+                SpawnRules spawns,
+                RecipeFilterRules recipeFilters,
+                LootRules loot,
+                BuildingConfig buildings,
+                ConstructionConfig construction,
+                LogisticsConfig logistics
+        ) {
+            this(core, spawns, recipeFilters, loot, buildings, construction, logistics, DefenseConfig.defaults());
         }
     }
 
@@ -169,7 +183,7 @@ public final class StarfallConfig {
                 Set.of("minecraft:rotten_flesh", "minecraft:bone", "minecraft:string", "minecraft:spider_eye"),
                 List.of("minecraft:iron_", "minecraft:leather_", "minecraft:chainmail_", "minecraft:golden_", "minecraft:wooden_", "minecraft:stone_", "create:", "createbigcannons:", "ritchiesprojectilelib:")
         );
-        return new Snapshot(core, spawns, rf, loot, BuildingConfig.defaults(), ConstructionConfig.defaults(), LogisticsConfig.defaults());
+        return new Snapshot(core, spawns, rf, loot, BuildingConfig.defaults(), ConstructionConfig.defaults(), LogisticsConfig.defaults(), DefenseConfig.defaults());
     }
 
     public static synchronized ReloadResult reload(Path starfallConfigDir) {
@@ -192,6 +206,7 @@ public final class StarfallConfig {
         BuildingConfig buildings = prev.buildings();
         ConstructionConfig construction = prev.construction();
         LogisticsConfig logistics = prev.logistics();
+        DefenseConfig defense = prev.defense();
 
         try {
             Path p = starfallConfigDir.resolve("core.json");
@@ -261,8 +276,16 @@ public final class StarfallConfig {
             errors.add("logistics.json: " + ex.getMessage());
         }
 
+        try {
+            Path p = starfallConfigDir.resolve("defense.json");
+            defense = DefenseConfig.loadOrCreate(p);
+            loaded.add("defense.json");
+        } catch (Exception ex) {
+            errors.add("defense.json: " + ex.getMessage());
+        }
+
         if (errors.isEmpty()) {
-            CURRENT = new Snapshot(core, spawns, rf, loot, buildings, construction, logistics);
+            CURRENT = new Snapshot(core, spawns, rf, loot, buildings, construction, logistics, defense);
             return new ReloadResult(true, List.copyOf(loaded), List.of());
         }
         // Keep previous snapshot intact if ANY file failed to parse/validate

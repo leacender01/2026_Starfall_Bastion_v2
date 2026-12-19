@@ -4,6 +4,7 @@ import com.starfall.bastion.building.StructureRegistry;
 import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.construction.FieldConstructionStore;
 import com.starfall.bastion.core.DownedLogic;
+import com.starfall.bastion.defense.DefenseStore;
 import com.starfall.bastion.logistics.LogisticsStore;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -61,6 +62,7 @@ public final class CampaignSavedData extends SavedData {
     private final StructureRegistry structureRegistry = new StructureRegistry();
     private final FieldConstructionStore fieldConstructionStore = new FieldConstructionStore();
     private final LogisticsStore logisticsStore = new LogisticsStore();
+    private final DefenseStore defenseStore = new DefenseStore();
     private int pendingDawnRestoreDay = 0;
     private long logisticsRollbackEpoch = 1L;
     private final java.util.Set<Long> trackedStructureDirtyCoords = new java.util.LinkedHashSet<>();
@@ -248,6 +250,10 @@ public final class CampaignSavedData extends SavedData {
 
     public LogisticsStore getLogisticsStore() {
         return logisticsStore;
+    }
+
+    public DefenseStore getDefenseStore() {
+        return defenseStore;
     }
 
     public int getPendingDawnRestoreDay() {
@@ -474,6 +480,7 @@ public final class CampaignSavedData extends SavedData {
         tag.putByteArray("structureRegistryGz", structureRegistry.toCompressedBytes());
         tag.putByteArray("fieldConstructionGz", fieldConstructionStore.toCompressedBytes());
         tag.putByteArray("logisticsStoreGz", logisticsStore.toCompressedBytes());
+        tag.putByteArray("defenseStoreGz", defenseStore.toCompressedBytes());
         tag.putLongArray("trackedDirtyCoords", trackedStructureDirtyCoords.stream().mapToLong(Long::longValue).toArray());
         ListTag pdList = new ListTag();
         for (Map.Entry<Long, String> e : postDawnDirtyOriginals.entrySet()) {
@@ -643,6 +650,9 @@ public final class CampaignSavedData extends SavedData {
         }
         if (tag.contains("logisticsStoreGz", Tag.TAG_BYTE_ARRAY)) {
             data.logisticsStore.loadCompressedBytes(tag.getByteArray("logisticsStoreGz"));
+        }
+        if (tag.contains("defenseStoreGz", Tag.TAG_BYTE_ARRAY)) {
+            data.defenseStore.loadCompressedBytes(tag.getByteArray("defenseStoreGz"));
         }
         data.trackedStructureDirtyCoords.clear();
         if (tag.contains("trackedDirtyCoords", Tag.TAG_LONG_ARRAY)) {

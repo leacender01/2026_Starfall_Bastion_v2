@@ -1,0 +1,147 @@
+{
+  "reactorSupplyKwByTier": {
+    "0": 120,
+    "1": 300,
+    "2": 600,
+    "3": 1200,
+    "4": 2500,
+    "5": 5000
+  },
+  "substationBonusKw": 100,
+  "batteryCapacityKwSecByTier": {
+    "0": 6000,
+    "1": 18000,
+    "2": 45000,
+    "3": 108000,
+    "4": 240000,
+    "5": 480000
+  },
+  "batteryChargeRateKwByTier": {
+    "0": 40,
+    "1": 80,
+    "2": 150,
+    "3": 300,
+    "4": 600,
+    "5": 1200
+  },
+  "autoRecoverySecondsByTier": {
+    "0": 85,
+    "1": 73,
+    "2": 61,
+    "3": 49,
+    "4": 37,
+    "5": 25
+  },
+  "batteryStabilizeSeconds": 120,
+  "batteryStabilizeCreditsCost": 15,
+  "coreBaseLoadKw": 20,
+  "mffsLoadKwByTier": {
+    "0": 0,
+    "1": 45,
+    "2": 80,
+    "3": 140,
+    "4": 220,
+    "5": 350
+  },
+  "cbcTurretLoadKw": 35,
+  "taczTurretLoadKw": 18,
+  "ae2LoadKwByTier": {
+    "0": 20,
+    "1": 40,
+    "2": 75,
+    "3": 120,
+    "4": 180,
+    "5": 260
+  },
+  "helipadLoadKw": 45,
+  "radarLoadKw": 30,
+  "cbcMaxCountByTier": {
+    "0": 0,
+    "1": 2,
+    "2": 4,
+    "3": 6,
+    "4": 8,
+    "5": 8
+  },
+  "cbcRangeByTier": {
+    "0": 0.0,
+    "1": 64.0,
+    "2": 78.0,
+    "3": 92.0,
+    "4": 108.0,
+    "5": 124.0
+  },
+  "cbcDamageByTier": {
+    "0": 0.0,
+    "1": 14.0,
+    "2": 20.0,
+    "3": 28.0,
+    "4": 36.0,
+    "5": 48.0
+  },
+  "cbcFireIntervalTicks": 20,
+  "cbcAaMinHeightAboveMount": 4.0,
+  "taczMaxHqCountByTier": {
+    "0": 2,
+    "1": 4,
+    "2": 6,
+    "3": 8,
+    "4": 12,
+    "5": 16
+  },
+  "taczMaxPerOutpostByTier": {
+    "1": 2,
+    "2": 3,
+    "3": 4,
+    "4": 5,
+    "5": 6
+  },
+  "taczStarvedReserveShots": 30,
+  "taczDefaultGunId": "tacz:m249",
+  "taczRange": 48.0,
+  "mffsMaxHpByTier": {
+    "1": 2000,
+    "2": 4000,
+    "3": 7000,
+    "4": 11000,
+    "5": 15000
+  },
+  "mffsRegenPerSecondByTier": {
+    "1": 50,
+    "2": 80,
+    "3": 120,
+    "4": 175,
+    "5": 250
+  },
+  "mffsRestartThresholdRatio": 0.25,
+  "mffsCoreDomeRadius": 18,
+  "mffsEmergencyRechargeCreditsCost": 50,
+  "minefieldPerGateNodes": 3,
+  "minefieldGateOutwardOffset": 6,
+  "minefieldTriggerRadius": 2.8,
+  "minefieldBlastRadius": 4.5,
+  "minefieldDamage": 22.0,
+  "minefieldRearmSeconds": 30,
+  "ae2CellTierItemsByLogisticsTier": {
+    "0": "ae2:item_storage_cell_1k",
+    "1": "ae2:item_storage_cell_4k",
+    "2": "ae2:item_storage_cell_16k",
+    "3": "ae2:item_storage_cell_64k",
+    "4": "ae2:item_storage_cell_256k",
+    "5": "ae2:item_storage_cell_256k"
+  },
+  "ae2CellCountByLogisticsTier": {
+    "0": 1,
+    "1": 2,
+    "2": 4,
+    "3": 6,
+    "4": 8,
+    "5": 10
+  },
+  "helipadServiceIntervalTicks": 40,
+  "helipadRepairHpPerCycle": 12.0,
+  "helipadRepairRatioPerCycle": 0.15,
+  "helipadRepairCreditsCost": 10,
+  "helipadRearmCreditsCost": 15,
+  "helipadServiceRadius": 18.0
+}

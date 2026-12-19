@@ -115,14 +115,16 @@ public final class RoadNetworkPlanner {
         final List<int[]> xz;
         final int[] y;
         final int[] flags;
+        final Set<Integer> stationPins;
 
-        PlannedRoute(String id, int width, boolean strategic, List<int[]> xz, int[] y, int[] flags) {
+        PlannedRoute(String id, int width, boolean strategic, List<int[]> xz, int[] y, int[] flags, Set<Integer> stationPins) {
             this.id = id;
             this.width = width;
             this.strategic = strategic;
             this.xz = xz;
             this.y = y;
             this.flags = flags;
+            this.stationPins = stationPins != null ? new HashSet<>(stationPins) : new HashSet<>();
         }
     }
 
@@ -859,7 +861,7 @@ public final class RoadNetworkPlanner {
         // Straight perpendicular lead-out from both station/gate portals so A* starts well clear of perimeter/outpost walls
         int[] hqBox = (keepoutBoxesXZ != null && !keepoutBoxesXZ.isEmpty() && keepoutBoxesXZ.get(0).length >= 4)
                 ? keepoutBoxesXZ.get(0) : null;
-        double aLeadLen = a.id().startsWith("gate_") ? 16.0 : 8.0;
+        double aLeadLen = a.id().startsWith("gate_") ? 16.0 : (a.id().startsWith("outpost_") ? 14.0 : 8.0);
         double aLeadX = sx, aLeadZ = sz;
         double aVecLen = Math.hypot(sx - a.x(), sz - a.z());
         if (aVecLen > 2.0 && totalChord > 36.0) {
@@ -875,7 +877,7 @@ public final class RoadNetworkPlanner {
                 else if (uz < -0.5) aLeadZ = Math.min(aLeadZ, hqBox[1] - clr);
             }
         }
-        double bLeadLen = b.id().startsWith("gate_") ? 16.0 : 8.0;
+        double bLeadLen = b.id().startsWith("gate_") ? 16.0 : (b.id().startsWith("outpost_") ? 14.0 : 8.0);
         double bLeadX = ex, bLeadZ = ez;
         double bVecLen = Math.hypot(ex - b.x(), ez - b.z());
         if (bVecLen > 2.0 && totalChord > 36.0) {
@@ -1043,41 +1045,66 @@ public final class RoadNetworkPlanner {
             System.arraycopy(curveFlatY, 0, rawY, 0, n);
         }
 
-        // Exact elevation pin to station blueprint floorY (+ flush ring rim / gate threshold aprons)
+        // Exact elevation pin to station blueprint floorY (+ slope-feasibility-aware flush ring rim / gate threshold aprons)
+        int maxRise = cfg.roads().maxSlopeRisePer10Blocks();
+        double feasGrad = Math.max(0.10, (maxRise - 0.16) / 10.0);
         rawY[0] = Math.max(minAllowedY, a.y());
         rawY[n - 1] = Math.max(minAllowedY, b.y());
         Set<Integer> pinned = new HashSet<>();
+        Set<Integer> stationPins = new HashSet<>();
         pinned.add(0);
         pinned.add(n - 1);
-        if (totalChord > 72.0 && Math.abs(a.y() - b.y()) * 6.0 < totalChord - 64.0) {
+        stationPins.add(0);
+        stationPins.add(n - 1);
+
+        boolean aIsOutpost = a.id().startsWith("outpost_");
+        boolean bIsOutpost = b.id().startsWith("outpost_");
+        double rPinAPrimary = aIsOutpost ? (a.halfKeepout() + 8.5) : (a.id().startsWith("gate_") ? 8.0 : 5.5);
+        double rPinBPrimary = bIsOutpost ? (b.halfKeepout() + 8.5) : (b.id().startsWith("gate_") ? 8.0 : 5.5);
+        double extAPrimary = aIsOutpost ? Math.max(0.0, rPinAPrimary - a.halfKeepout()) : rPinAPrimary;
+        double extBPrimary = bIsOutpost ? Math.max(0.0, rPinBPrimary - b.halfKeepout()) : rPinBPrimary;
+
+        double rPinAFallback = aIsOutpost ? (a.halfKeepout() + 6.5) : (a.id().startsWith("gate_") ? 6.0 : 4.0);
+        double rPinBFallback = bIsOutpost ? (b.halfKeepout() + 6.5) : (b.id().startsWith("gate_") ? 6.0 : 4.0);
+        double extAFallback = aIsOutpost ? Math.max(0.0, rPinAFallback - a.halfKeepout()) : rPinAFallback;
+        double extBFallback = bIsOutpost ? Math.max(0.0, rPinBFallback - b.halfKeepout()) : rPinBFallback;
+
+        double dyStations = Math.abs(a.y() - b.y());
+        double rPinA = 0.0;
+        double rPinB = 0.0;
+        if (dyStations <= (totalChord - extAPrimary - extBPrimary) * feasGrad && totalChord > extAPrimary + extBPrimary + 8.0) {
+            rPinA = rPinAPrimary;
+            rPinB = rPinBPrimary;
+        } else if (dyStations <= (totalChord - extAFallback - extBFallback) * feasGrad && totalChord > extAFallback + extBFallback + 6.0) {
+            rPinA = rPinAFallback;
+            rPinB = rPinBFallback;
+        }
+
+        if (rPinA > 0.0 || rPinB > 0.0) {
             int halfN = n / 2;
             int ayPin = Math.max(minAllowedY, a.y());
             int byPin = Math.max(minAllowedY, b.y());
-            double rPinA = a.id().startsWith("outpost_") ? (a.halfKeepout() + 6.5)
-                    : (a.id().startsWith("gate_") ? 8.0 : 5.5);
+            double refAX = aIsOutpost ? a.x() : sx;
+            double refAZ = aIsOutpost ? a.z() : sz;
             for (int i = 1; i < halfN; i++) {
-                double refX = a.id().startsWith("outpost_") ? a.x() : sx;
-                double refZ = a.id().startsWith("outpost_") ? a.z() : sz;
-                if (Math.hypot(centerXZ.get(i)[0] - refX, centerXZ.get(i)[1] - refZ) <= rPinA) {
+                if (Math.hypot(centerXZ.get(i)[0] - refAX, centerXZ.get(i)[1] - refAZ) <= rPinA) {
                     rawY[i] = ayPin;
                     pinned.add(i);
+                    stationPins.add(i);
                 }
             }
-            double rPinB = b.id().startsWith("outpost_") ? (b.halfKeepout() + 6.5)
-                    : (b.id().startsWith("gate_") ? 8.0 : 5.5);
+            double refBX = bIsOutpost ? b.x() : ex;
+            double refBZ = bIsOutpost ? b.z() : ez;
             for (int i = halfN; i < n - 1; i++) {
-                double refX = b.id().startsWith("outpost_") ? b.x() : ex;
-                double refZ = b.id().startsWith("outpost_") ? b.z() : ez;
-                if (Math.hypot(centerXZ.get(i)[0] - refX, centerXZ.get(i)[1] - refZ) <= rPinB) {
+                if (Math.hypot(centerXZ.get(i)[0] - refBX, centerXZ.get(i)[1] - refBZ) <= rPinB) {
                     rawY[i] = byPin;
                     pinned.add(i);
+                    stationPins.add(i);
                 }
             }
         }
 
         // Apply water-span length tiering & move ALL bridge approach ramps onto dry land so over-water decks are 100% FLAT
-        int maxRise = cfg.roads().maxSlopeRisePer10Blocks();
-        double feasGrad = Math.max(0.10, (maxRise - 0.16) / 10.0);
         for (int i = 0; i < n; ) {
             if (!isWaterCol[i]) {
                 i++;
@@ -1168,7 +1195,7 @@ public final class RoadNetworkPlanner {
         }
         cleanupShortTunnels(flags, 6);
         markRampSlabFlags(deckY, flags);
-        return new PlannedRoute(id, width, strategic, centerXZ, deckY, flags);
+        return new PlannedRoute(id, width, strategic, centerXZ, deckY, flags, stationPins);
     }
 
     private static List<Vec2d> runCoarseTerrainAStar(
@@ -1328,7 +1355,7 @@ public final class RoadNetworkPlanner {
         List<Set<Integer>> protectedPins = new ArrayList<>(routes.size());
         List<boolean[]> protectedOverpass = new ArrayList<>(routes.size());
         for (PlannedRoute r : routes) {
-            Set<Integer> pins = new HashSet<>();
+            Set<Integer> pins = new HashSet<>(r.stationPins);
             pins.add(0);
             if (r.xz.size() > 1) pins.add(r.xz.size() - 1);
             protectedPins.add(pins);
@@ -1714,6 +1741,9 @@ public final class RoadNetworkPlanner {
             }
             for (int k = 0; k < Math.min(6, n); k++) r.flags[k] |= BIT_JUNCTION;
             for (int k = Math.max(0, n - 6); k < n; k++) r.flags[k] |= BIT_JUNCTION;
+            for (int sp : r.stationPins) {
+                if (sp >= 0 && sp < n) r.flags[sp] |= BIT_JUNCTION;
+            }
         }
 
         for (int rIdx = 0; rIdx < routes.size(); rIdx++) {
@@ -2094,8 +2124,8 @@ public final class RoadNetworkPlanner {
         if (n <= 1) return;
         int[] clamped = enforceMaxSlope2Per10(r.xz, r.y, preferredPins, minAllowedY, maxRise);
         if (!validateMaxSlopeArrays(r.xz, clamped, maxRise)) {
-            // Greedily retain all slope-feasible junction pins instead of silently discarding all pins!
-            Set<Integer> prunedPins = new HashSet<>();
+            // Greedily retain all slope-feasible station/junction pins instead of silently discarding them!
+            Set<Integer> prunedPins = new HashSet<>(r.stationPins);
             prunedPins.add(0);
             prunedPins.add(n - 1);
             if (fallbackPins != null) {
@@ -2115,10 +2145,16 @@ public final class RoadNetworkPlanner {
             clamped = enforceMaxSlope2Per10(r.xz, r.y, prunedPins, minAllowedY, maxRise);
         }
         if (!validateMaxSlopeArrays(r.xz, clamped, maxRise)) {
-            Set<Integer> endPins = new HashSet<>();
+            Set<Integer> endPins = new HashSet<>(r.stationPins);
             endPins.add(0);
             endPins.add(n - 1);
             clamped = enforceMaxSlope2Per10(r.xz, clamped, endPins, minAllowedY, maxRise);
+        }
+        if (!validateMaxSlopeArrays(r.xz, clamped, maxRise)) {
+            Set<Integer> hardEndPins = new HashSet<>();
+            hardEndPins.add(0);
+            hardEndPins.add(n - 1);
+            clamped = enforceMaxSlope2Per10(r.xz, clamped, hardEndPins, minAllowedY, maxRise);
         }
         System.arraycopy(clamped, 0, r.y, 0, n);
     }

@@ -8,6 +8,7 @@
     "CreateObbNullGuardMixin",
     "MffsProjectorLightDeadlockMixin",
     "MffsInterdictionThreadGuardMixin",
+    "MffsForceFieldBlockImplMixin",
     "PlayerPoseMixin",
     "SuperbWarfareInventoryToolMixin",
     "SuperbWarfareVehicleMixin",

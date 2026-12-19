@@ -4,6 +4,8 @@ import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.construction.FieldConstructionStore;
 import com.starfall.bastion.construction.HeavyCrateDeploymentService;
 import com.starfall.bastion.core.CoreCampaignManager;
+import com.starfall.bastion.defense.DefenseManager;
+import com.starfall.bastion.defense.MffsShieldService;
 import com.starfall.bastion.logistics.SupplyConvoyManager;
 import com.starfall.bastion.registry.StarfallRegistry;
 import com.starfall.bastion.state.CampaignPhase;
@@ -125,6 +127,9 @@ public final class DawnStructureRestoreService {
     }
 
     private static void recordDirtyIfInsideStructure(ServerLevel ow, BlockPos pos, BlockState prevState) {
+        if (MffsShieldService.isForceFieldBlock(prevState) || MffsShieldService.isForceFieldBlock(ow.getBlockState(pos))) {
+            return;
+        }
         CampaignSavedData data = CampaignSavedData.get(ow);
         if (!data.getStructureRegistry().findContaining(pos.getX(), pos.getY(), pos.getZ()).isEmpty()) {
             recordDirtyPos(pos, prevState);
@@ -211,6 +216,7 @@ public final class DawnStructureRestoreService {
             if (p.getY() < cfg.minWritableY()) continue;
             if (!overworld.isLoaded(p)) continue;
             BlockState actual = overworld.getBlockState(p);
+            if (com.starfall.bastion.defense.MffsShieldService.isForceFieldBlock(actual)) continue;
             if (!actual.equals(be.getValue())) {
                 diffMap.put(p, NbtBlueprintCache.serializeBlockState(actual));
             }
@@ -221,6 +227,7 @@ public final class DawnStructureRestoreService {
             if (reg.findContaining(dp.getX(), dp.getY(), dp.getZ()).isEmpty()) continue;
             BlockState expected = baselineByPos.getOrDefault(dp, Blocks.AIR.defaultBlockState());
             BlockState actual = overworld.getBlockState(dp);
+            if (com.starfall.bastion.defense.MffsShieldService.isForceFieldBlock(actual)) continue;
             if (!actual.equals(expected)) {
                 diffMap.put(dp, NbtBlueprintCache.serializeBlockState(actual));
             }
@@ -246,6 +253,7 @@ public final class DawnStructureRestoreService {
                     keepDays
             );
             SupplyConvoyManager.captureDawn(overworld, data, dayNumber);
+            DefenseManager.captureDawn(overworld, data, dayNumber);
         } catch (Exception ignored) {
         }
         List<Long> persistedTracked = new ArrayList<>();
@@ -780,6 +788,7 @@ public final class DawnStructureRestoreService {
                     }
                     data.getFieldConstructionStore().removeGhostsDamagedAfterDay(dayNumber);
                     SupplyConvoyManager.restoreDawn(server, ow, data, dayNumber);
+                    DefenseManager.restoreDawn(server, ow, data, dayNumber);
                     POST_DAWN_DIRTY.clear();
                     POST_DAWN_ORIGINALS.clear();
                     data.clearPostDawnDirtyOriginals();

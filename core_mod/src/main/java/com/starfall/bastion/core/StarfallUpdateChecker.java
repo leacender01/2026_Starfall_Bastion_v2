@@ -25,7 +25,7 @@ import java.util.function.Consumer;
  */
 public final class StarfallUpdateChecker {
     private static final String DEFAULT_REPO = "leacender01/2026_Starfall_Bastion_v2";
-    private static final String DEFAULT_VERSION = "0.4.0";
+    private static final String DEFAULT_VERSION = "0.5.0";
     private static final AtomicBoolean IN_FLIGHT = new AtomicBoolean(false);
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(6))

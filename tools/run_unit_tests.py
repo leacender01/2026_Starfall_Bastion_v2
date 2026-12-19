@@ -44,6 +44,10 @@ PURE_JAVA_SOURCES = [
     "com/starfall/bastion/core/DownedLogic.java",
     "com/starfall/bastion/core/RulePredicates.java",
     "com/starfall/bastion/core/SitePlanner.java",
+    "com/starfall/bastion/defense/DefenseConfig.java",
+    "com/starfall/bastion/defense/DefenseStore.java",
+    "com/starfall/bastion/defense/DefenseTargetingLogic.java",
+    "com/starfall/bastion/defense/PowerGridLogic.java",
     "com/starfall/bastion/logistics/ConvoyKinematicsLogic.java",
     "com/starfall/bastion/logistics/ConvoyManeuverPlanner.java",
     "com/starfall/bastion/logistics/ConvoyRoadGraph.java",
@@ -143,6 +147,7 @@ def run_unit_tests(dump_overview_path: str | None = None) -> int:
             "com.starfall.bastion.Phase1UnitTests",
             "com.starfall.bastion.Phase2UnitTests",
             "com.starfall.bastion.Phase3UnitTests",
+            "com.starfall.bastion.Phase4UnitTests",
         ):
             rproc = subprocess.run(
                 [java_exe, "-ea", "-cp", cp, main_cls],

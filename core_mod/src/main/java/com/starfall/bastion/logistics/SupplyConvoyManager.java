@@ -1345,7 +1345,7 @@ public final class SupplyConvoyManager {
                 for (int dy = 0; dy <= 1; dy++) {
                     BlockPos hp = new BlockPos(bx, headBase + dy, bz);
                     BlockState bs = ow.getBlockState(hp);
-                    if (!bs.isAir() && !bs.canBeReplaced() && !bs.liquid()) {
+                    if (!bs.isAir() && !bs.canBeReplaced() && !bs.liquid() && !isFriendlyForceField(bs, hp)) {
                         var shape = bs.getCollisionShape(ow, hp);
                         if (!shape.isEmpty() && shape.max(net.minecraft.core.Direction.Axis.Y) > 0.65) {
                             wallBlock = true;
@@ -1450,6 +1450,15 @@ public final class SupplyConvoyManager {
         return false;
     }
 
+    private static boolean isFriendlyForceField(BlockState bs, BlockPos pos) {
+        return com.starfall.bastion.defense.MffsShieldService.isForceFieldBlock(bs)
+                && !com.starfall.bastion.defense.MffsAllyFilter.isEnemyCitadelField(pos);
+    }
+
+    public static boolean isConvoyClearThroughPos(ServerLevel ow, CampaignSavedData data, double x, double y, double z, double headingYaw) {
+        return hasHullClearanceForManeuver(ow, data, x, y, z, headingYaw);
+    }
+
     private static boolean hasHullClearanceForManeuver(ServerLevel ow, CampaignSavedData data, double x, double y, double z, double headingYaw) {
         if (isPointOnUnbuiltRoadSegment(data.getStructureRegistry(), x, z)) return true;
         double rad = Math.toRadians(headingYaw);
@@ -1472,7 +1481,7 @@ public final class SupplyConvoyManager {
             int headBase = net.minecraft.util.Mth.floor(Math.max(y, sy) + 0.5);
             BlockPos hp = new BlockPos(bx, headBase, bz);
             BlockState bs = ow.getBlockState(hp);
-            if (!bs.isAir() && !bs.canBeReplaced() && !bs.liquid()) {
+            if (!bs.isAir() && !bs.canBeReplaced() && !bs.liquid() && !isFriendlyForceField(bs, hp)) {
                 var shape = bs.getCollisionShape(ow, hp);
                 if (!shape.isEmpty() && shape.max(net.minecraft.core.Direction.Axis.Y) > 0.70) {
                     return false;
@@ -2134,7 +2143,7 @@ public final class SupplyConvoyManager {
         for (int y = top; y >= floorLimit; y--) {
             BlockPos p = new BlockPos(bx, y, bz);
             BlockState bs = ow.getBlockState(p);
-            if (bs.isAir() || bs.canBeReplaced() || bs.liquid()) continue;
+            if (bs.isAir() || bs.canBeReplaced() || bs.liquid() || isFriendlyForceField(bs, p)) continue;
             if (bs.is(StarfallRegistry.RAW_ORE_CRATE.get()) || bs.is(StarfallRegistry.UPKEEP_SUPPLY_CRATE.get())) continue;
             if (!bs.getCollisionShape(ow, p).isEmpty()) {
                 return y;
@@ -2769,7 +2778,7 @@ public final class SupplyConvoyManager {
         for (int y = startY; y >= endY; y--) {
             BlockPos p = new BlockPos(bx, y, bz);
             BlockState bs = ow.getBlockState(p);
-            if (bs.isAir() || bs.liquid()) continue;
+            if (bs.isAir() || bs.liquid() || isFriendlyForceField(bs, p)) continue;
             var shape = bs.getCollisionShape(ow, p);
             if (shape.isEmpty()) continue;
             double top = y + shape.max(net.minecraft.core.Direction.Axis.Y);
@@ -2779,12 +2788,12 @@ public final class SupplyConvoyManager {
                 return top;
             }
         }
-        // Fallback once to heightmap if outside local window
+        // Fallback once to heightmap if outside local window (deepened to skip 6-block MFFS gate curtains)
         int hm = ow.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-        for (int y = hm; y >= Math.max(48, hm - 4); y--) {
+        for (int y = hm; y >= Math.max(48, hm - 10); y--) {
             BlockPos p = new BlockPos(bx, y, bz);
             BlockState bs = ow.getBlockState(p);
-            if (bs.isAir() || bs.liquid()) continue;
+            if (bs.isAir() || bs.liquid() || isFriendlyForceField(bs, p)) continue;
             var shape = bs.getCollisionShape(ow, p);
             if (!shape.isEmpty()) {
                 return y + shape.max(net.minecraft.core.Direction.Axis.Y);
@@ -2797,7 +2806,7 @@ public final class SupplyConvoyManager {
         for (int dy = 0; dy <= 1; dy++) {
             BlockPos cp = new BlockPos(bx, startY + dy, bz);
             BlockState cs = ow.getBlockState(cp);
-            if (cs.isAir() || cs.canBeReplaced() || cs.liquid()) continue;
+            if (cs.isAir() || cs.canBeReplaced() || cs.liquid() || isFriendlyForceField(cs, cp)) continue;
             var shape = cs.getCollisionShape(ow, cp);
             if (!shape.isEmpty() && shape.max(net.minecraft.core.Direction.Axis.Y) > 0.25) {
                 return false;

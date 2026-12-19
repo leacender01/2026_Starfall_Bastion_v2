@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.0 (Phase 4)
+- 完成 **基地電網、備援電池與全網跳電系統**（`PowerGridLogic`、`DefenseConfig`、`DefenseStore`、`DefenseManager`、`config/starfall/defense.json`）：定義 `reactor_plant` T0–T5 供電曲線（120/300/600/1200/2500/5000 kW + 外環 `S6` 變電所 +100 kW），過載先消耗備援電池，耗盡或天災觸發全網一次性跳電（MFFS/CBC/TaCZ/AE2/停機坪同步離線，核心與基礎照明保留），支援 `/starfall power shed|reboot|battery|blackout` 降載合閘、穩壓與天災雙軌復電，並接軌 Phase 3 的 `OutpostLogisticsState.isStarved()` 斷補接點。
+- 完成 **系統端現代軍工 CBC 防空／平射多方塊砲塔網**（`CbcTurretService`）：綁定 `HQ_BASTION` 稜堡頂部（T1+ 平射 AG、T2+ 防空 AA，依階級縮放座數／射程／DPS），程式組裝真實 `CannonMountBlockEntity`（含 Watchdog 指數退避自動復原、零友傷零地形毀損曳光彈幕），嚴格封鎖生存端對 `create:*` / `createbigcannons:*` / `ritchiesprojectilelib:*` 的取得／互動／破壞／活塞／爆炸並強制零掉落，且於降階／重載時強制執行上限與 T0 門檻。
+- 完成 **TaCZ 自動砲塔供彈網**（`TaczTurretService`）：HQ 與正常補給前哨通電無限彈藥，斷補前哨切換有限殘彈倒數（預設 30 發）打光即停火、復補自動重置；自動同步 `TurretAllies`／`PlayerTargeting.NEVER` 零友傷、`balanced`/`ap`/`aa` 火控切換、全垂直射程索敵、未載入區塊保護（`areEntitiesLoaded`）、替換 UUID 回收與防拆零掉落。
+- 完成 **MFFS 友軍穿行護盾（四門真實門盾＋核心小穹頂）**（`MffsShieldService`、`MffsAllyFilter`、`MffsForceFieldBlockImplMixin`）：補齊核心小穹頂 `dy=0..r` 貼地底環與 T1/T2 城門 `groundY` 門盾對齊；友軍玩家、NPC、補給車隊、友軍 `VehicleEntity`、砲塔、戰略貨箱與我方投射物無碰撞且零電擊傷害自由穿行（同步修補 `SupplyConvoyManager` 無實體碰撞掃描略過友方力場），阻擋敵方並預留 Phase 7 敵主堡排除介面；支援持久化 `pendingOrphanForceFields`、幾何雜湊短路與破壞／右鍵／爆炸／活塞防護。
+- 完成 **HQ 四門智能感應雷區、B1 AE2 倉儲核心與停機坪服務**（`SmartMinefieldService`、`Ae2AndHelipadService`）：四門外圍對稱佈設 `portable_radar` 感應地雷（修正重複部署 +1 爬升、圓形觸發／傷害判定、零友傷零破壞、跳電最後一發與暫停重裝、持久化 `pendingClearMineCoords`）；B1 AE2 僅通電期間注入 FE／`IEnergyService` 並依階級單次配發儲存單元（核心防拆但 ME 終端開放個人存取，零無線礦池）；停機坪提供免費補油／充電與扣團隊金庫修補／機載補彈。
+- 完成 **持久化、黎明回溯與哨站道路交界平順修補**：`DefenseStore` GZIP JSON 序列化進 `CampaignSavedData` 並接入 `DawnStructureRestoreService`（`day_<N>_defense.bin`，排除 `mffs:force_field` 混入稀疏差異，回溯排除黎明座標並重置 runtime 與補放地雷）；同步修補 `RoadNetworkPlanner`（`outpost_` 14m 引道與 `stationPins` 保留）與 `BuildingEngineManager`（`±8` 斜坡裙邊豁免），消除山地哨站環道交界 `>=2m` 高低差。
+
 ## v0.4.0 (Phase 3)
 - 完成 **戰線哨站產礦、基地精煉與雙向維護費閉環**（`OutpostLogisticsLogic`、`LogisticsConfig`、`LogisticsStore`、`config/starfall/logistics.json`）：所有友方前哨站（T1–T5）依階級週期產出附純度 NBT 之實體原礦貨箱（`starfall_bastion:raw_ore_crate`），運抵 HQ 物流中心碼頭定時精煉入池，同時備妥維護補給箱（`starfall_bastion:upkeep_supply_crate`）送回前哨（斷補停產，補送後復產），完整支援 `/starfall reload`、冷重啟與 `core_zero` 黎明快照零刷物回滾。
 - 完成 **實體雙手搬運、全重箱禁飛與全隊共用玩家車隊上限**：客戶端 3D 雙手抱箱渲染、強制收槍／緩速 II／防傳送偷雞、死亡／斷線三防落箱、飛行載具全面禁運所有重貨箱，以及隨 `airpad_radar` 擴充的全隊共用玩家車隊上限與 `/starfall fleet tow` 脫戰救援拖吊（載貨禁拖、阻路逾時自動拖回並原地落箱）。

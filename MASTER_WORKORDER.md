@@ -15,7 +15,7 @@
 - [x] **Phase 1｜建築系統重製**：Java 極速施工與整地引擎、外部藍圖載入器、空間邊界／掛載點註冊表 `StructureRegistry`，完成主基地（平原／山地／海基＋四向門＋槽位）、前哨站、敵主堡與多級道路網無感生成。
 - [x] **Phase 2｜快速建造系統重製**：180m 戰線走廊判定、建築槌／維修槌（全息預覽、拉線築牆、受損虛影修復、支路鋪設、長按回收、載具翻正）、工兵鏟／斧與重貨箱（散兵坑／重機槍／野戰砲）架設。
 - [x] **Phase 3｜戰線哨站產礦、基地精煉、實體貨箱與純 Java 補給車隊**：取消野外鑽機改為全戰線友方前哨依階級（T1–T5）固定週期產出原礦貨箱（純度倍增）→ 運回 HQ 物流中心碼頭定時精煉入池 → 消耗物資備妥維護補給箱送回前哨（斷補停產）；實作雙手搬運、全重箱飛行載具禁運、全隊共用玩家車隊上限與脫戰拖吊（載貨禁拖）、以及純 Java 單軌補給車隊（12–16 輛共用池＋視距外虛擬巡航、HQ 2D A* 避障過門、斷路／MINE_SPUR_ROAD 繞行與倒車／三點調頭、哨站排隊上下貨動畫、3D 車斗貨箱 `[0..4]`、Seat 2 玩家機槍位、冷重啟與黎明快照回溯）。
-- [ ] **Phase 4｜基地電網、護盾雷區與自動化砲塔網**：發電廠負載與跳電備援、系統端現代軍工 CBC 防空／平射砲塔、TaCZ 砲塔供彈網、MFFS 友軍穿行護盾、智能雷區、B1 AE2 倉儲與停機坪。
+- [x] **Phase 4｜基地電網、護盾雷區與自動化砲塔網**：發電廠負載與跳電備援、系統端現代軍工 CBC 防空／平射砲塔、TaCZ 砲塔供彈網、MFFS 友軍穿行護盾、智能雷區、B1 AE2 倉儲與停機坪。
 - [ ] **Phase 5｜隨從衛隊重製＋基地商人與職業裝備**：單兵戰術 AI（六兵種、跟隨／駐守／掩體射擊／換彈／過門不卡／主動讓車／倒地救援／召回）＋五大商人 NPC 與職業背包／智慧補彈商店。
 - [ ] **Phase 6｜AI 團戰重做＋天候災害與三棲夜襲**：離子風暴／酸雨／血月迫擊砲與破障工兵、海陸空三棲夜襲；重做友軍兵營小隊 vs 敵軍戰術小隊大規模團戰（編隊、掩體推進拉扯、集火包抄、前哨奪取與反撲、白日合約）。
 - [ ] **Phase 7｜敵方異變主堡（Citadel）與雙路線終局**：800–1200m 敵主堡（240m 防空火網、雙層護盾塔、駐軍與多階段 Boss）、恆星巨砲／軌道船塢、雙結局（信標堅守 180s 引導 Tier 5 核彈夷平 或 正面破盾拆核心）與 MVP 結算。
@@ -55,3 +55,10 @@
   - `RoadNetworkPlanner`：跨水橋梁分級（`>=10` 格維持 3 格船隻淨空且平直等高、引道前移陸地；`<10` 格低矮平橋）、移除 T1 橋面重力方塊 `gravel`、修補 `bridge && isEdge && junction && isStep` 漏半磚與鋼梁、`BIT_SEAM_TANGENT=256` 對稱 48m 切塊裁切與 Stage C 逐點共面貼合。
 - **Phase 4 預留接點**：`OutpostLogisticsState.isStarved()` 降能／降防接點、全體友軍 EasyNPC 載具防踢護欄（預留護衛／巡邏載具）、`config/starfall/spawns.json` 暫維持 `suppressHostileMonsters: true`。
 - **驗證紀錄**：`193` 項 Phase 0 + `12,933,038` 項 Phase 1 + `240` 項 Phase 2 + `397` 項 Phase 3 純 Java 單元測試全通過（含全圖 48m 接縫 `<= 0.5`、零懸空重力方塊與真實 `VehicleEntity.interact`/`changeSeat` 回歸）；Phase 3（4/4）與 Phase 1（4/4）隔離世界探針全數 `ok=True, bad_lines=0`、零 Starfall Mixin 警告；`R1–R7` 盲測審查與 4 大系統重構收斂，且由使用者實玩驗收確認。
+
+### Phase 4 (`v0.5.0-phase4`)
+- **新增與核心模組 (`com.starfall.bastion.defense.*`、`mixin`)**：`DefenseConfig`、`DefenseStore`、`PowerGridLogic`、`DefenseTargetingLogic`、`MffsAllyFilter`、`MffsShieldService`、`SmartMinefieldService`、`CbcTurretService`、`TaczTurretService`、`Ae2AndHelipadService`、`DefenseManager`、`Phase4WorldSelftest` 與 `mixin.MffsForceFieldBlockImplMixin`。
+- **整合與實玩修補**：`StarfallConfig`、`CampaignSavedData`、`DawnDiffCodec`（`day_<N>_defense.bin`）、`DawnStructureRestoreService`（排除 `mffs:force_field` 混入稀疏差異）、`StarfallBastionMod`（純 `/starfall` 指令控制、零終端右鍵事件）、`StarfallCommands`（`/starfall power|defense|reload|selftest phase4` 與 `pendingDawnRestoreDay` 守衛）；`SupplyConvoyManager`（無實體碰撞／地表掃描略過友方 MFFS 力場）；`RoadNetworkPlanner`（`outpost_` 14m 引道與 `stationPins` 保留）＋ `BuildingEngineManager`（`±8` 斜坡裙邊豁免）消除道路與哨站環道交界高低差。
+- **外部設定與測試資產**：`config/starfall/defense.json`、`Phase4UnitTests.java`、`tests_e2e/run_phase4_probe.py`。
+- **Phase 5 預留接點**：`DefenseTargetingLogic` 統一目標篩選 API（供 Phase 6 夜襲／空襲接軌）、`MffsAllyFilter` 敵主堡護盾區排除介面（供 Phase 7 接軌）、`config/starfall/spawns.json` 暫維持 `suppressHostileMonsters: true`（原生 GUI 與現場終端右鍵接線留待 Phase 10）。
+- **驗證紀錄**：`193` 項 Phase 0 + `12,918,225` 項 Phase 1（含山地哨站環道交界零 `>=2m` 斷崖回歸）+ `240` 項 Phase 2 + `397` 項 Phase 3 + `67` 項 Phase 4 純 Java 單元測試全通過；Phase 4 多地形隔離探針（4/4：`plains_part1`、`plains_part2_restart`、`mountain`、`sea`，含真實 SuperbWarfare 載具停機坪計費、`domeBaseRing=136` 與 `convoyGateClear=true`）與 Phase 3 迴歸探針（4/4）全數 `ok=True, bad_lines=0`；`R1–R9` 盲測審查收斂至 `0 CRITICAL / 0 HIGH`，實玩兩輪修補（小穹頂底環／車隊穿門與哨站環道高低差）通過並經使用者確認封版。

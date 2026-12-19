@@ -1065,7 +1065,7 @@ public final class BuildingEngineManager {
                         }
                     }
                 } else if (onOutpostTaper) {
-                    boolean onCardinalRoadEntrance = Math.abs(x - centerX) <= 6 || Math.abs(z - centerZ) <= 6;
+                    boolean onCardinalRoadEntrance = Math.abs(x - centerX) <= 8 || Math.abs(z - centerZ) <= 8;
                     if (!isWaterCol && !onCardinalRoadEntrance) {
                         int step = Math.max(1, (int) Math.ceil(distCenter - ringOuterR));
                         int surf = col.surfaceY() - 1;

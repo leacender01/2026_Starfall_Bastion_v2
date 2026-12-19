@@ -409,6 +409,24 @@ public final class Phase1UnitTests {
             }
         }
         check(hasMtnRoadSlab, "MOUNTAIN road rasterizes half-slabs on slope transitions");
+        // Verify ZERO >=2-block vertical cliffs at ANY outpost ring-to-road junction in mountain terrain
+        int mtnOutpostCliffViolations = 0;
+        for (var ext : mtnWorld.externalStructures()) {
+            if (!ext.kind().startsWith("OUTPOST_")) continue;
+            int ocx = ext.originX() + ext.sizeX() / 2;
+            int ocz = ext.originZ() + ext.sizeZ() / 2;
+            double ringOuterR = Math.max(ext.sizeX() - 1, ext.sizeZ() - 1) * 0.5 + 7.5;
+            for (var seg : mtnWorld.roadSegments()) {
+                for (int[] pt : seg.centerlineXZ()) {
+                    double d = Math.hypot(pt[0] - ocx, pt[2] - ocz);
+                    if (d <= ringOuterR + 1.5 && Math.abs(pt[1] - ext.floorY()) > 1) {
+                        mtnOutpostCliffViolations++;
+                    }
+                }
+            }
+        }
+        check(mtnOutpostCliffViolations == 0,
+                "MOUNTAIN outpost ring-to-road junctions have 0 vertical cliff (>=2m) steps (got " + mtnOutpostCliffViolations + ")");
         long mtnTotalPts = 0;
         long mtnJuncPts = 0;
         int mtnNonBridgeHigh = 0;
