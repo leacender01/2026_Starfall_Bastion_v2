@@ -1,12 +1,12 @@
 name = "星殞堡壘 v2 2026 Starfall Bastion v2"
 author = "StarfallBastion"
-version = "0.4.0"
+version = "0.5.0"
 pack-format = "packwiz:1.1.0"
 
 [index]
 file = "index.toml"
 hash-format = "sha256"
-hash = "22c8464c54279587fe9e7bdc02c17b7ddf0e8cb234cd602db85dedc5b6abbef8"
+hash = "2836e85b1200c8245941ad8da224c2e97cf15fee190a886b5ab7838e07db8cc2"
 
 [versions]
 minecraft = "1.21.1"
