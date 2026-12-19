@@ -11,8 +11,8 @@
     "outerRadiusMin": 118,
     "outerRadiusMax": 176,
     "slotMargin": 28,
-    "maxPlainsSlotDeltaY": 3,
-    "maxMountainSlotDeltaY": 6,
+    "maxPlainsSlotDeltaY": 4,
+    "maxMountainSlotDeltaY": 10,
     "plainsMaxRelief": 10,
     "seaMinWaterRatio": 0.65
   },
@@ -31,8 +31,8 @@
     "fillDepressionThreshold": 2
   },
   "roads": {
-    "internalMainWidth": 5,
-    "internalSpurWidth": 3,
+    "internalMainWidth": 7,
+    "internalSpurWidth": 5,
     "spurSkipDistance": 4,
     "internalRoadSlotClearance": 8,
     "externalT1Width": 9,

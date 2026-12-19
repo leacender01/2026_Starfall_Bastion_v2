@@ -1,0 +1,65 @@
+{
+  "outpostProductionIntervalSeconds": 150,
+  "outpostPadMaxCrates": 6,
+  "rawOreAlloyYieldByTier": {
+    "1": 4,
+    "2": 8,
+    "3": 12,
+    "4": 18,
+    "5": 25
+  },
+  "outpostUpkeepMaxSeconds": 1200,
+  "outpostUpkeepCrateRestoreSeconds": 1200,
+  "outpostUpkeepDrainMultByTier": {
+    "1": 1.0,
+    "2": 1.1,
+    "3": 1.25,
+    "4": 1.4,
+    "5": 1.6
+  },
+  "hqRefinerySecondsByTier": {
+    "0": 30,
+    "1": 27,
+    "2": 24,
+    "3": 21,
+    "4": 18,
+    "5": 15
+  },
+  "upkeepCratePrepAlloyCost": 1,
+  "upkeepCratePrepCreditsCost": 10,
+  "hqUpkeepBufferTarget": 8,
+  "convoyPoolCapByLogisticsTier": {
+    "0": 2,
+    "1": 4,
+    "2": 6,
+    "3": 9,
+    "4": 12,
+    "5": 16
+  },
+  "convoyStartingCount": 2,
+  "convoyTruckCapacity": 4,
+  "convoySpeedByRoadTier": {
+    "0": 0.30,
+    "1": 0.45,
+    "2": 0.52,
+    "3": 0.60,
+    "4": 0.68,
+    "5": 0.75
+  },
+  "convoyHqSpeed": 0.26,
+  "convoyReverseSpeed": 0.18,
+  "convoyReverseThresholdMeters": 28.0,
+  "convoyMaterializeRadius": 128.0,
+  "convoyDematerializeRadius": 152.0,
+  "teamPlayerFleetCapByAirpadTier": {
+    "0": 3,
+    "1": 4,
+    "2": 5,
+    "3": 6,
+    "4": 7,
+    "5": 8
+  },
+  "fleetTowOutOfCombatSeconds": 20,
+  "fleetRoadIdleAutoTowSeconds": 900,
+  "heavyCarrySlownessAmplifier": 1
+}
