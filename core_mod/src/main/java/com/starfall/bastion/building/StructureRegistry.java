@@ -51,7 +51,8 @@ public final class StructureRegistry {
         ROAD_SEGMENT,
         PLAYER_FORTIFICATION,
         PLAYER_EMPLACEMENT,
-        MINE_SPUR_ROAD
+        MINE_SPUR_ROAD,
+        HQ_INTERNAL_ROAD
     }
 
     public record StructureEntry(

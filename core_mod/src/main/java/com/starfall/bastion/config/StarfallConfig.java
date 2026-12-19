@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.starfall.bastion.building.BuildingConfig;
 import com.starfall.bastion.construction.ConstructionConfig;
+import com.starfall.bastion.logistics.LogisticsConfig;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -90,8 +91,20 @@ public final class StarfallConfig {
             RecipeFilterRules recipeFilters,
             LootRules loot,
             BuildingConfig buildings,
-            ConstructionConfig construction
-    ) {}
+            ConstructionConfig construction,
+            LogisticsConfig logistics
+    ) {
+        public Snapshot(
+                CoreRules core,
+                SpawnRules spawns,
+                RecipeFilterRules recipeFilters,
+                LootRules loot,
+                BuildingConfig buildings,
+                ConstructionConfig construction
+        ) {
+            this(core, spawns, recipeFilters, loot, buildings, construction, LogisticsConfig.defaults());
+        }
+    }
 
     public record ReloadResult(boolean ok, List<String> loadedFiles, List<String> errors) {}
 
@@ -156,7 +169,7 @@ public final class StarfallConfig {
                 Set.of("minecraft:rotten_flesh", "minecraft:bone", "minecraft:string", "minecraft:spider_eye"),
                 List.of("minecraft:iron_", "minecraft:leather_", "minecraft:chainmail_", "minecraft:golden_", "minecraft:wooden_", "minecraft:stone_", "create:", "createbigcannons:", "ritchiesprojectilelib:")
         );
-        return new Snapshot(core, spawns, rf, loot, BuildingConfig.defaults(), ConstructionConfig.defaults());
+        return new Snapshot(core, spawns, rf, loot, BuildingConfig.defaults(), ConstructionConfig.defaults(), LogisticsConfig.defaults());
     }
 
     public static synchronized ReloadResult reload(Path starfallConfigDir) {
@@ -178,6 +191,7 @@ public final class StarfallConfig {
         LootRules loot = prev.loot();
         BuildingConfig buildings = prev.buildings();
         ConstructionConfig construction = prev.construction();
+        LogisticsConfig logistics = prev.logistics();
 
         try {
             Path p = starfallConfigDir.resolve("core.json");
@@ -239,8 +253,16 @@ public final class StarfallConfig {
             errors.add("construction.json: " + ex.getMessage());
         }
 
+        try {
+            Path p = starfallConfigDir.resolve("logistics.json");
+            logistics = LogisticsConfig.loadOrCreate(p);
+            loaded.add("logistics.json");
+        } catch (Exception ex) {
+            errors.add("logistics.json: " + ex.getMessage());
+        }
+
         if (errors.isEmpty()) {
-            CURRENT = new Snapshot(core, spawns, rf, loot, buildings, construction);
+            CURRENT = new Snapshot(core, spawns, rf, loot, buildings, construction, logistics);
             return new ReloadResult(true, List.copyOf(loaded), List.of());
         }
         // Keep previous snapshot intact if ANY file failed to parse/validate

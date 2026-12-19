@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.0 (Phase 3)
+- 完成 **戰線哨站產礦、基地精煉與雙向維護費閉環**（`OutpostLogisticsLogic`、`LogisticsConfig`、`LogisticsStore`、`config/starfall/logistics.json`）：所有友方前哨站（T1–T5）依階級週期產出附純度 NBT 之實體原礦貨箱（`starfall_bastion:raw_ore_crate`），運抵 HQ 物流中心碼頭定時精煉入池，同時備妥維護補給箱（`starfall_bastion:upkeep_supply_crate`）送回前哨（斷補停產，補送後復產），完整支援 `/starfall reload`、冷重啟與 `core_zero` 黎明快照零刷物回滾。
+- 完成 **實體雙手搬運、全重箱禁飛與全隊共用玩家車隊上限**：客戶端 3D 雙手抱箱渲染、強制收槍／緩速 II／防傳送偷雞、死亡／斷線三防落箱、飛行載具全面禁運所有重貨箱，以及隨 `airpad_radar` 擴充的全隊共用玩家車隊上限與 `/starfall fleet tow` 脫戰救援拖吊（載貨禁拖、阻路逾時自動拖回並原地落箱）。
+- 完成 **純 Java 單軌補給車隊引擎**（`SupplyConvoyManager`、`ConvoyRoadGraph`、`ConvoySplinePath`、`ConvoyKinematicsLogic`、`ConvoyManeuverPlanner`）：智慧共用車隊池（最多 16 輛）、視距外純 Java 虛擬巡航、錯峰出車與防疊車、RPP 樣條追蹤與平路直線加速衝刺／C0 上坡轉彎漸進減速、Reeds-Shepp 倒車／三點調頭、斷路與 `MINE_SPUR_ROAD` 動態繞行／`HALTED_SOS` 搶修自動復行、哨站排隊上下貨與慢速 NPC 搬運節奏、3D 車斗貨箱 `[0..4]` 可視化與 AI 機槍無限彈藥。
+- 完成 **全體友軍 EasyNPC 載具防踢與互動保護**（`SuperbWarfareVehicleMixin`、`priority=1500`）：雙端攔截 `interact`、`changeSeat`、`canAddPassenger` 與同步 `getEntityIndexOverride`，確保搬貨期間玩家上車仍鎖定 2 號機槍位且不踢下 0 號位駕駛 NPC；AI 車隊全面鎖定空手 Shift+右鍵載具 GUI、撬棍、命名牌與 `IVehicleInteract`，並鎖回運動學座標防止外部 `VehicleWallGuardMixin` 橫向拉扯。
+- 完成 **HQ 城內道路持久化與野外橋梁分級平順重構**（`TerrainSiteScanner`、`CompoundLayoutPlanner`、`RoadNetworkPlanner`、`StructureRegistry`）：選址納入外環高低差並收回溫和分階（平原 `±4`、山地 `±10`），城內改採地形權重 3D A*、跨路線 `dy=0` 路口等高、單一高度場與持久化 3D 中心線（移除依賴區塊載入率的執行期掃描）並整合掉頭廣場；野外橋梁依跨水長度分級（`>=10` 格維持 3 格船隻淨空且平直等高、引道前移陸地；`<10` 格低矮平橋），移除橋面重力方塊 `gravel`、補齊橋邊路口半磚與鋼梁、對稱 48m 切塊裁切與 Stage C 共面貼合。
+
 ## v0.3.0 (Phase 2)
 - 完成 **180m 動態戰線走廊**（`FrontlineCorridorLogic` / `CorridorEnforcementHandler`）：依 `StructureRegistry` 基地、友軍前哨與已完工連通路網／礦脈支路計算走廊邊界，落實野外高度鎖（一般方塊 `+4`、工事框架 `+8`）、敵軍據點禁建與水岩漿跨區防繞過。
 - 完成 **建築槌／維修槌（Builder / Repair Hammer）**（`RepairHammerService`、`ConstructionHologramRenderer`、`HammerInputHandler`、`StarfallConstructionClientState`）：接通 `PROGRESSIVE_SITE` 槽位與前線漸進敲建、統一 `Shift+右鍵` 敲建／`右鍵` 選點預覽與 `PgUp`/`PgDn` 三段高度模式（貼地跟隨／水平鎖定Y／3D自由坡度）、`computeRoadColumns` 不平整斜坡支路鋪設、已完成支路上方加蓋沙袋／牆體、受損虛影批次修復、長按回收三資源守恆與 3 秒液壓載具翻正／維修，並以輕量 `RenderType.debugQuads()` 暴露面＋視錐剔除渲染未完工工地。

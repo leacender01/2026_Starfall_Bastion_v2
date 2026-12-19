@@ -83,9 +83,9 @@ public record BuildingConfig(
     public static BuildingConfig defaults() {
         return new BuildingConfig(
                 49, 50, 67, 12, 1.8, 1200,
-                new HqScatterConfig(46, 106, 118, 176, 28, 3, 6, 10, 0.65),
+                new HqScatterConfig(46, 106, 118, 176, 28, 4, 10, 10, 0.65),
                 new PerimeterWallConfig(28, 44, 84, 110.0, 24.0, 27, 9, 6, 5, 7, 11, 2),
-                new RoadConfig(5, 3, 4, 8, 9, 7, 7, 48, 6, 12, 2, 14, 2, 8, 150, 3, 10),
+                new RoadConfig(7, 5, 4, 8, 9, 7, 7, 48, 6, 12, 2, 14, 2, 8, 150, 3, 10),
                 new WorldStructureConfig(3, 12, 4)
         );
     }

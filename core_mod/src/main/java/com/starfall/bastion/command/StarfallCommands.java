@@ -21,6 +21,15 @@ import com.starfall.bastion.core.DownedLogic;
 import com.starfall.bastion.core.RecipeFilterService;
 import com.starfall.bastion.core.SitePlanner;
 import com.starfall.bastion.core.StarfallUpdateChecker;
+import com.starfall.bastion.logistics.FleetPolicyLogic;
+import com.starfall.bastion.logistics.LogisticsConfig;
+import com.starfall.bastion.logistics.LogisticsStore;
+import com.starfall.bastion.logistics.OutpostLogisticsLogic;
+import com.starfall.bastion.logistics.Phase3WorldSelftest;
+import com.starfall.bastion.logistics.PhysicalCargoCarryService;
+import com.starfall.bastion.logistics.PlayerFleetService;
+import com.starfall.bastion.logistics.SupplyConvoyManager;
+import com.starfall.bastion.network.S2CCarryStatePayload;
 import com.starfall.bastion.registry.StarfallRegistry;
 import com.starfall.bastion.state.CampaignPhase;
 import com.starfall.bastion.state.CampaignSavedData;
@@ -209,7 +218,38 @@ public final class StarfallCommands {
                                 .then(Commands.literal("phase2")
                                         .executes(ctx -> Phase2WorldSelftest.start(ctx.getSource(), "part1"))
                                         .then(Commands.argument("stage", StringArgumentType.word())
-                                                .executes(ctx -> Phase2WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage"))))))
+                                                .executes(ctx -> Phase2WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage")))))
+                                .then(Commands.literal("phase3")
+                                        .executes(ctx -> Phase3WorldSelftest.start(ctx.getSource(), "plains_part1"))
+                                        .then(Commands.argument("stage", StringArgumentType.word())
+                                                .executes(ctx -> Phase3WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage"))))))
+                        .then(Commands.literal("logistics")
+                                .then(Commands.literal("status").executes(ctx -> cmdLogisticsStatus(ctx.getSource())))
+                                .then(Commands.literal("take_upkeep").executes(ctx -> cmdLogisticsTakeUpkeep(ctx.getSource())))
+                                .then(Commands.literal("claim")
+                                        .executes(ctx -> cmdLogisticsClaim(ctx.getSource(), "ingots", 16))
+                                        .then(Commands.argument("kind", StringArgumentType.word())
+                                                .executes(ctx -> cmdLogisticsClaim(ctx.getSource(), StringArgumentType.getString(ctx, "kind"), 1))
+                                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 256))
+                                                        .executes(ctx -> cmdLogisticsClaim(
+                                                                ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "kind"),
+                                                                IntegerArgumentType.getInteger(ctx, "count")))))))
+                        .then(Commands.literal("convoy")
+                                .then(Commands.literal("status").executes(ctx -> cmdConvoyStatus(ctx.getSource())))
+                                .then(Commands.literal("expand").executes(ctx -> cmdConvoyExpand(ctx.getSource())))
+                                .then(Commands.literal("dispatch")
+                                        .then(Commands.argument("outpostId", StringArgumentType.word())
+                                                .executes(ctx -> cmdConvoyDispatch(ctx.getSource(), StringArgumentType.getString(ctx, "outpostId")))))
+                                .then(Commands.literal("recall")
+                                        .then(Commands.argument("convoyId", StringArgumentType.word())
+                                                .executes(ctx -> cmdConvoyRecall(ctx.getSource(), StringArgumentType.getString(ctx, "convoyId"))))))
+                        .then(Commands.literal("fleet")
+                                .then(Commands.literal("status").executes(ctx -> cmdFleetStatus(ctx.getSource())))
+                                .then(Commands.literal("tow")
+                                        .executes(ctx -> cmdFleetTow(ctx.getSource(), "nearest"))
+                                        .then(Commands.argument("target", StringArgumentType.word())
+                                                .executes(ctx -> cmdFleetTow(ctx.getSource(), StringArgumentType.getString(ctx, "target"))))))
         );
     }
 
@@ -269,6 +309,7 @@ public final class StarfallCommands {
             return 0;
         }
         int removed = RecipeFilterService.reapplyOnConfigReload(srv);
+        SupplyConvoyManager.onConfigReloaded();
         if (com.starfall.bastion.core.SpawnSuppressionHandler.isSuppressingHostileMonsters()) {
             com.starfall.bastion.core.SpawnSuppressionHandler.purgeHostileMobs(srv.overworld());
         }
@@ -645,6 +686,7 @@ public final class StarfallCommands {
     public static void onServerTickPost(ServerTickEvent.Post event) {
         Phase1WorldSelftest.onServerTickPost(event);
         Phase2WorldSelftest.onServerTickPost(event);
+        Phase3WorldSelftest.onServerTickPost(event);
         PendingPart1 p = pendingPart1;
         if (p == null) return;
         MinecraftServer srv = event.getServer();
@@ -1316,5 +1358,278 @@ public final class StarfallCommands {
             throw new AssertionError("Crate block or record was NOT auto-removed after draining");
         }
         return "persistedDay=4,snaps=3,partialDrain=ok,drainedDiamonds=7,drainedAlloy=12,crateRemoved=true";
+    }
+
+    private static int cmdLogisticsStatus(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        LogisticsStore store = data.getLogisticsStore();
+        LogisticsConfig cfg = StarfallConfig.get().logistics();
+        OutpostLogisticsLogic.syncFromRegistry(store, data.getStructureRegistry(), BlueprintManifest.get(), cfg);
+        LogisticsStore.HqLogisticsState hq = store.getHq();
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[星殞後勤] §f精煉合金池:%d 錠 | 維護補給箱庫存:%d | 精煉佇列:%d | 已啟用車隊:%d",
+                hq.refinedAlloyPool, hq.upkeepCrateStock, hq.refineryQueue.size(), store.allConvoys().size()
+        )), false);
+        src.sendSuccess(() -> Component.literal(String.format(
+                "  §7[HQ碼頭] 卸貨/維護貨台:§f(%d, %d, %d) §7| 停車位:§f(%.0f, %.0f, %.0f)",
+                hq.dockPadX, hq.dockPadY, hq.dockPadZ, hq.dockBayX, hq.dockBayY, hq.dockBayZ
+        )), false);
+        int padCap = cfg.outpostPadMaxCrates();
+        double prodInterval = cfg.outpostProductionIntervalSeconds();
+        for (LogisticsStore.OutpostLogisticsState op : store.allOutposts()) {
+            double nextSec = op.padOreCrateTiers.size() >= padCap
+                    ? 0.0
+                    : Math.max(0.0, prodInterval - op.productionProgressSeconds);
+            String nextStr = op.isStarved()
+                    ? "暫停"
+                    : (op.padOreCrateTiers.size() >= padCap ? "已滿" : String.format("%.0fs", nextSec));
+            src.sendSuccess(() -> Component.literal(String.format(
+                    "  §7- §e%s §f(T%d) | 維護:%.0f/%.0fs%s | 原礦:%d/%d 箱 (下一箱:%s) | 貨台:(%d,%d,%d) | 路邊車位:(%.0f,%.0f,%.0f)",
+                    op.outpostId, op.tier, op.upkeepSecondsRemaining, (double) cfg.outpostUpkeepMaxSeconds(),
+                    op.isStarved() ? " §c[斷補停產]" : "", op.padOreCrateTiers.size(), padCap, nextStr,
+                    op.padX, op.padY, op.padZ, op.bayX, op.bayY, op.bayZ
+            )), false);
+        }
+        return 1;
+    }
+
+    private static int cmdLogisticsClaim(CommandSourceStack src, String kind, int count) {
+        if (!(src.getEntity() instanceof ServerPlayer sp)) {
+            src.sendFailure(Component.literal("請由玩家執行領取指令。"));
+            return 0;
+        }
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        if (data.getPhase() == com.starfall.bastion.state.CampaignPhase.STAGING) {
+            src.sendFailure(Component.literal("§c戰備待機階段禁止領取精煉物資。"));
+            return 0;
+        }
+        if (data.getPendingDawnRestoreDay() > 0) {
+            src.sendFailure(Component.literal("§c黎明結構還原進行中，暫停物資領取。"));
+            return 0;
+        }
+        if (!isPlayerAtHqLogistics(data, sp)) {
+            src.sendFailure(Component.literal("§c嚴禁無線跨距領取物資！請先返回主基地或 AE2 物流中心附近操作。"));
+            return 0;
+        }
+        LogisticsStore store = data.getLogisticsStore();
+        String norm = kind == null ? "ingots" : kind.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("crate".equals(norm)) {
+            int ingotsNeeded = count * 9;
+            if (store.getHq().refinedAlloyPool < ingotsNeeded) {
+                src.sendFailure(Component.literal("§c精煉合金池不足（每箱精煉合金箱需 9 錠，目前池存 " + store.getHq().refinedAlloyPool + " 錠）。"));
+                return 0;
+            }
+            OutpostLogisticsLogic.claimRefinedAlloyIngots(store, ingotsNeeded);
+            for (int i = 0; i < count; i++) {
+                ItemStack st = new ItemStack(StarfallRegistry.REFINED_ALLOY_CRATE.get(), 1);
+                if (!sp.getInventory().add(st)) sp.drop(st, false);
+            }
+            data.setDirty();
+            src.sendSuccess(() -> Component.literal("§a[領取完成] §f已領取 " + count + " 箱精煉合金貨箱（扣除 " + ingotsNeeded + " 錠）。"), false);
+            return 1;
+        }
+        int claimed = OutpostLogisticsLogic.claimRefinedAlloyIngots(store, Math.max(1, count));
+        if (claimed <= 0) {
+            src.sendFailure(Component.literal("§cHQ 精煉合金產出池目前為空。"));
+            return 0;
+        }
+        int rem = claimed;
+        while (rem > 0) {
+            int chunk = Math.min(64, rem);
+            ItemStack st = new ItemStack(StarfallRegistry.REFINED_ALLOY_INGOT.get(), chunk);
+            if (!sp.getInventory().add(st) && !st.isEmpty()) sp.drop(st, false);
+            rem -= chunk;
+        }
+        data.setDirty();
+        src.sendSuccess(() -> Component.literal("§a[領取完成] §f已領取 " + claimed + " 錠精煉合金（剩餘池存 " + store.getHq().refinedAlloyPool + "）。"), false);
+        return 1;
+    }
+
+    private static int cmdLogisticsTakeUpkeep(CommandSourceStack src) {
+        if (!(src.getEntity() instanceof ServerPlayer sp)) {
+            src.sendFailure(Component.literal("請由玩家執行搬運領取。"));
+            return 0;
+        }
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        if (data.getPhase() == com.starfall.bastion.state.CampaignPhase.STAGING) {
+            src.sendFailure(Component.literal("§c戰備待機階段禁止領取維護箱。"));
+            return 0;
+        }
+        if (data.getPendingDawnRestoreDay() > 0) {
+            src.sendFailure(Component.literal("§c黎明結構還原進行中，暫停物資領取。"));
+            return 0;
+        }
+        if (com.starfall.bastion.core.DownedAndRelicManager.isPlayerDowned(src.getServer(), sp.getUUID())) {
+            src.sendFailure(Component.literal("§c倒地狀態下無法搬運維護補給箱。"));
+            return 0;
+        }
+        if (sp.isPassenger()) {
+            src.sendFailure(Component.literal("§c乘車／乘機狀態下禁止領取維護補給箱，請先下車！"));
+            return 0;
+        }
+        if (!isPlayerAtHqLogistics(data, sp)) {
+            src.sendFailure(Component.literal("§c嚴禁無線跨距領取維護箱！請先返回主基地或 AE2 物流中心附近操作。"));
+            return 0;
+        }
+        LogisticsStore store = data.getLogisticsStore();
+        if (PhysicalCargoCarryService.isCarryingCrate(data, sp.getUUID())) {
+            src.sendFailure(Component.literal("§c您目前已雙手抱箱中！"));
+            return 0;
+        }
+        if (store.getHq().upkeepCrateStock <= 0) {
+            src.sendFailure(Component.literal("§cHQ 目前無備妥的維護補給箱。"));
+            return 0;
+        }
+        store.getHq().upkeepCrateStock--;
+        LogisticsStore.CarriedCrateRecord rec = new LogisticsStore.CarriedCrateRecord(
+                sp.getUUID(), FleetPolicyLogic.CRATE_UPKEEP, 1, 0, "hq", ow.getGameTime()
+        );
+        store.setCarriedCrate(rec);
+        PhysicalCargoCarryService.syncPlayerCarryToClients(sp, rec);
+        data.setDirty();
+        src.sendSuccess(() -> Component.literal("§a[維護箱領取] §f已雙手舉起 1 箱哨站維護補給箱（剩餘庫存 " + store.getHq().upkeepCrateStock + "）。"), false);
+        return 1;
+    }
+
+    private static int cmdConvoyStatus(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        LogisticsStore store = data.getLogisticsStore();
+        var logSlot = data.getStructureRegistry().findBySlot("ae2_logistics_center");
+        int logTier = logSlot != null ? logSlot.tier() : 0;
+        int maxPool = StarfallConfig.get().logistics().convoyPoolCapForLogisticsTier(logTier);
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[補給車隊] §f目前車隊 %d / %d (物流中心 T%d) | tick耗時=%.3fms",
+                store.allConvoys().size(), maxPool, logTier, SupplyConvoyManager.getLastTickMs()
+        )), false);
+        for (LogisticsStore.ConvoyMissionRecord m : store.allConvoys()) {
+            src.sendSuccess(() -> Component.literal(String.format(
+                    "  §7- §e%s §f[%s|%s] 目標:%s | 貨物:%d/4 | 座標:(%.0f,%.0f,%.0f)%s",
+                    m.convoyId, m.state.name(), m.virtualMode ? "虛擬巡航" : "實體具現",
+                    m.targetOutpostId.isEmpty() ? "HQ待命" : m.targetOutpostId,
+                    m.cargo.size(), m.x, m.y, m.z,
+                    m.blockedReason.isEmpty() ? "" : (" §c(" + m.blockedReason + ")")
+            )), false);
+        }
+        return 1;
+    }
+
+    private static int cmdConvoyExpand(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        LogisticsStore store = data.getLogisticsStore();
+        LogisticsConfig cfg = StarfallConfig.get().logistics();
+        var logSlot = data.getStructureRegistry().findBySlot("ae2_logistics_center");
+        int logTier = logSlot != null ? logSlot.tier() : 0;
+        int maxPool = cfg.convoyPoolCapForLogisticsTier(logTier);
+        if (store.getHq().unlockedConvoys >= maxPool) {
+            src.sendFailure(Component.literal("§c已達目前物流中心 T" + logTier + " 車隊上限 (" + maxPool + " 輛)。"));
+            return 0;
+        }
+        long expandCost = Math.max(50L, cfg.upkeepCratePrepCreditsCost() * 10L);
+        if (!src.hasPermission(2) && !data.getLedger().spendTeamTreasuryCredits(expandCost)) {
+            src.sendFailure(Component.literal("§c團隊國庫資金不足，擴編需 " + expandCost + " 信用點！"));
+            return 0;
+        }
+        store.getHq().unlockedConvoys++;
+        data.setDirty();
+        src.sendSuccess(() -> Component.literal("§a[車隊擴編] §f車隊池上限已擴編至 " + store.getHq().unlockedConvoys + " / " + maxPool + " 輛。"), true);
+        return 1;
+    }
+
+    private static int cmdConvoyDispatch(CommandSourceStack src, String outpostId) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        LogisticsStore store = data.getLogisticsStore();
+        LogisticsConfig cfg = StarfallConfig.get().logistics();
+        for (LogisticsStore.ConvoyMissionRecord m : store.allConvoys()) {
+            if (m.state == LogisticsStore.ConvoyFsmState.IDLE_HQ) {
+                var res = SupplyConvoyManager.startConvoyMissionToOutpost(ow, data, m, outpostId, store.getHq().upkeepCrateStock > 0, cfg);
+                src.sendSuccess(() -> Component.literal((res.ok() ? "§a" : "§c") + res.message()), true);
+                return res.ok() ? 1 : 0;
+            }
+        }
+        src.sendFailure(Component.literal("§c目前無閒置車隊可派車（可使用 /starfall convoy expand 擴編）。"));
+        return 0;
+    }
+
+    private static int cmdConvoyRecall(CommandSourceStack src, String convoyId) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        LogisticsStore.ConvoyMissionRecord m = data.getLogisticsStore().getConvoy(convoyId);
+        if (m == null) {
+            src.sendFailure(Component.literal("§c找不到車隊：" + convoyId));
+            return 0;
+        }
+        if (!m.virtualMode || !m.vehicleUuid.isBlank()) {
+            SupplyConvoyManager.dematerializeConvoy(ow, data, m, true);
+        }
+        if (!m.cargo.isEmpty()) {
+            // Protect & drop stranded convoy cargo safely roadside (never delete or teleport to HQ)
+            for (LogisticsStore.CargoItem ci : m.cargo) {
+                net.minecraft.world.entity.item.ItemEntity ie = new net.minecraft.world.entity.item.ItemEntity(
+                        ow, m.x, m.y + 0.5, m.z,
+                        PhysicalCargoCarryService.createCrateItemStack(ci.crateId(), ci.tier(), ci.alloyYield(), ci.sourceOutpostId())
+                );
+                com.starfall.bastion.logistics.VehicleHooks.protectSpawnedCrateDrop(ie);
+                ow.addFreshEntity(ie);
+            }
+            m.cargo.clear();
+        }
+        data.getLogisticsStore().releaseAllBaysForConvoy(m.convoyId);
+        m.state = LogisticsStore.ConvoyFsmState.IDLE_HQ;
+        m.targetOutpostId = "";
+        m.returnLeg = false;
+        data.setDirty();
+        src.sendSuccess(() -> Component.literal("§e[車隊召回] §f" + convoyId + " 已歸隊待命（若有貨箱已原地安全保護落箱）。"), true);
+        return 1;
+    }
+
+    private static boolean isPlayerAtHqLogistics(CampaignSavedData data, ServerPlayer sp) {
+        if (sp.isCreative() && sp.hasPermissions(2)) return true;
+        var hq = data.getLogisticsStore().getHq();
+        if (Math.hypot(sp.getX() - (hq.dockX + 0.5), sp.getZ() - (hq.dockZ + 0.5)) <= 24.0
+                || Math.hypot(sp.getX() - (hq.dockPadX + 0.5), sp.getZ() - (hq.dockPadZ + 0.5)) <= 24.0
+                || Math.hypot(sp.getX() - hq.dockBayX, sp.getZ() - hq.dockBayZ) <= 24.0) {
+            return true;
+        }
+        var hqs = data.getStructureRegistry().getHqState();
+        return hqs != null
+                && sp.getX() >= hqs.minX() - 4.0 && sp.getX() <= hqs.maxX() + 4.0
+                && sp.getZ() >= hqs.minZ() - 4.0 && sp.getZ() <= hqs.maxZ() + 4.0;
+    }
+
+    private static int cmdFleetStatus(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        LogisticsStore store = data.getLogisticsStore();
+        int cap = PlayerFleetService.getTeamFleetCap(data);
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[全隊玩家車隊] §f目前登記 %d / %d 輛（隨載具機庫停機坪階級擴充，與 AI 補給車隊分開）",
+                store.countFleetVehicles(), cap
+        )), false);
+        for (LogisticsStore.PlayerFleetVehicleRecord fv : store.allFleetVehicles()) {
+            src.sendSuccess(() -> Component.literal(String.format(
+                    "  §7- §e%s §f(%s) 座標:(%.0f,%.0f,%.0f) 擁有者:%s",
+                    fv.vehicleUuid.toString().substring(0, 8), fv.entityType, fv.lastX, fv.lastY, fv.lastZ,
+                    fv.ownerName.isEmpty() ? "未指定" : fv.ownerName
+            )), false);
+        }
+        return 1;
+    }
+
+    private static int cmdFleetTow(CommandSourceStack src, String target) {
+        ServerLevel ow = src.getServer().overworld();
+        ServerPlayer sp = src.getEntity() instanceof ServerPlayer p ? p : null;
+        var res = PlayerFleetService.towVehicleByCommand(ow, sp, target);
+        if (res.ok()) {
+            src.sendSuccess(() -> Component.literal("§a[救援拖吊] §f" + res.message()), true);
+            return 1;
+        }
+        src.sendFailure(Component.literal("§c[拖吊拒絕] §f" + res.message()));
+        return 0;
     }
 }

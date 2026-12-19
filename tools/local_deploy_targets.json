@@ -1,0 +1,15 @@
+{
+  "_doc": "Local dual-deploy targets for Starfall Bastion v2 (auto-deployed after every verified edit).",
+  "server_dir": "D:\\server_v2",
+  "server_port": 25565,
+  "prism_instance_dir": "C:\\Users\\User\\AppData\\Roaming\\PrismLauncher\\instances\\2026_Starfall_Bastion_v2",
+  "prism_minecraft_subdir": "minecraft",
+  "sync_prism_by_default": true,
+  "prune_managed_dirs": [
+    "config/starfall"
+  ],
+  "preserve_prism_relpaths": [
+    "config/defaultoptions/keybindings.txt",
+    "config/defaultoptions/options.txt"
+  ]
+}

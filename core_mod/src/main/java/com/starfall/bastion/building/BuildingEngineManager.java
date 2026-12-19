@@ -6,6 +6,7 @@ import com.starfall.bastion.construction.ConstructionLedgerLogic;
 import com.starfall.bastion.construction.FieldConstructionStore;
 import com.starfall.bastion.construction.HeavyCrateDeploymentService;
 import com.starfall.bastion.core.CoreCampaignManager;
+import com.starfall.bastion.logistics.SupplyConvoyManager;
 import com.starfall.bastion.registry.StarfallRegistry;
 import com.starfall.bastion.state.CampaignPhase;
 import com.starfall.bastion.state.CampaignSavedData;
@@ -87,7 +88,23 @@ public final class BuildingEngineManager {
                 int oceanFloor = Math.max(minBuild + 1, gen.getBaseHeight(sx, sz, Heightmap.Types.OCEAN_FLOOR_WG, level, rs));
                 boolean isWater = oceanFloor < seaLevel;
                 int surfY = isWater ? seaLevel : oceanFloor;
-                return new TerrainGrid.ColumnSample(surfY, isWater, oceanFloor);
+                String surfBlock = "minecraft:grass_block";
+                if (!isWater) {
+                    try {
+                        var biomeHolder = gen.getBiomeSource().getNoiseBiome(sx >> 2, surfY >> 2, sz >> 2, rs.sampler());
+                        var bKeyOpt = biomeHolder.unwrapKey();
+                        if (bKeyOpt.isPresent()) {
+                            String bPath = bKeyOpt.get().location().getPath();
+                            if (bPath.contains("badlands") || bPath.contains("mesa")) {
+                                surfBlock = "minecraft:red_sand";
+                            } else if (bPath.contains("desert") || bPath.contains("beach")) {
+                                surfBlock = "minecraft:sand";
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+                return new TerrainGrid.ColumnSample(surfY, isWater, oceanFloor, surfBlock);
             });
         };
     }
@@ -291,6 +308,38 @@ public final class BuildingEngineManager {
                 0, Math.max(1, procEdits.size()), false, day, List.of(), 0
         ));
 
+        // Persist HQ interior trunks & slot spurs directly in StructureRegistry for 100% chunk-independent ConvoyRoadGraph routing
+        for (CompoundLayoutPlanner.PlannedInternalRoad hqr : hqc.internalRoads()) {
+            List<int[]> cl = hqr.centerline3D();
+            if (cl == null || cl.size() < 2) continue;
+            int rMinX = Integer.MAX_VALUE, rMinY = Integer.MAX_VALUE, rMinZ = Integer.MAX_VALUE;
+            int rMaxX = Integer.MIN_VALUE, rMaxY = Integer.MIN_VALUE, rMaxZ = Integer.MIN_VALUE;
+            int hw = Math.max(2, hqr.width() / 2);
+            for (int[] pt : cl) {
+                rMinX = Math.min(rMinX, pt[0] - hw);
+                rMaxX = Math.max(rMaxX, pt[0] + hw);
+                rMinY = Math.min(rMinY, pt[1]);
+                rMaxY = Math.max(rMaxY, pt[1] + 6);
+                rMinZ = Math.min(rMinZ, pt[2] - hw);
+                rMaxZ = Math.max(rMaxZ, pt[2] + hw);
+            }
+            reg.register(new StructureRegistry.StructureEntry(
+                    "hq_road:" + hqr.id(),
+                    StructureRegistry.StructureKind.HQ_INTERNAL_ROAD,
+                    hqr.isMain() ? "hq_road/main" : "hq_road/spur",
+                    hqr.slotId() != null ? hqr.slotId() : "",
+                    hqr.isMain() ? 2 : 1,
+                    hqr.isMain() ? 2 : 1,
+                    rMinX, Math.max(cfg.minWritableY(), rMinY), rMinZ, 0,
+                    rMinX, Math.max(cfg.minWritableY(), rMinY), rMinZ,
+                    rMaxX, rMaxY, rMaxZ,
+                    rMinX, rMinZ, rMaxX, rMaxZ,
+                    StructureRegistry.BuildState.COMPLETED,
+                    StructureRegistry.ConstructionMode.INSTANT_SLICED,
+                    cl.size(), cl.size(), true, day, cl, hqr.width()
+            ));
+        }
+
         // Enqueue HQ procedural perimeter/roads/grading first
         SCHEDULER.enqueue(new SlicedBuildScheduler.BuildJob(
                 "hq_perimeter_job",
@@ -445,6 +494,7 @@ public final class BuildingEngineManager {
             StructureRegistry.StructureKind kind = StructureRegistry.StructureKind.valueOf(p.kind());
             int minY = Math.max(cfg.minWritableY(), p.originY());
             int maxY = p.originY() + p.sizeY() - 1;
+            int extTier = resolveExternalBlueprintTier(catalog, p.blueprintId());
             List<ChunkSectionBatchWriter.BlockEdit> edits = p.immediateMaterialize()
                     ? NbtBlueprintCache.expandTemplateToEdits(p.blueprintId(), p.originX(), p.originY(), p.originZ(), p.rotation(), cfg)
                     : List.of();
@@ -457,7 +507,7 @@ public final class BuildingEngineManager {
                     kind,
                     p.blueprintId(),
                     "",
-                    1, 1,
+                    extTier, extTier,
                     p.originX(), p.originY(), p.originZ(), p.rotation(),
                     p.originX(), minY, p.originZ(),
                     p.originX() + p.sizeX() - 1, maxY, p.originZ() + p.sizeZ() - 1,
@@ -629,7 +679,8 @@ public final class BuildingEngineManager {
             if (e.kind() == StructureRegistry.StructureKind.HQ_SLOT
                     || e.kind() == StructureRegistry.StructureKind.HQ_GATE
                     || e.kind() == StructureRegistry.StructureKind.HQ_BASTION
-                    || e.kind() == StructureRegistry.StructureKind.HQ_PERIMETER) {
+                    || e.kind() == StructureRegistry.StructureKind.HQ_PERIMETER
+                    || e.kind() == StructureRegistry.StructureKind.HQ_INTERNAL_ROAD) {
                 continue;
             }
             if (SCHEDULER.isQueuedOrActive(e.id())) continue;
@@ -718,11 +769,42 @@ public final class BuildingEngineManager {
         ));
     }
 
-    private static void StructureEntryMarkComplete(StructureRegistry reg, String id) {
+        private static void StructureEntryMarkComplete(StructureRegistry reg, String id) {
         StructureRegistry.StructureEntry cur = reg.get(id);
         if (cur != null) {
             reg.register(cur.withProgress(cur.totalBlocks(), cur.totalBlocks(), StructureRegistry.BuildState.COMPLETED, true, cur.targetTier()));
+            // Only true topology additions (MINE_SPUR_ROAD / HQ_SLOT) invalidate the convoy road graph;
+            // ROAD_SEGMENT and OUTPOST_FRIENDLY topologies are registered on Day 1 to avoid mid-transit replan storms.
+            if (cur.kind() == StructureRegistry.StructureKind.MINE_SPUR_ROAD
+                    || cur.kind() == StructureRegistry.StructureKind.HQ_SLOT) {
+                SupplyConvoyManager.bumpRoadGraphRevision();
+            }
+            if (cur.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY) {
+                SupplyConvoyManager.onFriendlyOutpostMaterialized(id);
+            }
         }
+    }
+
+    public static int resolveExternalBlueprintTier(BlueprintManifest.Catalog catalog, String blueprintId) {
+        if (catalog != null && blueprintId != null) {
+            BlueprintManifest.TemplateDef td = catalog.templates().get(blueprintId);
+            if (td != null && td.tier() >= 1 && td.tier() <= 5) {
+                return td.tier();
+            }
+        }
+        return parseBlueprintTier(blueprintId);
+    }
+
+    public static int parseBlueprintTier(String blueprintId) {
+        if (blueprintId == null || blueprintId.isBlank()) return 1;
+        int idx = blueprintId.lastIndexOf("_t");
+        if (idx >= 0 && idx + 2 < blueprintId.length()) {
+            char c = blueprintId.charAt(idx + 2);
+            if (c >= '1' && c <= '5') {
+                return c - '0';
+            }
+        }
+        return 1;
     }
 
     public static boolean isExternalFoundationKind(StructureRegistry.StructureKind kind) {
@@ -821,10 +903,24 @@ public final class BuildingEngineManager {
         }
 
         int scanPad = waterSite ? 1 : 3;
+        boolean addOutpostRing = !hasBasement && (e.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY
+                || e.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY);
+        double baseR = Math.max(e.padMaxX() - e.padMinX(), e.padMaxZ() - e.padMinZ()) * 0.5;
+        double ringOuterR = baseR + 7.5; // 31.5m for 49x49 outposts (diagonal corner 33.94m stays outside deck!)
+        double taperOuterR = ringOuterR + 6.0; // 37.5m for 49x49 outposts (smooth 45-deg cutback/fill)
+        var polishedDeepslate = Blocks.POLISHED_DEEPSLATE.defaultBlockState();
+
         int minScanX = Math.min(e.padMinX() - reachPad, e.padMinX() - scanPad);
         int maxScanX = Math.max(e.padMaxX() + reachPad, e.padMaxX() + scanPad);
         int minScanZ = Math.min(e.padMinZ() - reachPad, e.padMinZ() - scanPad);
         int maxScanZ = Math.max(e.padMaxZ() + reachPad, e.padMaxZ() + scanPad);
+        if (addOutpostRing) {
+            int rCeil = (int) Math.ceil(taperOuterR);
+            minScanX = Math.min(minScanX, centerX - rCeil);
+            maxScanX = Math.max(maxScanX, centerX + rCeil);
+            minScanZ = Math.min(minScanZ, centerZ - rCeil);
+            maxScanZ = Math.max(maxScanZ, centerZ + rCeil);
+        }
         for (long ak : apronMaskXZ) {
             int ax = decodeX(ak);
             int az = decodeZ(ak);
@@ -838,8 +934,11 @@ public final class BuildingEngineManager {
                 long colKey = encodeXZ(x, z);
                 boolean inside = solidMaskXZ.contains(colKey);
                 boolean onRoadApron = !inside && apronMaskXZ.contains(colKey);
-                int minRingDist = (inside || onRoadApron) ? 0 : 99;
-                if (!inside && !onRoadApron) {
+                double distCenter = Math.hypot(x - centerX, z - centerZ);
+                boolean onOutpostRing = addOutpostRing && !inside && !onRoadApron && distCenter <= ringOuterR;
+                boolean onOutpostTaper = addOutpostRing && !inside && !onRoadApron && !onOutpostRing && distCenter <= taperOuterR;
+                int minRingDist = (inside || onRoadApron || onOutpostRing) ? 0 : 99;
+                if (!inside && !onRoadApron && !onOutpostRing && !onOutpostTaper) {
                     for (int r = 1; r <= scanPad && minRingDist > r; r++) {
                         for (int dz = -r; dz <= r && minRingDist > r; dz++) {
                             for (int dx = -r; dx <= r; dx++) {
@@ -852,7 +951,7 @@ public final class BuildingEngineManager {
                         }
                     }
                 }
-                if (!onRoadApron && minRingDist > scanPad) continue;
+                if (!onRoadApron && !onOutpostRing && !onOutpostTaper && minRingDist > scanPad) continue;
 
                 TerrainGrid.ColumnSample col = grid.sample(x, z);
                 boolean isWaterCol = waterSite || col.isWater();
@@ -935,6 +1034,57 @@ public final class BuildingEngineManager {
                     int clearTop = Math.max(col.surfaceY() + 3, floorY + 7);
                     for (int y = Math.max(cfg.minCutY(), floorY + 1); y <= clearTop; y++) {
                         dedup.put(BlockPos.asLong(x, y, z), new ChunkSectionBatchWriter.BlockEdit(x, y, z, air));
+                    }
+                } else if (onOutpostRing) {
+                    if (isWaterCol) {
+                        dedup.put(BlockPos.asLong(x, floorY, z), new ChunkSectionBatchWriter.BlockEdit(x, floorY, z, stoneBrick));
+                        dedup.put(BlockPos.asLong(x, Math.max(cfg.minWritableY(), floorY - 1), z), new ChunkSectionBatchWriter.BlockEdit(
+                                x, Math.max(cfg.minWritableY(), floorY - 1), z, plating));
+                        boolean outerRim = distCenter >= ringOuterR - 1.0;
+                        if ((Math.floorMod(x, 5) == 0 && Math.floorMod(z, 5) == 0)
+                                || (outerRim && Math.floorMod(x + z, 4) == 0)) {
+                            int seabed = Math.max(cfg.minWritableY(), col.floorY());
+                            for (int py = seabed; py < floorY - 1; py++) {
+                                dedup.put(BlockPos.asLong(x, py, z), new ChunkSectionBatchWriter.BlockEdit(x, py, z, ironBlock));
+                            }
+                        }
+                        int clearTop = floorY + 7;
+                        for (int y = Math.max(cfg.minCutY(), floorY + 1); y <= clearTop; y++) {
+                            dedup.put(BlockPos.asLong(x, y, z), new ChunkSectionBatchWriter.BlockEdit(x, y, z, air));
+                        }
+                    } else {
+                        boolean outerRim = distCenter >= ringOuterR - 1.0;
+                        dedup.put(BlockPos.asLong(x, floorY, z), new ChunkSectionBatchWriter.BlockEdit(x, floorY, z, outerRim ? stoneBrick : polishedDeepslate));
+                        int fillLow = Math.max(cfg.minWritableY(), Math.min(col.surfaceY() - 2, floorY - 3));
+                        for (int y = fillLow; y < floorY; y++) {
+                            dedup.put(BlockPos.asLong(x, y, z), new ChunkSectionBatchWriter.BlockEdit(x, y, z, outerRim ? deepslate : stoneBrick));
+                        }
+                        int clearTop = Math.max(col.surfaceY() + 4, floorY + 8);
+                        for (int y = Math.max(cfg.minCutY(), floorY + 1); y <= clearTop; y++) {
+                            dedup.put(BlockPos.asLong(x, y, z), new ChunkSectionBatchWriter.BlockEdit(x, y, z, air));
+                        }
+                    }
+                } else if (onOutpostTaper) {
+                    boolean onCardinalRoadEntrance = Math.abs(x - centerX) <= 6 || Math.abs(z - centerZ) <= 6;
+                    if (!isWaterCol && !onCardinalRoadEntrance) {
+                        int step = Math.max(1, (int) Math.ceil(distCenter - ringOuterR));
+                        int surf = col.surfaceY() - 1;
+                        int downY = floorY - step;
+                        int upY = floorY + step;
+                        if (downY > surf && downY >= cfg.minWritableY()) {
+                            for (int y = Math.max(cfg.minWritableY(), surf); y < downY; y++) {
+                                dedup.put(BlockPos.asLong(x, y, z), new ChunkSectionBatchWriter.BlockEdit(x, y, z, stoneBrick));
+                            }
+                            dedup.put(BlockPos.asLong(x, downY, z), new ChunkSectionBatchWriter.BlockEdit(x, downY, z, step == 1 ? stoneBrick : grassBlock));
+                        } else if (col.surfaceY() > upY + 1) {
+                            if (upY >= cfg.minWritableY()) {
+                                dedup.put(BlockPos.asLong(x, upY, z), new ChunkSectionBatchWriter.BlockEdit(x, upY, z, grassBlock));
+                            }
+                            int cutFrom = Math.max(cfg.minCutY(), upY + 1);
+                            for (int y = cutFrom; y <= col.surfaceY() + 3; y++) {
+                                dedup.put(BlockPos.asLong(x, y, z), new ChunkSectionBatchWriter.BlockEdit(x, y, z, air));
+                            }
+                        }
                     }
                 } else if (!isWaterCol) {
                     // Organic stepped skirt around dry-land silhouette (no harsh sheer box cliffs)
@@ -1353,6 +1503,9 @@ public final class BuildingEngineManager {
             HeavyCrateDeploymentService.clearSiteMarkers(ow, next, doneSite, cfg);
             if ("PLAYER_EMPLACEMENT".equals(doneSite.kindName())) {
                 HeavyCrateDeploymentService.spawnBoundEmplacementOnCompletion(ow, data, doneSite, striker);
+            }
+            if (next.kind() == StructureRegistry.StructureKind.MINE_SPUR_ROAD) {
+                SupplyConvoyManager.bumpRoadGraphRevision();
             }
         }
         data.setDirty();

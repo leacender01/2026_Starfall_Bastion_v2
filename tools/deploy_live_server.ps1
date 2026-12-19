@@ -1,31 +1,236 @@
-# deploy_live_server.ps1 - update standalone v2 live server D:\server_v2 (NEVER touches legacy D:\server).
+# deploy_live_server.ps1 - dual local deploy for Starfall Bastion v2: D:\server_v2 + local Prism v2 (NEVER touches legacy D:\server or legacy Prism v1).
 #
-# RUN ONLY WHEN THE OWNER EXPLICITLY ASKS FOR A LIVE DEPLOYMENT.
-#   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\deploy_live_server.ps1 -Confirm -WipeWorld
+# Examples:
+#   New phase / world-schema reset (syncs server_v2 + local Prism, backs up & wipes world, NEVER auto-starts):
+#     powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\deploy_live_server.ps1 -Confirm -Local -WipeWorld
+#   Incremental fix / config tweak (syncs server_v2 + local Prism, keeps world, NEVER auto-starts):
+#     powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\deploy_live_server.ps1 -Confirm -Local
 
 param(
-    [string]$ServerDir = 'D:\server_v2',
+    [string]$ServerDir = '',
+    [string]$PrismInstanceDir = '',
     [switch]$Confirm,
     [switch]$WipeWorld,
     [switch]$Local,
+    [switch]$SyncPrism,
+    [switch]$SkipPrism,
     [switch]$Start,
     [int]$StartTimeoutSec = 240
 )
 
 $ErrorActionPreference = 'Continue'
 
+function Get-FileSha1Lower {
+    param([string]$FilePath)
+    $alg = [System.Security.Cryptography.SHA1]::Create()
+    try {
+        $fs = [System.IO.File]::OpenRead($FilePath)
+        try {
+            $bytes = $alg.ComputeHash($fs)
+            return ([System.BitConverter]::ToString($bytes)).Replace('-', '').ToLowerInvariant()
+        } finally {
+            $fs.Dispose()
+        }
+    } finally {
+        $alg.Dispose()
+    }
+}
+
+function Get-NormalizedFullPath {
+    param([string]$PathValue)
+    return ([System.IO.Path]::GetFullPath($PathValue)).TrimEnd('\', '/')
+}
+
+function Sync-ModDir {
+    param(
+        [string]$SrcMods,
+        [string]$DstMods,
+        [string]$Label
+    )
+    if (-not (Test-Path -LiteralPath $DstMods)) {
+        New-Item -ItemType Directory -Path $DstMods -Force | Out-Null
+    }
+    $srcJars = Get-ChildItem -LiteralPath $SrcMods -Filter '*.jar' -File
+    $expectedNames = @{}
+    $updated = 0
+    $skipped = 0
+    $removed = 0
+    foreach ($jf in $srcJars) {
+        $expectedNames[$jf.Name] = $true
+        $dstFile = Join-Path $DstMods $jf.Name
+        $needCopy = $true
+        if (Test-Path -LiteralPath $dstFile) {
+            $dstItem = Get-Item -LiteralPath $dstFile
+            if ($dstItem.Length -eq $jf.Length) {
+                $srcHash = Get-FileSha1Lower -FilePath $jf.FullName
+                $dstHash = Get-FileSha1Lower -FilePath $dstFile
+                if ($srcHash -eq $dstHash) {
+                    $needCopy = $false
+                }
+            }
+        }
+        if ($needCopy) {
+            Copy-Item -LiteralPath $jf.FullName -Destination $dstFile -Force
+            $updated++
+        } else {
+            $skipped++
+        }
+    }
+    foreach ($existing in (Get-ChildItem -LiteralPath $DstMods -Filter '*.jar' -File)) {
+        if (-not $expectedNames.ContainsKey($existing.Name)) {
+            Remove-Item -LiteralPath $existing.FullName -Force
+            $removed++
+        }
+    }
+    Write-Host "[OK] [$Label] Mods synced: total=$($srcJars.Count), updated=$updated, skipped=$skipped, removed=$removed"
+}
+
+function Sync-OverrideSubtree {
+    param(
+        [string]$SrcRoot,
+        [string]$DstRoot,
+        [string[]]$SubDirs,
+        [string[]]$PruneManagedDirs,
+        [string[]]$PreserveRelPaths,
+        [string]$Label
+    )
+    $preserveSet = @{}
+    foreach ($pr in $PreserveRelPaths) {
+        if (-not [string]::IsNullOrWhiteSpace($pr)) {
+            $preserveSet[$pr.Replace('\', '/').TrimStart('/').ToLowerInvariant()] = $true
+        }
+    }
+
+    $copied = 0
+    $skipped = 0
+    $pruned = 0
+
+    foreach ($managed in $PruneManagedDirs) {
+        if ([string]::IsNullOrWhiteSpace($managed)) { continue }
+        $managedWin = $managed.Replace('/', '\').Trim('\')
+        $srcManaged = Join-Path $SrcRoot $managedWin
+        $dstManaged = Join-Path $DstRoot $managedWin
+        if ((Test-Path -LiteralPath $srcManaged) -and (Test-Path -LiteralPath $dstManaged)) {
+            $srcManagedRoot = (Get-NormalizedFullPath $srcManaged) + '\'
+            $dstManagedRoot = (Get-NormalizedFullPath $dstManaged) + '\'
+            $srcManagedSet = @{}
+            foreach ($sf in (Get-ChildItem -LiteralPath $srcManaged -Recurse -File)) {
+                $rel = $sf.FullName.Substring($srcManagedRoot.Length).Replace('\', '/').ToLowerInvariant()
+                $srcManagedSet[$rel] = $true
+            }
+            foreach ($df in (Get-ChildItem -LiteralPath $dstManaged -Recurse -File)) {
+                $rel = $df.FullName.Substring($dstManagedRoot.Length).Replace('\', '/').ToLowerInvariant()
+                if (-not $srcManagedSet.ContainsKey($rel)) {
+                    Remove-Item -LiteralPath $df.FullName -Force
+                    $pruned++
+                }
+            }
+        }
+    }
+
+    $srcFullRoot = (Get-NormalizedFullPath $SrcRoot) + '\'
+    foreach ($sub in $SubDirs) {
+        $srcSub = Join-Path $SrcRoot $sub
+        if (-not (Test-Path -LiteralPath $srcSub)) { continue }
+        foreach ($sf in (Get-ChildItem -LiteralPath $srcSub -Recurse -File)) {
+            $relPosix = $sf.FullName.Substring($srcFullRoot.Length).Replace('\', '/')
+            $relWin = $sf.FullName.Substring($srcFullRoot.Length)
+            $dstFile = Join-Path $DstRoot $relWin
+            if ($preserveSet.ContainsKey($relPosix.ToLowerInvariant()) -and (Test-Path -LiteralPath $dstFile)) {
+                $skipped++
+                continue
+            }
+            $needCopy = $true
+            if (Test-Path -LiteralPath $dstFile) {
+                $dstItem = Get-Item -LiteralPath $dstFile
+                if ($dstItem.Length -eq $sf.Length) {
+                    $srcHash = Get-FileSha1Lower -FilePath $sf.FullName
+                    $dstHash = Get-FileSha1Lower -FilePath $dstFile
+                    if ($srcHash -eq $dstHash) {
+                        $needCopy = $false
+                    }
+                }
+            }
+            if ($needCopy) {
+                $par = Split-Path -Parent $dstFile
+                if (-not (Test-Path -LiteralPath $par)) {
+                    New-Item -ItemType Directory -Path $par -Force | Out-Null
+                }
+                Copy-Item -LiteralPath $sf.FullName -Destination $dstFile -Force
+                $copied++
+            } else {
+                $skipped++
+            }
+        }
+    }
+    Write-Host "[OK] [$Label] Overrides synced: updated=$copied, skipped=$skipped, pruned=$pruned"
+}
+
 if (-not $Confirm) {
     Write-Host '[REFUSED] Live deployment requires -Confirm (only on the owner''s explicit request).'
     exit 2
 }
 
-$listen = Get-NetTCPConnection -LocalPort 25565 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+$PackRoot = Split-Path -Parent $PSScriptRoot
+$TargetsPath = Join-Path $PSScriptRoot 'local_deploy_targets.json'
+
+$cfgServerDir = 'D:\server_v2'
+$cfgServerPort = 25565
+$cfgPrismDir = 'C:\Users\User\AppData\Roaming\PrismLauncher\instances\2026_Starfall_Bastion_v2'
+$cfgPrismSubdir = 'minecraft'
+$cfgSyncPrismDefault = $true
+$cfgPruneManagedDirs = @('config/starfall')
+$cfgPreservePrismRelPaths = @('config/defaultoptions/keybindings.txt', 'config/defaultoptions/options.txt')
+
+if (Test-Path -LiteralPath $TargetsPath) {
+    $cfg = Get-Content -LiteralPath $TargetsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (-not [string]::IsNullOrWhiteSpace([string]$cfg.server_dir)) { $cfgServerDir = [string]$cfg.server_dir }
+    if ($null -ne $cfg.server_port) { $cfgServerPort = [int]$cfg.server_port }
+    if (-not [string]::IsNullOrWhiteSpace([string]$cfg.prism_instance_dir)) { $cfgPrismDir = [string]$cfg.prism_instance_dir }
+    if (-not [string]::IsNullOrWhiteSpace([string]$cfg.prism_minecraft_subdir)) { $cfgPrismSubdir = [string]$cfg.prism_minecraft_subdir }
+    if ($null -ne $cfg.sync_prism_by_default) { $cfgSyncPrismDefault = [bool]$cfg.sync_prism_by_default }
+    if ($null -ne $cfg.prune_managed_dirs) { $cfgPruneManagedDirs = @($cfg.prune_managed_dirs | ForEach-Object { [string]$_ }) }
+    if ($null -ne $cfg.preserve_prism_relpaths) { $cfgPreservePrismRelPaths = @($cfg.preserve_prism_relpaths | ForEach-Object { [string]$_ }) }
+}
+
+if ([string]::IsNullOrWhiteSpace($ServerDir)) { $ServerDir = $cfgServerDir }
+if ([string]::IsNullOrWhiteSpace($PrismInstanceDir)) { $PrismInstanceDir = $cfgPrismDir }
+
+$doSyncPrism = (-not $SkipPrism) -and ($SyncPrism -or ($Local -and $cfgSyncPrismDefault))
+
+# Legacy target redline guards (fail-fast exit code 5)
+$normServerDir = Get-NormalizedFullPath $ServerDir
+$normPrismDir = Get-NormalizedFullPath $PrismInstanceDir
+if ($normServerDir.Equals('D:\server', [System.StringComparison]::OrdinalIgnoreCase)) {
+    Write-Host "[REFUSED] Legacy server directory is strictly forbidden: $ServerDir"
+    exit 5
+}
+if ($normPrismDir.EndsWith('\2026_Starfall_Bastion', [System.StringComparison]::OrdinalIgnoreCase)) {
+    Write-Host "[REFUSED] Legacy Prism instance is strictly forbidden: $PrismInstanceDir"
+    exit 5
+}
+
+# Pre-flight port and client process safety checks (never kills processes)
+$listen = Get-NetTCPConnection -LocalPort $cfgServerPort -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($listen) {
-    Write-Host "[REFUSED] Port 25565 is listening (PID $($listen.OwningProcess)). Stop the server with /stop first; this script never kills processes."
+    Write-Host "[REFUSED] Port $cfgServerPort is listening (PID $($listen.OwningProcess)). Stop the server with /stop first; this script never kills processes."
     exit 3
 }
 
-$PackRoot = Split-Path -Parent $PSScriptRoot
+if ($doSyncPrism) {
+    $javaProcs = Get-CimInstance Win32_Process -Filter "Name='java.exe' OR Name='javaw.exe'" -ErrorAction SilentlyContinue
+    foreach ($jp in $javaProcs) {
+        $cmd = [string]$jp.CommandLine
+        if (-not [string]::IsNullOrWhiteSpace($cmd)) {
+            if (($cmd.IndexOf($normPrismDir, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) -or
+                ($cmd.IndexOf('2026_Starfall_Bastion_v2', [System.StringComparison]::OrdinalIgnoreCase) -ge 0)) {
+                Write-Host "[REFUSED] Prism client instance appears to be running (PID $($jp.ProcessId)). Close Minecraft first; this script never kills processes."
+                exit 4
+            }
+        }
+    }
+}
+
 if (-not (Test-Path -LiteralPath $ServerDir)) {
     if (-not $Local) {
         Write-Host "[FAIL] Server directory not found: $ServerDir"
@@ -48,7 +253,7 @@ if (-not (Test-Path -LiteralPath $ServerDir)) {
     $propsPath = Join-Path $ServerDir 'server.properties'
     if (Test-Path -LiteralPath $propsPath) {
         $rawProps = Get-Content -LiteralPath $propsPath -Raw -Encoding UTF8
-        $rawProps = [regex]::Replace($rawProps, '(?m)^motd=.*$', 'motd=Starfall Bastion v2 (Phase 0)')
+        $rawProps = [regex]::Replace($rawProps, '(?m)^motd=.*$', 'motd=Starfall Bastion v2')
         [System.IO.File]::WriteAllText($propsPath, $rawProps, [System.Text.UTF8Encoding]::new($false))
     }
 }
@@ -93,27 +298,14 @@ if ($Local) {
     }
 
     $dstMods = Join-Path $ServerDir 'mods'
-    New-Item -ItemType Directory -Path $dstMods -Force | Out-Null
-    $srcJars = Get-ChildItem -LiteralPath $LocalModsSrc -Filter '*.jar' -File
-    $expectedNames = @{}
-    foreach ($jf in $srcJars) {
-        $expectedNames[$jf.Name] = $true
-        Copy-Item -LiteralPath $jf.FullName -Destination (Join-Path $dstMods $jf.Name) -Force
+    Sync-ModDir -SrcMods $LocalModsSrc -DstMods $dstMods -Label 'server_v2'
+    Sync-OverrideSubtree -SrcRoot $LocalServerSrc -DstRoot $ServerDir -SubDirs @('config', 'defaultconfigs', 'tacz') -PruneManagedDirs $cfgPruneManagedDirs -PreserveRelPaths @() -Label 'server_v2'
+
+    $srvCoreJar = Join-Path $dstMods 'starfall_bastion-0.1.0.jar'
+    if (Test-Path -LiteralPath $srvCoreJar) {
+        Write-Host "[OK] [server_v2] starfall_bastion-0.1.0.jar SHA1=$(Get-FileSha1Lower -FilePath $srvCoreJar)"
     }
-    foreach ($existing in (Get-ChildItem -LiteralPath $dstMods -Filter '*.jar' -File)) {
-        if (-not $expectedNames.ContainsKey($existing.Name)) {
-            Remove-Item -LiteralPath $existing.FullName -Force
-        }
-    }
-    foreach ($sub in @('config', 'defaultconfigs', 'tacz')) {
-        $srcSub = Join-Path $LocalServerSrc $sub
-        if (Test-Path -LiteralPath $srcSub) {
-            $dstSub = Join-Path $ServerDir $sub
-            New-Item -ItemType Directory -Path $dstSub -Force | Out-Null
-            Copy-Item -Path (Join-Path $srcSub '*') -Destination $dstSub -Recurse -Force
-        }
-    }
-    Write-Host "[OK] Synced local pre-release server files ($($srcJars.Count) mods) -> $ServerDir"
+    Write-Host "[OK] Synced local server files -> $ServerDir"
 } else {
     $updater = Join-Path $ServerDir 'tools\update_server.ps1'
     if (-not (Test-Path -LiteralPath $updater)) { $updater = Join-Path $ServerDir 'update_server.ps1' }
@@ -126,6 +318,34 @@ if ($Local) {
         Write-Host "[FAIL] update_server.ps1 exited with $LASTEXITCODE"
         exit 1
     }
+}
+
+if ($doSyncPrism) {
+    $LocalClientSrc = Join-Path $PackRoot '03_instance\client'
+    $LocalClientModsSrc = Join-Path $LocalClientSrc 'mods'
+    if (-not (Test-Path -LiteralPath $LocalClientModsSrc)) {
+        Write-Host "[FAIL] Local built client missing at $LocalClientSrc (run tools/build_pack.py --with-3p-mods first)"
+        exit 1
+    }
+    if (-not (Test-Path -LiteralPath $PrismInstanceDir)) {
+        Write-Host "[FAIL] Prism instance directory not found: $PrismInstanceDir"
+        exit 1
+    }
+    $PrismMcDir = Join-Path $PrismInstanceDir $cfgPrismSubdir
+    if (-not (Test-Path -LiteralPath $PrismMcDir)) {
+        Write-Host "[FAIL] Prism minecraft subdir not found: $PrismMcDir"
+        exit 1
+    }
+
+    $prismModsDir = Join-Path $PrismMcDir 'mods'
+    Sync-ModDir -SrcMods $LocalClientModsSrc -DstMods $prismModsDir -Label 'prism_v2'
+    Sync-OverrideSubtree -SrcRoot $LocalClientSrc -DstRoot $PrismMcDir -SubDirs @('config', 'defaultconfigs', 'tacz', 'resourcepacks', 'shaderpacks') -PruneManagedDirs $cfgPruneManagedDirs -PreserveRelPaths $cfgPreservePrismRelPaths -Label 'prism_v2'
+
+    $cliCoreJar = Join-Path $prismModsDir 'starfall_bastion-0.1.0.jar'
+    if (Test-Path -LiteralPath $cliCoreJar) {
+        Write-Host "[OK] [prism_v2] starfall_bastion-0.1.0.jar SHA1=$(Get-FileSha1Lower -FilePath $cliCoreJar)"
+    }
+    Write-Host "[OK] Synced local Prism client -> $PrismMcDir"
 }
 
 $newVer = 'unknown'
@@ -144,11 +364,11 @@ if (-not (Test-Path -LiteralPath $launcher)) { $launcher = Join-Path $ServerDir 
 $logPath = Join-Path $ServerDir 'logs\latest.log'
 $startedAt = Get-Date
 $proc = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', (Split-Path -Leaf $launcher) -WorkingDirectory $ServerDir -PassThru
-Write-Host "[INFO] Launched $launcher (cmd.exe PID $($proc.Id)); waiting for Done + port 25565..."
+Write-Host "[INFO] Launched $launcher (cmd.exe PID $($proc.Id)); waiting for Done + port $cfgServerPort..."
 $deadline = (Get-Date).AddSeconds($StartTimeoutSec)
 while ((Get-Date) -lt $deadline) {
     Start-Sleep -Seconds 3
-    $l = Get-NetTCPConnection -LocalPort 25565 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    $l = Get-NetTCPConnection -LocalPort $cfgServerPort -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
     $done = $false
     if (Test-Path -LiteralPath $logPath) {
         $item = Get-Item -LiteralPath $logPath
@@ -157,7 +377,7 @@ while ((Get-Date) -lt $deadline) {
         }
     }
     if ($l -and $done) {
-        Write-Host "[ONLINE] v$newVer listening on 25565 (java PID $($l.OwningProcess))"
+        Write-Host "[ONLINE] v$newVer listening on $cfgServerPort (java PID $($l.OwningProcess))"
         exit 0
     }
 }

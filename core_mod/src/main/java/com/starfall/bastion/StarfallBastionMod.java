@@ -6,6 +6,7 @@ import com.starfall.bastion.building.StructureProtectionHandler;
 import com.starfall.bastion.client.StarfallClientSetup;
 import com.starfall.bastion.client.StarfallConstructionClientState;
 import com.starfall.bastion.client.StarfallDownedClientState;
+import com.starfall.bastion.client.StarfallLogisticsClientState;
 import com.starfall.bastion.command.StarfallCommands;
 import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.construction.CorridorEnforcementHandler;
@@ -18,11 +19,16 @@ import com.starfall.bastion.core.LootFilterHandler;
 import com.starfall.bastion.core.RecipeFilterService;
 import com.starfall.bastion.core.SpawnSuppressionHandler;
 import com.starfall.bastion.core.StarfallUpdateChecker;
+import com.starfall.bastion.logistics.PhysicalCargoCarryService;
+import com.starfall.bastion.logistics.PlayerFleetService;
+import com.starfall.bastion.logistics.SupplyConvoyManager;
 import com.starfall.bastion.network.C2SHammerModePayload;
 import com.starfall.bastion.network.C2SShovelActionPayload;
+import com.starfall.bastion.network.S2CCarryStatePayload;
 import com.starfall.bastion.network.S2CDamagedGhostsPayload;
 import com.starfall.bastion.network.S2CHammerStatePayload;
 import com.starfall.bastion.network.S2CShovelStatePayload;
+import com.starfall.bastion.network.S2CVehicleCargoPayload;
 import com.starfall.bastion.network.SyncDownedStatePayload;
 import com.starfall.bastion.registry.StarfallRegistry;
 import net.minecraft.network.chat.Component;
@@ -109,6 +115,41 @@ public final class StarfallBastionMod {
         gameBus.addListener(EventPriority.HIGH, RepairHammerService::onEntityInteract);
         gameBus.addListener(EventPriority.HIGH, RepairHammerService::onEntityInteractSpecific);
         gameBus.addListener(RepairHammerService::onPlayerDamaged);
+
+        // Phase 3: Frontline Outpost Mining, HQ Refining, Physical Cargo Carry, Team Fleet, Pure-Java Supply Convoys
+        gameBus.addListener(PhysicalCargoCarryService::onPlayerLoggedIn);
+        gameBus.addListener(PhysicalCargoCarryService::onPlayerLoggedOut);
+        gameBus.addListener(PhysicalCargoCarryService::onStartTracking);
+        gameBus.addListener(EventPriority.HIGHEST, PhysicalCargoCarryService::onRightClickBlock);
+        gameBus.addListener(EventPriority.HIGHEST, PhysicalCargoCarryService::onRightClickItemCarryGuard);
+        gameBus.addListener(EventPriority.HIGHEST, PhysicalCargoCarryService::onUseItemCarryGuard);
+        gameBus.addListener(EventPriority.HIGHEST, PhysicalCargoCarryService::onBlockPlaceCarryGuard);
+        gameBus.addListener(EventPriority.HIGHEST, PhysicalCargoCarryService::onEntityInteract);
+        gameBus.addListener(EventPriority.HIGHEST, PhysicalCargoCarryService::onEntityInteractSpecific);
+        gameBus.addListener(EventPriority.HIGH, PhysicalCargoCarryService::onBlockBreak);
+        gameBus.addListener(EventPriority.HIGH, PhysicalCargoCarryService::onItemPickupDawnGuard);
+        gameBus.addListener(EventPriority.HIGH, PhysicalCargoCarryService::onBlockDrops);
+        gameBus.addListener(EventPriority.LOW, PhysicalCargoCarryService::onBlockPlacedManual);
+        gameBus.addListener(EventPriority.HIGHEST, PhysicalCargoCarryService::onAttackEntity);
+        gameBus.addListener(EventPriority.HIGHEST, PhysicalCargoCarryService::onLeftClickBlock);
+        gameBus.addListener(EventPriority.HIGH, PhysicalCargoCarryService::onCommand);
+        gameBus.addListener(EventPriority.HIGH, PhysicalCargoCarryService::onEntityMount);
+        gameBus.addListener(PhysicalCargoCarryService::onServerTickPost);
+
+        gameBus.addListener(EventPriority.HIGH, PlayerFleetService::onEntityJoinLevel);
+        gameBus.addListener(PlayerFleetService::onEntityLeaveLevel);
+        gameBus.addListener(PlayerFleetService::onEntityMount);
+        gameBus.addListener(EventPriority.LOW, PlayerFleetService::onCombatDamage);
+        gameBus.addListener(EventPriority.LOW, PlayerFleetService::onAttackVehicleEntity);
+        gameBus.addListener(PlayerFleetService::onServerTickPost);
+
+        gameBus.addListener(EventPriority.LOWEST, SupplyConvoyManager::onServerStarted);
+        gameBus.addListener(SupplyConvoyManager::onServerStopping);
+        gameBus.addListener(SupplyConvoyManager::onEntityJoinLevel);
+        gameBus.addListener(EventPriority.LOW, SupplyConvoyManager::onBlockPlace);
+        gameBus.addListener(EventPriority.LOW, SupplyConvoyManager::onBlockBreak);
+        gameBus.addListener(EventPriority.LOW, SupplyConvoyManager::onExplosionDetonate);
+        gameBus.addListener(SupplyConvoyManager::onServerTickPost);
 
         gameBus.addListener(DownedAndRelicManager::onServerStarted);
         gameBus.addListener(DownedAndRelicManager::onPlayerLoggedIn);
@@ -202,6 +243,16 @@ public final class StarfallBastionMod {
                         SapperToolService.handleShovelAction(sp, payload);
                     }
                 })
+        );
+        registrar.playToClient(
+                S2CCarryStatePayload.TYPE,
+                S2CCarryStatePayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> StarfallLogisticsClientState.applyCarryState(payload))
+        );
+        registrar.playToClient(
+                S2CVehicleCargoPayload.TYPE,
+                S2CVehicleCargoPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> StarfallLogisticsClientState.applyVehicleCargo(payload))
         );
     }
 }

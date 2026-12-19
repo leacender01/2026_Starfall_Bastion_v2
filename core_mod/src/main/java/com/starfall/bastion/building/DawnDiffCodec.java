@@ -316,6 +316,33 @@ public final class DawnDiffCodec {
         return Files.readAllBytes(p);
     }
 
+    public static Path resolveLogisticsDayFile(Path dawnDir, int dayNumber) {
+        return dawnDir.resolve("day_" + dayNumber + "_logistics.bin");
+    }
+
+    public static void writeLogisticsDayBytesAndPrune(Path dawnDir, int dayNumber, byte[] rawBytes, int keepDays) throws IOException {
+        Files.createDirectories(dawnDir);
+        Files.write(resolveLogisticsDayFile(dawnDir, dayNumber), rawBytes != null ? rawBytes : new byte[0]);
+        int minKeepDay = Math.max(1, dayNumber - Math.max(1, keepDays) + 1);
+        try (var stream = Files.list(dawnDir)) {
+            for (Path p : stream.toList()) {
+                String fn = p.getFileName().toString();
+                if (!fn.startsWith("day_") || !fn.endsWith("_logistics.bin")) continue;
+                try {
+                    int d = Integer.parseInt(fn.substring(4, fn.length() - 14));
+                    if (d < minKeepDay) Files.deleteIfExists(p);
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+    }
+
+    public static byte[] readLogisticsDayBytes(Path dawnDir, int dayNumber) throws IOException {
+        Path p = resolveLogisticsDayFile(dawnDir, dayNumber);
+        if (!Files.exists(p)) return null;
+        return Files.readAllBytes(p);
+    }
+
     public static Path resolvePendingFile(Path dawnDir) {
         return dawnDir.resolve("pending_restore.bin");
     }

@@ -503,7 +503,7 @@ public final class FieldConstructionStore {
             case HQ_SLOT, HQ_GATE, HQ_BASTION,
                     OUTPOST_FRIENDLY, SEA_HARBOR, ROAD_SEGMENT,
                     MINE_SPUR_ROAD, PLAYER_FORTIFICATION, PLAYER_EMPLACEMENT -> true;
-            case HQ_PERIMETER, OUTPOST_ENEMY, CITADEL_SHELL, POI -> false;
+            case HQ_PERIMETER, HQ_INTERNAL_ROAD, OUTPOST_ENEMY, CITADEL_SHELL, POI -> false;
         };
     }
 

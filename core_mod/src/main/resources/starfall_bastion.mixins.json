@@ -8,7 +8,10 @@
     "CreateObbNullGuardMixin",
     "MffsProjectorLightDeadlockMixin",
     "MffsInterdictionThreadGuardMixin",
-    "PlayerPoseMixin"
+    "PlayerPoseMixin",
+    "SuperbWarfareInventoryToolMixin",
+    "SuperbWarfareVehicleMixin",
+    "VehicleMotionUtilsMixin"
   ],
   "client": [
     "EditBoxImeMixin",

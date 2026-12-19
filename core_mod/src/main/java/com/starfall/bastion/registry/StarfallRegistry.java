@@ -4,6 +4,7 @@ import com.starfall.bastion.construction.AmmoSupplyCrateBlockEntity;
 import com.starfall.bastion.construction.ArtilleryAmmoBoxMenu;
 import com.starfall.bastion.core.CoreCampaignManager;
 import com.starfall.bastion.core.DownedAndRelicManager;
+import com.starfall.bastion.logistics.RawOreCrateBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
@@ -105,7 +106,20 @@ public final class StarfallRegistry {
             () -> new SelfReviveInjectorItem(new Item.Properties().stacksTo(4).rarity(Rarity.RARE)));
 
     // --- Blocks ---
-    public static final DeferredBlock<Block> REFINED_ALLOY_CRATE = registerCrateBlock("refined_alloy_crate", SoundType.METAL, 2.0f, 6.0f, 1, false);
+    public static final DeferredBlock<Block> REFINED_ALLOY_CRATE = registerCrateBlock("refined_alloy_crate", SoundType.METAL, 2.0f, 6.0f, 1, false,
+            "§7精煉完成的高純度合金貨箱（潛行空手右鍵可雙手搬運）");
+    public static final DeferredBlock<Block> RAW_ORE_CRATE = BLOCKS.register("raw_ore_crate",
+            () -> new RawOreCrateBlock(BlockBehaviour.Properties.of()
+                    .sound(SoundType.METAL)
+                    .strength(2.2f, 6.0f)));
+    public static final DeferredItem<BlockItem> RAW_ORE_CRATE_ITEM = ITEMS.register("raw_ore_crate",
+            () -> new RawOreCrateBlockItem(RAW_ORE_CRATE.get(), new Item.Properties().stacksTo(1)));
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<RawOreCrateBlockEntity>> RAW_ORE_CRATE_BE =
+            BLOCK_ENTITIES.register("raw_ore_crate",
+                    () -> BlockEntityType.Builder.of(RawOreCrateBlockEntity::new, RAW_ORE_CRATE.get()).build(null));
+    public static final DeferredBlock<Block> UPKEEP_SUPPLY_CRATE = registerCrateBlock("upkeep_supply_crate", SoundType.METAL, 2.0f, 6.0f, 1, false,
+            "§7前哨站維護補給貨箱（送至友方哨站貨台補充維護度）",
+            "§e潛行空手右鍵可雙手搬運，禁止搭機空運");
     public static final DeferredBlock<Block> AMMO_SUPPLY_CRATE = BLOCKS.register("ammo_supply_crate",
             () -> new AmmoSupplyCrateBlock(BlockBehaviour.Properties.of()
                     .sound(SoundType.METAL)
@@ -163,7 +177,9 @@ public final class StarfallRegistry {
                         output.accept(SAPPER_SHOVEL.get());
                         output.accept(SAPPER_AXE.get());
                         output.accept(REFINED_ALLOY_INGOT.get());
+                        output.accept(RAW_ORE_CRATE.get());
                         output.accept(REFINED_ALLOY_CRATE.get());
+                        output.accept(UPKEEP_SUPPLY_CRATE.get());
                         output.accept(AMMO_SUPPLY_CRATE.get());
                         output.accept(MEDICAL_SUPPLY_CRATE.get());
                         output.accept(FOXHOLE_CRATE.get());
@@ -256,6 +272,50 @@ public final class StarfallRegistry {
             if (cd != null && cd.contains("starfall_no_initial_ammo") && cd.copyTag().getBoolean("starfall_no_initial_ammo")) {
                 tooltipComponents.add(Component.literal("§c已拆封：重放不附免費初始彈藥（可於箱內購買補彈）"));
             }
+        }
+    }
+
+    public static final class RawOreCrateBlock extends Block implements EntityBlock {
+        public RawOreCrateBlock(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+            return new RawOreCrateBlockEntity(pos, state);
+        }
+
+        @Override
+        public void setPlacedBy(Level level, BlockPos pos, BlockState state, net.minecraft.world.entity.LivingEntity placer, ItemStack stack) {
+            super.setPlacedBy(level, pos, state, placer, stack);
+            if (!level.isClientSide() && level.getBlockEntity(pos) instanceof RawOreCrateBlockEntity be) {
+                be.applyFromItemStack(stack);
+            }
+        }
+    }
+
+    public static final class RawOreCrateBlockItem extends BlockItem {
+        public RawOreCrateBlockItem(Block block, Properties properties) {
+            super(block, properties);
+        }
+
+        @Override
+        public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
+            super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
+            int tier = 1;
+            int yield = 4;
+            CustomData cd = stack.get(DataComponents.CUSTOM_DATA);
+            if (cd != null) {
+                CompoundTag t = cd.copyTag();
+                if (t.contains(RawOreCrateBlockEntity.TAG_TIER)) {
+                    tier = Math.max(1, Math.min(5, t.getInt(RawOreCrateBlockEntity.TAG_TIER)));
+                }
+                if (t.contains(RawOreCrateBlockEntity.TAG_YIELD) && t.getInt(RawOreCrateBlockEntity.TAG_YIELD) > 0) {
+                    yield = t.getInt(RawOreCrateBlockEntity.TAG_YIELD);
+                }
+            }
+            tooltipComponents.add(Component.literal("§7礦脈純度階級：§eT" + tier + " §7| 可精煉合金：§a" + yield + " 錠"));
+            tooltipComponents.add(Component.literal("§e潛行空手右鍵雙手搬運至補給卡車或 HQ 物流碼頭"));
         }
     }
 

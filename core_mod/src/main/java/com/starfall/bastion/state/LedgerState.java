@@ -67,6 +67,12 @@ public final class LedgerState {
         return true;
     }
 
+    public boolean spendTeamTreasuryCredits(long amount) {
+        if (amount <= 0L || teamTreasuryCredits < amount) return false;
+        teamTreasuryCredits -= amount;
+        return true;
+    }
+
     public boolean spendCredits(UUID player, long amount) {
         if (player == null || amount <= 0L) return false;
         long cur = getCredits(player);

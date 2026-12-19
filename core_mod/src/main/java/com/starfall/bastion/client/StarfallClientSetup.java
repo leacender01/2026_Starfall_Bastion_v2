@@ -2,6 +2,7 @@ package com.starfall.bastion.client;
 
 import com.starfall.bastion.building.BlueprintManifest;
 import com.starfall.bastion.building.NbtBlueprintCache;
+import com.starfall.bastion.logistics.VehicleHooks;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
@@ -24,9 +25,15 @@ public final class StarfallClientSetup {
         StarfallImeGuardClient.init();
         HammerInputHandler.init(modBus);
         ConstructionHologramRenderer.init();
+        LogisticsCarryAndCargoRenderer.init();
+        VehicleHooks.registerClientCarryingCheck(entityId -> {
+            var carry = StarfallLogisticsClientState.getCarry(entityId);
+            return carry != null && carry.active();
+        });
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut ev) -> {
             StarfallDownedClientState.clear();
             StarfallConstructionClientState.clear();
+            StarfallLogisticsClientState.clear();
         });
     }
 }

@@ -29,6 +29,24 @@ public final class RoadNetworkPlanner {
     public static final int BIT_JUNCTION = 8;
     public static final int BIT_RAMP_SLAB = 16;
     public static final int BIT_UNDERPASS = 32;
+    public static final int BIT_SEAM_START = 64;
+    public static final int BIT_SEAM_END = 128;
+    public static final int BIT_SEAM_TANGENT = 256;
+
+    private static int packSeamTangent(int dx, int dz) {
+        int cdx = Math.max(-15, Math.min(15, dx));
+        int cdz = Math.max(-15, Math.min(15, dz));
+        if (cdx == 0 && cdz == 0) return 0;
+        return BIT_SEAM_TANGENT | (((cdx + 16) & 0x3F) << 9) | (((cdz + 16) & 0x3F) << 15);
+    }
+
+    private static int unpackSeamDx(int fl) {
+        return ((fl >>> 9) & 0x3F) - 16;
+    }
+
+    private static int unpackSeamDz(int fl) {
+        return ((fl >>> 15) & 0x3F) - 16;
+    }
 
     public record StationNode(
             String id,
@@ -938,7 +956,6 @@ public final class RoadNetworkPlanner {
             TerrainGrid.ColumnSample col = grid.sample(cx, cz);
 
             if (col.isWater()) {
-                // Keep water viaducts low over sea level so approach ramps grade down smoothly instead of soaring into sky bridges
                 rawY[i] = Math.max(minAllowedY, col.surfaceY() + cfg.roads().bridgeClearanceAboveWater());
                 flags[i] = BIT_BRIDGE;
             } else {
@@ -947,21 +964,50 @@ public final class RoadNetworkPlanner {
                     rawY[i] = Math.max(cfg.minCutY() + 1, linY);
                     flags[i] = BIT_TUNNEL;
                 } else {
-                    // Truly hug contours on hills, plateaus, and valleys; 1:5 slope gate bridges narrow gorges automatically
                     rawY[i] = Math.max(minAllowedY, surf);
                     flags[i] = 0;
                 }
             }
         }
 
+        // Identify contiguous water spans (bridging tiny <=4-block sandbars) for water-span tiering & flat over-water decks
+        boolean[] isWaterCol = new boolean[n];
+        int[] waterSurfY = new int[n];
+        for (int i = 0; i < n; i++) {
+            TerrainGrid.ColumnSample col = grid.sample(centerXZ.get(i)[0], centerXZ.get(i)[1]);
+            isWaterCol[i] = col.isWater();
+            waterSurfY[i] = col.surfaceY();
+        }
+        // Merge narrow <=4-block dry sandbars between water columns
+        for (int i = 0; i < n; ) {
+            if (isWaterCol[i]) {
+                int j = i + 1;
+                while (j < n && isWaterCol[j]) j++;
+                int gapEnd = j;
+                while (gapEnd < n && !isWaterCol[gapEnd] && (gapEnd - j) <= 4) gapEnd++;
+                if (gapEnd < n && isWaterCol[gapEnd] && (gapEnd - j) > 0 && (gapEnd - j) <= 4) {
+                    int fillSurf = Math.max(waterSurfY[j - 1], waterSurfY[gapEnd]);
+                    for (int k = j; k < gapEnd; k++) {
+                        isWaterCol[k] = true;
+                        waterSurfY[k] = fillSurf;
+                        flags[k] = BIT_BRIDGE;
+                    }
+                    continue;
+                }
+                i = j;
+            } else {
+                i++;
+            }
+        }
+
         // Light 5-point moving average on dry surface points to prevent 1-block micro-jitter without lifting off hills
         int[] smoothedRawY = java.util.Arrays.copyOf(rawY, n);
         for (int i = 2; i < n - 2; i++) {
-            if (flags[i] != 0) continue;
+            if (flags[i] != 0 || isWaterCol[i]) continue;
             int sum = 0;
             int cnt = 0;
             for (int k = i - 2; k <= i + 2; k++) {
-                if (flags[k] == 0) {
+                if (flags[k] == 0 && !isWaterCol[k]) {
                     sum += rawY[k];
                     cnt++;
                 }
@@ -972,14 +1018,141 @@ public final class RoadNetworkPlanner {
         }
         System.arraycopy(smoothedRawY, 0, rawY, 0, n);
 
-        // Exact elevation pin to station blueprint floorY
+        // Gently flatten vertical grade across sharp curves (r < 18m) to prevent inner-curve Voronoi compression cliffs
+        if (n >= 11) {
+            int[] curveFlatY = java.util.Arrays.copyOf(rawY, n);
+            for (int i = 4; i < n - 4; i++) {
+                if (isWaterCol[i]) continue;
+                Vec2d pPrev = new Vec2d(centerXZ.get(i - 4)[0], centerXZ.get(i - 4)[1]);
+                Vec2d pCur = new Vec2d(centerXZ.get(i)[0], centerXZ.get(i)[1]);
+                Vec2d pNext = new Vec2d(centerXZ.get(i + 4)[0], centerXZ.get(i + 4)[1]);
+                if (circumradius(pPrev, pCur, pNext) < 18.0) {
+                    int sum = 0;
+                    int cnt = 0;
+                    for (int k = i - 4; k <= i + 4; k++) {
+                        if (!isWaterCol[k]) {
+                            sum += rawY[k];
+                            cnt++;
+                        }
+                    }
+                    if (cnt >= 5) {
+                        curveFlatY[i] = Math.max(minAllowedY, (int) Math.round(sum / (double) cnt));
+                    }
+                }
+            }
+            System.arraycopy(curveFlatY, 0, rawY, 0, n);
+        }
+
+        // Exact elevation pin to station blueprint floorY (+ flush ring rim / gate threshold aprons)
         rawY[0] = Math.max(minAllowedY, a.y());
         rawY[n - 1] = Math.max(minAllowedY, b.y());
         Set<Integer> pinned = new HashSet<>();
         pinned.add(0);
         pinned.add(n - 1);
+        if (totalChord > 72.0 && Math.abs(a.y() - b.y()) * 6.0 < totalChord - 64.0) {
+            int halfN = n / 2;
+            int ayPin = Math.max(minAllowedY, a.y());
+            int byPin = Math.max(minAllowedY, b.y());
+            double rPinA = a.id().startsWith("outpost_") ? (a.halfKeepout() + 6.5)
+                    : (a.id().startsWith("gate_") ? 8.0 : 5.5);
+            for (int i = 1; i < halfN; i++) {
+                double refX = a.id().startsWith("outpost_") ? a.x() : sx;
+                double refZ = a.id().startsWith("outpost_") ? a.z() : sz;
+                if (Math.hypot(centerXZ.get(i)[0] - refX, centerXZ.get(i)[1] - refZ) <= rPinA) {
+                    rawY[i] = ayPin;
+                    pinned.add(i);
+                }
+            }
+            double rPinB = b.id().startsWith("outpost_") ? (b.halfKeepout() + 6.5)
+                    : (b.id().startsWith("gate_") ? 8.0 : 5.5);
+            for (int i = halfN; i < n - 1; i++) {
+                double refX = b.id().startsWith("outpost_") ? b.x() : ex;
+                double refZ = b.id().startsWith("outpost_") ? b.z() : ez;
+                if (Math.hypot(centerXZ.get(i)[0] - refX, centerXZ.get(i)[1] - refZ) <= rPinB) {
+                    rawY[i] = byPin;
+                    pinned.add(i);
+                }
+            }
+        }
 
+        // Apply water-span length tiering & move ALL bridge approach ramps onto dry land so over-water decks are 100% FLAT
         int maxRise = cfg.roads().maxSlopeRisePer10Blocks();
+        double feasGrad = Math.max(0.10, (maxRise - 0.16) / 10.0);
+        for (int i = 0; i < n; ) {
+            if (!isWaterCol[i]) {
+                i++;
+                continue;
+            }
+            int wStart = i;
+            int maxWSurf = waterSurfY[i];
+            while (i < n && isWaterCol[i]) {
+                if (waterSurfY[i] > maxWSurf) maxWSurf = waterSurfY[i];
+                i++;
+            }
+            int wEnd = i - 1;
+            int spanLen = wEnd - wStart + 1;
+
+            int desiredBridgeY;
+            if (spanLen >= 10) {
+                // Wide water span (>= 10 blocks): preserve ship clearance (bridgeClearanceAboveWater, default 3)
+                desiredBridgeY = Math.max(minAllowedY, maxWSurf + cfg.roads().bridgeClearanceAboveWater());
+            } else {
+                // Short water crossing (< 10 blocks): low flat bridge (waterSurface + 1), smoothly flush with low banks
+                int lowDeck = Math.max(minAllowedY, maxWSurf + 1);
+                int leftBank = wStart > 0 ? rawY[wStart - 1] : lowDeck;
+                int rightBank = wEnd + 1 < n ? rawY[wEnd + 1] : lowDeck;
+                int bankMin = Math.min(leftBank, rightBank);
+                desiredBridgeY = (bankMin == maxWSurf + 2) ? (maxWSurf + 2) : lowDeck;
+            }
+
+            // Clamp desiredBridgeY only if an endpoint is physically closer than ramp distance, while keeping deck >= water+1 & 100% flat
+            double distStart = Math.hypot(centerXZ.get(wStart)[0] - centerXZ.get(0)[0], centerXZ.get(wStart)[1] - centerXZ.get(0)[1]);
+            double distEnd = Math.hypot(centerXZ.get(wEnd)[0] - centerXZ.get(n - 1)[0], centerXZ.get(wEnd)[1] - centerXZ.get(n - 1)[1]);
+            int minFeasStart = rawY[0] - (int) Math.floor(distStart * feasGrad);
+            int maxFeasStart = rawY[0] + (int) Math.floor(distStart * feasGrad);
+            int minFeasEnd = rawY[n - 1] - (int) Math.floor(distEnd * feasGrad);
+            int maxFeasEnd = rawY[n - 1] + (int) Math.floor(distEnd * feasGrad);
+            int loEnv = Math.max(minAllowedY, Math.max(minFeasStart, minFeasEnd));
+            int hiEnv = Math.min(maxFeasStart, maxFeasEnd);
+            int bridgeY = desiredBridgeY;
+            if (loEnv <= hiEnv) {
+                bridgeY = Math.max(loEnv, Math.min(hiEnv, desiredBridgeY));
+            }
+            bridgeY = Math.max(minAllowedY, Math.max(maxWSurf + 1, bridgeY));
+
+            boolean canPinSpan = (loEnv <= hiEnv) && bridgeY >= loEnv && bridgeY <= hiEnv;
+            for (int k = wStart; k <= wEnd; k++) {
+                if (!pinned.contains(k)) {
+                    rawY[k] = bridgeY;
+                    if (canPinSpan) {
+                        pinned.add(k);
+                    }
+                }
+                flags[k] = BIT_BRIDGE;
+            }
+            // Grade dry-land approach ramps BEFORE wStart and AFTER wEnd so zero climb/descent happens over water!
+            if (wStart > 1) {
+                int bankY = rawY[wStart - 1];
+                int rampLen = Math.max(12, Math.abs(bridgeY - bankY) * 6);
+                int lo = Math.max(1, wStart - rampLen);
+                for (int k = wStart - 1; k >= lo; k--) {
+                    if (pinned.contains(k) || isWaterCol[k]) break;
+                    double tRamp = (k - lo) / (double) Math.max(1, wStart - lo);
+                    rawY[k] = Math.max(minAllowedY, (int) Math.round(rawY[k] * (1.0 - tRamp) + bridgeY * tRamp));
+                }
+            }
+            if (wEnd < n - 2) {
+                int bankY = rawY[wEnd + 1];
+                int rampLen = Math.max(12, Math.abs(bridgeY - bankY) * 6);
+                int hi = Math.min(n - 2, wEnd + rampLen);
+                for (int k = wEnd + 1; k <= hi; k++) {
+                    if (pinned.contains(k) || isWaterCol[k]) break;
+                    double tRamp = (hi - k) / (double) Math.max(1, hi - wEnd);
+                    rawY[k] = Math.max(minAllowedY, (int) Math.round(rawY[k] * (1.0 - tRamp) + bridgeY * tRamp));
+                }
+            }
+        }
+
         int[] deckY = enforceMaxSlope2Per10(centerXZ, rawY, pinned, minAllowedY, maxRise);
 
         for (int i = 0; i < n; i++) {
@@ -1209,7 +1382,7 @@ public final class RoadNetworkPlanner {
                         if (ad < minAbsDy) minAbsDy = ad;
                         signSum += d;
                     }
-                    if (maxAbsDy <= 1) {
+                    if (maxAbsDy == 0) {
                         continue;
                     }
                     // Already cleanly full-span overpass at a crisp crossing
@@ -1263,8 +1436,8 @@ public final class RoadNetworkPlanner {
             }
         }
 
-        // Stage A: Unified Multi-Route Chebyshev Equalization across earlier routes (symmetric r<->hr), 6 passes max
-        for (int convPass = 0; convPass < 6; convPass++) {
+        // Stage A: Unified Multi-Route Closest-Point Equalization across earlier routes (symmetric r<->hr), 8 passes max
+        for (int convPass = 0; convPass < 8; convPass++) {
             boolean anyChanged = false;
             for (int rIdx = 1; rIdx < routes.size(); rIdx++) {
                 PlannedRoute r = routes.get(rIdx);
@@ -1279,7 +1452,7 @@ public final class RoadNetworkPlanner {
 
                 for (int otherR = 0; otherR < rIdx; otherR++) {
                     PlannedRoute hr = routes.get(otherR);
-                    double overlapThresh = (r.width + hr.width) * 0.5 + 2.5;
+                    double overlapThresh = (r.width + hr.width) * 0.5 + 3.0;
                     int[] rToHr = findClosestRouteOverlaps(r, hr, otherR, overlapThresh, spatialBuckets);
                     int[] hrToR = findClosestRouteOverlaps(hr, r, rIdx, overlapThresh, spatialBuckets);
 
@@ -1292,18 +1465,18 @@ public final class RoadNetworkPlanner {
                         hasOverlap[k] = true;
                         if (hy < minRefY[k]) minRefY[k] = hy;
                         if (hy > maxRefY[k]) maxRefY[k] = hy;
-                        if (ady >= 2) needEq[k] = true;
+                        if (ady >= 1) needEq[k] = true;
                     }
                     for (int hi = 0; hi < hrToR.length; hi++) {
                         int k = hrToR[hi];
-                        if (k <= 0 || k >= n - 1 || routeOverpass[k]) continue;
+                        if (k <= 0 || k >= n - 1 || routeOverpass[k] || rToHr[k] >= 0) continue;
                         int hy = hr.y[hi];
                         int ady = Math.abs(r.y[k] - hy);
                         if (ady >= overpassMinDy) continue;
                         hasOverlap[k] = true;
                         if (hy < minRefY[k]) minRefY[k] = hy;
                         if (hy > maxRefY[k]) maxRefY[k] = hy;
-                        if (ady >= 2) needEq[k] = true;
+                        if (ady >= 1) needEq[k] = true;
                     }
                 }
 
@@ -1344,70 +1517,193 @@ public final class RoadNetworkPlanner {
             if (!anyChanged) break;
         }
 
-        // Stage B: Residual Symmetric Damped Relaxation for any remaining closest-point [3 .. overpassMinDy-1] gap
-        for (int symPass = 0; symPass < 8; symPass++) {
-            boolean anyForbidden = false;
-            boolean[] routeModified = new boolean[routes.size()];
-            @SuppressWarnings("unchecked")
-            Set<Integer>[] symPins = new Set[routes.size()];
-            for (int rIdx = 0; rIdx < routes.size(); rIdx++) {
-                symPins[rIdx] = new HashSet<>(protectedPins.get(rIdx));
+        // Stage B: Two-phase Symmetric Relaxation: first eliminate ALL [2..overpassMinDy-1] gaps, then close remaining dy==1 gaps!
+        for (int minGap = 2; minGap >= 1; minGap--) {
+            int maxPasses = (minGap == 2) ? 10 : 6;
+            for (int symPass = 0; symPass < maxPasses; symPass++) {
+                boolean anyForbidden = false;
+                boolean[] routeModified = new boolean[routes.size()];
+                @SuppressWarnings("unchecked")
+                Set<Integer>[] symPins = new Set[routes.size()];
+                for (int rIdx = 0; rIdx < routes.size(); rIdx++) {
+                    symPins[rIdx] = new HashSet<>(protectedPins.get(rIdx));
+                }
+
+                for (int a = 0; a < routes.size(); a++) {
+                    PlannedRoute ra = routes.get(a);
+                    boolean[] opA = protectedOverpass.get(a);
+                    for (int b = a + 1; b < routes.size(); b++) {
+                        PlannedRoute rb = routes.get(b);
+                        boolean[] opB = protectedOverpass.get(b);
+                        double overlapThresh = (ra.width + rb.width) * 0.5 + 3.0;
+                        int[] aToB = findClosestRouteOverlaps(ra, rb, b, overlapThresh, spatialBuckets);
+                        int[] bToA = findClosestRouteOverlaps(rb, ra, a, overlapThresh, spatialBuckets);
+
+                        Map<Integer, Integer> nudgeA = new LinkedHashMap<>();
+                        Map<Integer, Integer> nudgeB = new LinkedHashMap<>();
+                        Map<Integer, Integer> prioA = new HashMap<>();
+                        Map<Integer, Integer> prioB = new HashMap<>();
+                        for (int ia = 0; ia < ra.xz.size(); ia++) {
+                            int ib = aToB[ia];
+                            if (ib < 0) continue;
+                            int ady = Math.abs(ra.y[ia] - rb.y[ib]);
+                            if (ady >= minGap && ady < overpassMinDy) {
+                                anyForbidden = true;
+                                boolean freeA = ia > 0 && ia < ra.xz.size() - 1 && !opA[ia] && !symPins[a].contains(ia);
+                                boolean freeB = ib > 0 && ib < rb.xz.size() - 1 && !opB[ib] && !symPins[b].contains(ib);
+                                int sumY = ra.y[ia] + rb.y[ib];
+                                int midY = Math.max(minAllowedY, ((symPass & 1) == 0) ? (sumY / 2) : ((sumY + 1) / 2));
+                                if (freeA && ady > prioA.getOrDefault(ia, 0)) {
+                                    prioA.put(ia, ady);
+                                    nudgeA.put(ia, freeB ? midY : rb.y[ib]);
+                                }
+                                if (freeB && ady > prioB.getOrDefault(ib, 0)) {
+                                    prioB.put(ib, ady);
+                                    nudgeB.put(ib, freeA ? midY : ra.y[ia]);
+                                }
+                            }
+                        }
+                        for (int ib = 0; ib < rb.xz.size(); ib++) {
+                            int ia = bToA[ib];
+                            if (ia < 0) continue;
+                            int ady = Math.abs(ra.y[ia] - rb.y[ib]);
+                            if (ady >= minGap && ady < overpassMinDy) {
+                                anyForbidden = true;
+                                boolean freeA = ia > 0 && ia < ra.xz.size() - 1 && !opA[ia] && !symPins[a].contains(ia);
+                                boolean freeB = ib > 0 && ib < rb.xz.size() - 1 && !opB[ib] && !symPins[b].contains(ib);
+                                int sumY = ra.y[ia] + rb.y[ib];
+                                int midY = Math.max(minAllowedY, ((symPass & 1) == 0) ? (sumY / 2) : ((sumY + 1) / 2));
+                                if (freeA && ady > prioA.getOrDefault(ia, 0)) {
+                                    prioA.put(ia, ady);
+                                    nudgeA.put(ia, freeB ? midY : rb.y[ib]);
+                                }
+                                if (freeB && ady > prioB.getOrDefault(ib, 0)) {
+                                    prioB.put(ib, ady);
+                                    nudgeB.put(ib, freeA ? midY : ra.y[ia]);
+                                }
+                            }
+                        }
+                        if (minGap == 2) {
+                            // Also catch ribbon-edge touches (d <= halfW_a + halfW_b + 1.6) where closest-point matched a different point on rb!
+                            double touchThresh = (ra.width / 2 + rb.width / 2) + 1.6;
+                            for (int ia = 0; ia < ra.xz.size(); ia++) {
+                                int ax = ra.xz.get(ia)[0], az = ra.xz.get(ia)[1];
+                                int bx = ax >> 4, bz = az >> 4;
+                                for (int dx = -1; dx <= 1; dx++) {
+                                    for (int dz = -1; dz <= 1; dz++) {
+                                        List<int[]> refs = spatialBuckets.get(packXZ(bx + dx, bz + dz));
+                                        if (refs == null) continue;
+                                        for (int[] ref : refs) {
+                                            if (ref[0] != b) continue;
+                                            int ib = ref[1];
+                                            double d = Math.hypot(ax - rb.xz.get(ib)[0], az - rb.xz.get(ib)[1]);
+                                            if (d > touchThresh) continue;
+                                            int ady = Math.abs(ra.y[ia] - rb.y[ib]);
+                                            if (ady >= 2 && ady < overpassMinDy) {
+                                                anyForbidden = true;
+                                                boolean freeA = ia > 0 && ia < ra.xz.size() - 1 && !opA[ia] && !symPins[a].contains(ia);
+                                                boolean freeB = ib > 0 && ib < rb.xz.size() - 1 && !opB[ib] && !symPins[b].contains(ib);
+                                                int sumY = ra.y[ia] + rb.y[ib];
+                                                int midY = Math.max(minAllowedY, ((symPass & 1) == 0) ? (sumY / 2) : ((sumY + 1) / 2));
+                                                if (freeA && ady > prioA.getOrDefault(ia, 0)) {
+                                                    prioA.put(ia, ady);
+                                                    nudgeA.put(ia, freeB ? midY : rb.y[ib]);
+                                                }
+                                                if (freeB && ady > prioB.getOrDefault(ib, 0)) {
+                                                    prioB.put(ib, ady);
+                                                    nudgeB.put(ib, freeA ? midY : ra.y[ia]);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (!nudgeA.isEmpty()) {
+                            applyResidualNudges(ra, nudgeA, minAllowedY, maxRise, symPins, a);
+                            routeModified[a] = true;
+                        }
+                        if (!nudgeB.isEmpty()) {
+                            applyResidualNudges(rb, nudgeB, minAllowedY, maxRise, symPins, b);
+                            routeModified[b] = true;
+                        }
+                    }
+                }
+                for (int rIdx = 0; rIdx < routes.size(); rIdx++) {
+                    if (routeModified[rIdx] && symPins[rIdx] != null) {
+                        clampRouteSlopeSafe(routes.get(rIdx), symPins[rIdx], protectedPins.get(rIdx), minAllowedY, maxRise);
+                    }
+                }
+                if (!anyForbidden) break;
             }
+        }
 
-            for (int a = 0; a < routes.size(); a++) {
-                PlannedRoute ra = routes.get(a);
-                boolean[] opA = protectedOverpass.get(a);
-                for (int b = a + 1; b < routes.size(); b++) {
-                    PlannedRoute rb = routes.get(b);
-                    boolean[] opB = protectedOverpass.get(b);
-                    double overlapThresh = (ra.width + rb.width) * 0.5 + 2.5;
-                    int[] aToB = findClosestRouteOverlaps(ra, rb, b, overlapThresh, spatialBuckets);
-                    int[] bToA = findClosestRouteOverlaps(rb, ra, a, overlapThresh, spatialBuckets);
-
-                    Map<Integer, Integer> nudgeA = new LinkedHashMap<>();
-                    Map<Integer, Integer> nudgeB = new LinkedHashMap<>();
-                    for (int ia = 0; ia < ra.xz.size(); ia++) {
-                        int ib = aToB[ia];
-                        if (ib < 0) continue;
-                        int ady = Math.abs(ra.y[ia] - rb.y[ib]);
-                        if (ady >= 3 && ady < overpassMinDy) {
-                            anyForbidden = true;
-                            boolean freeA = ia > 0 && ia < ra.xz.size() - 1 && !opA[ia] && !symPins[a].contains(ia);
-                            boolean freeB = ib > 0 && ib < rb.xz.size() - 1 && !opB[ib] && !symPins[b].contains(ib);
-                            int midY = Math.max(minAllowedY, (int) Math.round((ra.y[ia] + rb.y[ib]) * 0.5));
-                            if (freeA) nudgeA.put(ia, freeB ? midY : rb.y[ib]);
-                            if (freeB) nudgeB.put(ib, freeA ? midY : ra.y[ia]);
+        // Stage C: Per-point coplanar exact-snap pass over combined ribbon touch width: copy earlier route's exact integer Y
+        // whenever locally slope-valid AND introduces zero forbidden [3..overpassMinDy-1] gaps with any 3rd route!
+        for (int rIdx = 1; rIdx < routes.size(); rIdx++) {
+            PlannedRoute r = routes.get(rIdx);
+            int n = r.xz.size();
+            boolean[] opR = protectedOverpass.get(rIdx);
+            Set<Integer> rProt = protectedPins.get(rIdx);
+            for (int otherR = 0; otherR < rIdx; otherR++) {
+                PlannedRoute hr = routes.get(otherR);
+                double snapThresh = (r.width + hr.width) * 0.5 + 1.5;
+                int[] match = findClosestRouteOverlaps(r, hr, otherR, snapThresh, spatialBuckets);
+                for (int k = 1; k < n - 1; k++) {
+                    int hi = match[k];
+                    if (hi < 0 || opR[k] || rProt.contains(k)) continue;
+                    int targetY = Math.max(minAllowedY, hr.y[hi]);
+                    int ady = Math.abs(r.y[k] - targetY);
+                    if (ady >= 1 && ady <= 2) {
+                        int oldY = r.y[k];
+                        r.y[k] = targetY;
+                        boolean ok = true;
+                        int lo = Math.max(0, k - 30);
+                        int hiIdx = Math.min(n - 1, k + 30);
+                        int kx = r.xz.get(k)[0], kz = r.xz.get(k)[1];
+                        if (Math.abs(r.y[k] - r.y[k - 1]) > 1 || Math.abs(r.y[k + 1] - r.y[k]) > 1) {
+                            ok = false;
+                        } else {
+                            for (int j = lo; j <= hiIdx; j++) {
+                                if (j == k) continue;
+                                double d = Math.hypot(r.xz.get(j)[0] - kx, r.xz.get(j)[1] - kz);
+                                if (d <= 10.0) {
+                                    int maxDiff = d <= 4.0 ? 1 : maxRise;
+                                    if (Math.abs(r.y[j] - targetY) > maxDiff) {
+                                        ok = false;
+                                        break;
+                                    }
+                                }
+                            }
                         }
-                    }
-                    for (int ib = 0; ib < rb.xz.size(); ib++) {
-                        int ia = bToA[ib];
-                        if (ia < 0) continue;
-                        int ady = Math.abs(ra.y[ia] - rb.y[ib]);
-                        if (ady >= 3 && ady < overpassMinDy) {
-                            anyForbidden = true;
-                            boolean freeA = ia > 0 && ia < ra.xz.size() - 1 && !opA[ia] && !symPins[a].contains(ia);
-                            boolean freeB = ib > 0 && ib < rb.xz.size() - 1 && !opB[ib] && !symPins[b].contains(ib);
-                            int midY = Math.max(minAllowedY, (int) Math.round((ra.y[ia] + rb.y[ib]) * 0.5));
-                            if (freeA) nudgeA.putIfAbsent(ia, freeB ? midY : rb.y[ib]);
-                            if (freeB) nudgeB.putIfAbsent(ib, freeA ? midY : ra.y[ia]);
+                        if (ok) {
+                            int bx = kx >> 4, bz = kz >> 4;
+                            for (int dx = -1; dx <= 1 && ok; dx++) {
+                                for (int dz = -1; dz <= 1 && ok; dz++) {
+                                    List<int[]> refs = spatialBuckets.get(packXZ(bx + dx, bz + dz));
+                                    if (refs == null) continue;
+                                    for (int[] ref : refs) {
+                                        if (ref[0] == rIdx) continue;
+                                        PlannedRoute or2 = routes.get(ref[0]);
+                                        int oi = ref[1];
+                                        double t3 = (r.width + or2.width) * 0.5 + 2.5;
+                                        if (Math.hypot(kx - or2.xz.get(oi)[0], kz - or2.xz.get(oi)[1]) <= t3) {
+                                            int dy3 = Math.abs(targetY - or2.y[oi]);
+                                            if (dy3 >= 3 && dy3 < overpassMinDy) {
+                                                ok = false;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    }
-                    if (!nudgeA.isEmpty()) {
-                        applyResidualNudges(ra, nudgeA, minAllowedY, maxRise, symPins, a);
-                        routeModified[a] = true;
-                    }
-                    if (!nudgeB.isEmpty()) {
-                        applyResidualNudges(rb, nudgeB, minAllowedY, maxRise, symPins, b);
-                        routeModified[b] = true;
+                        if (!ok) {
+                            r.y[k] = oldY;
+                        }
                     }
                 }
             }
-            for (int rIdx = 0; rIdx < routes.size(); rIdx++) {
-                if (routeModified[rIdx] && symPins[rIdx] != null) {
-                    clampRouteSlopeSafe(routes.get(rIdx), symPins[rIdx], protectedPins.get(rIdx), minAllowedY, maxRise);
-                }
-            }
-            if (!anyForbidden) break;
         }
 
         // Clear and recompute crisp BIT_JUNCTION / BIT_OVERPASS / BIT_UNDERPASS flags strictly from finalized deckY
@@ -1509,6 +1805,58 @@ public final class RoadNetworkPlanner {
             }
             cleanupShortTunnels(r.flags, 6);
             markRampSlabFlags(r.y, r.flags);
+        }
+
+        // Cross-Route Ramp-Slab Sync Pass: whenever two distinct routes' ribbons touch/overlap with |dy| == 1,
+        // mark the higher point (y = Y) with BIT_RAMP_SLAB (top = Y + 0.5) so the boundary delta drops from 1.0 to <= 0.5!
+        // Snapshot initial BIT_RAMP_SLAB flags so we never cascade-downgrade two touching routes (Y+0.5 next to Y-0.5)!
+        boolean[][] origSlab = new boolean[routes.size()][];
+        for (int rIdx = 0; rIdx < routes.size(); rIdx++) {
+            PlannedRoute r = routes.get(rIdx);
+            origSlab[rIdx] = new boolean[r.xz.size()];
+            for (int i = 0; i < r.xz.size(); i++) {
+                origSlab[rIdx][i] = (r.flags[i] & BIT_RAMP_SLAB) != 0;
+            }
+        }
+        for (int rIdx = 0; rIdx < routes.size(); rIdx++) {
+            PlannedRoute r = routes.get(rIdx);
+            int n = r.xz.size();
+            Set<Integer> rProt = protectedPins.get(rIdx);
+            for (int i = 0; i < n; i++) {
+                if (origSlab[rIdx][i] || rProt.contains(i)) continue;
+                int ry = r.y[i];
+                // Do not downgrade to bottom slab if immediately adjacent to a higher y+1 point on this route
+                if ((i > 0 && r.y[i - 1] > ry) || (i + 1 < n && r.y[i + 1] > ry)) continue;
+                int rx = r.xz.get(i)[0];
+                int rz = r.xz.get(i)[1];
+                int bx = rx >> 4;
+                int bz = rz >> 4;
+                boolean touchesLowerFull = false;
+                boolean touchesHigher = false;
+                for (int dx = -1; dx <= 1 && !touchesHigher; dx++) {
+                    for (int dz = -1; dz <= 1 && !touchesHigher; dz++) {
+                        List<int[]> refs = spatialBuckets.get(packXZ(bx + dx, bz + dz));
+                        if (refs == null) continue;
+                        for (int[] ref : refs) {
+                            if (ref[0] == rIdx) continue;
+                            PlannedRoute hr = routes.get(ref[0]);
+                            int hi = ref[1];
+                            double touchDist = (r.width + hr.width) * 0.5 + 1.8;
+                            if (Math.hypot(rx - hr.xz.get(hi)[0], rz - hr.xz.get(hi)[1]) > touchDist) continue;
+                            if (hr.y[hi] == ry + 1) {
+                                touchesHigher = true;
+                                break;
+                            }
+                            if (hr.y[hi] == ry - 1 && !origSlab[ref[0]][hi]) {
+                                touchesLowerFull = true;
+                            }
+                        }
+                    }
+                }
+                if (touchesLowerFull && !touchesHigher) {
+                    r.flags[i] |= BIT_RAMP_SLAB;
+                }
+            }
         }
     }
 
@@ -1745,8 +2093,26 @@ public final class RoadNetworkPlanner {
         int n = r.xz.size();
         if (n <= 1) return;
         int[] clamped = enforceMaxSlope2Per10(r.xz, r.y, preferredPins, minAllowedY, maxRise);
-        if (!validateMaxSlopeArrays(r.xz, clamped, maxRise) && fallbackPins != null && !fallbackPins.isEmpty()) {
-            clamped = enforceMaxSlope2Per10(r.xz, clamped, fallbackPins, minAllowedY, maxRise);
+        if (!validateMaxSlopeArrays(r.xz, clamped, maxRise)) {
+            // Greedily retain all slope-feasible junction pins instead of silently discarding all pins!
+            Set<Integer> prunedPins = new HashSet<>();
+            prunedPins.add(0);
+            prunedPins.add(n - 1);
+            if (fallbackPins != null) {
+                for (int fp : fallbackPins) {
+                    if (fp > 0 && fp < n - 1 && canSafelyPin(r, prunedPins, fp, r.y[fp], maxRise)) {
+                        prunedPins.add(fp);
+                    }
+                }
+            }
+            if (preferredPins != null) {
+                for (int pp : preferredPins) {
+                    if (pp > 0 && pp < n - 1 && !prunedPins.contains(pp) && canSafelyPin(r, prunedPins, pp, r.y[pp], maxRise)) {
+                        prunedPins.add(pp);
+                    }
+                }
+            }
+            clamped = enforceMaxSlope2Per10(r.xz, r.y, prunedPins, minAllowedY, maxRise);
         }
         if (!validateMaxSlopeArrays(r.xz, clamped, maxRise)) {
             Set<Integer> endPins = new HashSet<>();
@@ -1761,6 +2127,9 @@ public final class RoadNetworkPlanner {
         int n = Math.min(xz.size(), y.length);
         for (int i = 0; i < n; i++) {
             int xi = xz.get(i)[0], zi = xz.get(i)[1], yi = y[i];
+            if (i + 1 < n && Math.abs(y[i + 1] - yi) > 1) {
+                return false;
+            }
             for (int j = i + 1; j < n && j <= i + 30; j++) {
                 int xj = xz.get(j)[0], zj = xz.get(j)[1], yj = y[j];
                 if (Math.hypot(xj - xi, zj - zi) <= 10.0 && Math.abs(yj - yi) > maxRisePer10) {
@@ -1801,8 +2170,68 @@ public final class RoadNetworkPlanner {
         List<RoadSegmentSpec> out = new ArrayList<>();
         int segIdx = 0;
 
-        for (int i = 0; i < n; i += segmentLen) {
-            int end = Math.min(n, i + segmentLen + 1);
+        int i = 0;
+        while (i < n - 1 || (i == 0 && n == 1)) {
+            int splitIdx = Math.min(n - 1, i + segmentLen);
+            // Avoid slicing a 48m segment seam right next to a ramp slab on a slope:
+            // Tier 1: flat plateau of radius >= 2 (no ramp slab in cand-2..cand+2)
+            // Tier 2: on a continuous ramp with no flat plateau, slice directly ON a BIT_RAMP_SLAB midpoint (y+0.5 is within 0.5 of BOTH sides!)
+            if (splitIdx < n - 1) {
+                int bestCand = splitIdx;
+                int bestScore = Integer.MIN_VALUE;
+                for (int off = -14; off <= 14; off++) {
+                    int cand = splitIdx + off;
+                    if (cand <= i + 10 || cand >= n - 4) continue;
+                    int y0 = route.y[cand];
+                    boolean isSlab = (route.flags[cand] & BIT_RAMP_SLAB) != 0;
+                    int score;
+                    if (!isSlab) {
+                        int flatR = 0;
+                        for (int r = 1; r <= 6; r++) {
+                            if (cand - r < 0 || cand + r >= n) break;
+                            if (route.y[cand - r] == y0 && route.y[cand + r] == y0
+                                    && (route.flags[cand - r] & BIT_RAMP_SLAB) == 0
+                                    && (route.flags[cand + r] & BIT_RAMP_SLAB) == 0) {
+                                flatR = r;
+                            } else {
+                                break;
+                            }
+                        }
+                        score = (flatR >= 4 ? 1400 + flatR * 80 : (flatR >= 2 ? 900 + flatR * 80 : flatR * 100)) - Math.abs(off) * 2;
+                    } else {
+                        // Midpoint slab: both neighbors (y0-1 full and y0 full) are within 0.5 blocks!
+                        score = 650 - Math.abs(off) * 2;
+                    }
+                    if ((route.flags[cand] & BIT_JUNCTION) == 0) score += 20;
+                    // Strongly prefer straight seams over cand-6..cand+6 so adjacent segments share collinear clip planes
+                    if (cand >= 6 && cand + 6 < n) {
+                        double dx1 = route.xz.get(cand)[0] - route.xz.get(cand - 6)[0];
+                        double dz1 = route.xz.get(cand)[1] - route.xz.get(cand - 6)[1];
+                        double dx2 = route.xz.get(cand + 6)[0] - route.xz.get(cand)[0];
+                        double dz2 = route.xz.get(cand + 6)[1] - route.xz.get(cand)[1];
+                        double l1 = Math.hypot(dx1, dz1), l2 = Math.hypot(dx2, dz2);
+                        if (l1 > 1e-3 && l2 > 1e-3) {
+                            double cos = (dx1 * dx2 + dz1 * dz2) / (l1 * l2);
+                            score += (int) Math.round(cos * 350.0);
+                        }
+                    }
+                    if (cand >= 1 && cand + 1 < n) {
+                        int d1x = route.xz.get(cand)[0] - route.xz.get(cand - 1)[0];
+                        int d1z = route.xz.get(cand)[1] - route.xz.get(cand - 1)[1];
+                        int d2x = route.xz.get(cand + 1)[0] - route.xz.get(cand)[0];
+                        int d2z = route.xz.get(cand + 1)[1] - route.xz.get(cand)[1];
+                        if (d1x == d2x && d1z == d2z) {
+                            score += 180;
+                        }
+                    }
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestCand = cand;
+                    }
+                }
+                splitIdx = bestCand;
+            }
+            int end = splitIdx + 1;
             List<int[]> packed = new ArrayList<>(end - i);
             int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
             int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
@@ -1810,11 +2239,31 @@ public final class RoadNetworkPlanner {
             double minDist = Double.MAX_VALUE;
             double minEdgeDist = Double.MAX_VALUE;
 
+            int startTangBits = 0;
+            if (i > 0) {
+                int aT = Math.max(0, i - 3);
+                int bT = Math.min(n - 1, i + 3);
+                startTangBits = packSeamTangent(
+                        route.xz.get(bT)[0] - route.xz.get(aT)[0],
+                        route.xz.get(bT)[1] - route.xz.get(aT)[1]
+                );
+            }
+            int endTangBits = 0;
+            if (splitIdx < n - 1) {
+                int aT = Math.max(0, splitIdx - 3);
+                int bT = Math.min(n - 1, splitIdx + 3);
+                endTangBits = packSeamTangent(
+                        route.xz.get(bT)[0] - route.xz.get(aT)[0],
+                        route.xz.get(bT)[1] - route.xz.get(aT)[1]
+                );
+            }
             for (int k = i; k < end; k++) {
                 int x = route.xz.get(k)[0];
                 int y = route.y[k];
                 int z = route.xz.get(k)[1];
                 int fl = route.flags[k];
+                if (k == i && i > 0) fl |= BIT_SEAM_START | startTangBits;
+                if (k == end - 1 && splitIdx < n - 1) fl |= BIT_SEAM_END | endTangBits;
                 packed.add(new int[]{x, y, z, fl});
 
                 minX = Math.min(minX, x - half);
@@ -1838,6 +2287,8 @@ public final class RoadNetworkPlanner {
                     immediate,
                     Collections.unmodifiableList(packed)
             ));
+            if (splitIdx >= n - 1) break;
+            i = splitIdx;
         }
         return out;
     }
@@ -1887,8 +2338,30 @@ public final class RoadNetworkPlanner {
         RoadTierStyle style = styleForTier(seg.roadTier());
 
         Map<Long, double[]> ribbon = new LinkedHashMap<>();
-        double lastDx = n > 1 ? cx[n - 1] - cx[n - 2] : 1.0;
-        double lastDz = n > 1 ? cz[n - 1] - cz[n - 2] : 0.0;
+        // Use exact shared central seam tangent packed in BIT_SEAM_TANGENT so adjacent segments share the EXACT same clip plane!
+        int startStep = Math.min(n - 1, 3);
+        double startDx = ((cFlags[0] & BIT_SEAM_TANGENT) != 0)
+                ? unpackSeamDx(cFlags[0])
+                : (n > 1 ? cx[startStep] - cx[0] : 1.0);
+        double startDz = ((cFlags[0] & BIT_SEAM_TANGENT) != 0)
+                ? unpackSeamDz(cFlags[0])
+                : (n > 1 ? cz[startStep] - cz[0] : 0.0);
+        double startLen = Math.max(1e-4, Math.hypot(startDx, startDz));
+        double startUtx = startDx / startLen;
+        double startUtz = startDz / startLen;
+        int endStep = Math.max(0, n - 1 - 3);
+        double lastDx = ((cFlags[n - 1] & BIT_SEAM_TANGENT) != 0)
+                ? unpackSeamDx(cFlags[n - 1])
+                : (n > 1 ? cx[n - 1] - cx[endStep] : 1.0);
+        double lastDz = ((cFlags[n - 1] & BIT_SEAM_TANGENT) != 0)
+                ? unpackSeamDz(cFlags[n - 1])
+                : (n > 1 ? cz[n - 1] - cz[endStep] : 0.0);
+        double endLen = Math.max(1e-4, Math.hypot(lastDx, lastDz));
+        double endUtx = lastDx / endLen;
+        double endUtz = lastDz / endLen;
+        int capClipSpan = Math.max(halfW + 6, 14);
+        boolean clipSeamStart = n > 1 && (cFlags[0] & BIT_SEAM_START) != 0;
+        boolean clipSeamEnd = n > 1 && (cFlags[n - 1] & BIT_SEAM_END) != 0;
         for (int i = 0; i < n; i++) {
             int x0 = cx[i], z0 = cz[i];
             int x1 = cx[Math.min(n - 1, i + 1)], z1 = cz[Math.min(n - 1, i + 1)];
@@ -1911,6 +2384,16 @@ public final class RoadNetworkPlanner {
                     double rx = wx - x0;
                     double rz = wz - z0;
                     double along = rx * utx + rz * utz;
+                    if (clipSeamStart && i <= capClipSpan
+                            && Math.hypot(wx - cx[0], wz - cz[0]) <= halfW + 4.5
+                            && ((wx - cx[0]) * startUtx + (wz - cz[0]) * startUtz) < -0.6) {
+                        continue;
+                    }
+                    if (clipSeamEnd && i >= n - 1 - capClipSpan
+                            && Math.hypot(wx - cx[n - 1], wz - cz[n - 1]) <= halfW + 4.5
+                            && ((wx - cx[n - 1]) * endUtx + (wz - cz[n - 1]) * endUtz) > 0.6) {
+                        continue;
+                    }
                     if ((i == 0 && along < -0.6) || (i == n - 1 && along > 0.6)) {
                         continue;
                     }
@@ -1967,6 +2450,106 @@ public final class RoadNetworkPlanner {
             }
         }
 
+        // Unified 2D 1-Lipschitz heightfield over all drivable carriageway cells in this segment:
+        // topHalf = 2*y + 2 (full block at y, top = y+1.0) or 2*y + 1 (bottom slab at y, top = y+0.5).
+        // Guarantees |topSurface(a) - topSurface(b)| <= 0.5 blocks across EVERY 4-adjacent drivable pair (0 curve/seam cliffs!).
+        int minTopHalf = Math.max(cfg.minWritableY() + 1, cfg.minCutY()) * 2 + 1;
+        int startSeamTh = Math.max(minTopHalf, cy[0] * 2 + ((cFlags[0] & BIT_RAMP_SLAB) != 0 ? 1 : 2));
+        int endSeamTh = Math.max(minTopHalf, cy[n - 1] * 2 + ((cFlags[n - 1] & BIT_RAMP_SLAB) != 0 ? 1 : 2));
+        Map<Long, Integer> topHalf = new LinkedHashMap<>(ribbon.size() * 2);
+        Set<Long> seamPinned = new HashSet<>();
+        for (Map.Entry<Long, double[]> entry : ribbon.entrySet()) {
+            long xzKey = entry.getKey();
+            double dist = entry.getValue()[0];
+            if (dist > maxRibbonDist) continue;
+            int i = (int) entry.getValue()[1];
+            double signedN = entry.getValue()[2];
+            boolean onEndCap = entry.getValue()[3] > 0.5;
+            boolean onSegmentSeam = (i <= 1 || i >= n - 2);
+            int fl = cFlags[i];
+            boolean bridge = (fl & BIT_BRIDGE) != 0;
+            boolean tunnel = (fl & BIT_TUNNEL) != 0 && !bridge;
+            boolean junction = (fl & BIT_JUNCTION) != 0;
+            boolean isStep = (fl & BIT_RAMP_SLAB) != 0;
+            boolean isEdge = !onEndCap && dist >= (halfW - 0.52) && Math.abs(signedN) >= (halfW - 0.55);
+            boolean isTunnelWall = !onEndCap && !onSegmentSeam && dist >= (halfW - 0.35) && Math.abs(signedN) >= (halfW - 0.45);
+            if (!junction && ((bridge && isEdge) || (tunnel && isTunnelWall))) {
+                continue;
+            }
+            int th = Math.max(minTopHalf, cy[i] * 2 + (isStep ? 1 : 2));
+            int wx = unpackX(xzKey);
+            int wz = unpackZ(xzKey);
+            boolean pinnedHere = false;
+            if (clipSeamStart && Math.hypot(wx - cx[0], wz - cz[0]) <= halfW + 1.5
+                    && Math.abs((wx - cx[0]) * startUtx + (wz - cz[0]) * startUtz) <= 1.2) {
+                th = startSeamTh;
+                pinnedHere = true;
+            } else if (clipSeamEnd && Math.hypot(wx - cx[n - 1], wz - cz[n - 1]) <= halfW + 1.5
+                    && Math.abs((wx - cx[n - 1]) * endUtx + (wz - cz[n - 1]) * endUtz) <= 1.2) {
+                th = endSeamTh;
+                pinnedHere = true;
+            }
+            topHalf.put(xzKey, th);
+            boolean flatStart = (i == 0)
+                    || (i == 1 && n >= 2 && cy[1] == cy[0] && !isStep && (cFlags[0] & BIT_RAMP_SLAB) == 0);
+            boolean flatEnd = (i == n - 1)
+                    || (i == n - 2 && n >= 2 && cy[n - 2] == cy[n - 1] && !isStep && (cFlags[n - 1] & BIT_RAMP_SLAB) == 0);
+            if (pinnedHere || flatStart || flatEnd) {
+                seamPinned.add(xzKey);
+            }
+        }
+
+        int[][] orthDirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        List<Long> drivableKeys = new ArrayList<>(topHalf.keySet());
+        for (int pass = 0; pass < 64; pass++) {
+            boolean allowRelaxSeam = pass >= 32;
+            boolean changed = false;
+            for (long k : drivableKeys) {
+                int rx = unpackX(k);
+                int rz = unpackZ(k);
+                int cur = topHalf.get(k);
+                boolean pinCur = !allowRelaxSeam && seamPinned.contains(k);
+                for (int[] d : orthDirs) {
+                    long nk = packXZ(rx + d[0], rz + d[1]);
+                    Integer nvObj = topHalf.get(nk);
+                    if (nvObj == null) continue;
+                    int nv = nvObj;
+                    int diff = cur - nv;
+                    if (diff > 1) {
+                        boolean pinN = !allowRelaxSeam && seamPinned.contains(nk);
+                        if (!pinCur && !pinN) {
+                            int stepDown = diff / 2;
+                            int nextCur = Math.max(minTopHalf, cur - stepDown);
+                            int nextN = Math.max(minTopHalf, nv + (diff - stepDown));
+                            if (nextCur - nextN > 1) {
+                                nextN = nextCur - 1;
+                            }
+                            topHalf.put(k, nextCur);
+                            topHalf.put(nk, nextN);
+                            cur = nextCur;
+                            changed = true;
+                        } else if (!pinCur) {
+                            int nextCur = Math.max(minTopHalf, nv + 1);
+                            topHalf.put(k, nextCur);
+                            cur = nextCur;
+                            changed = true;
+                        } else if (!pinN) {
+                            int nextN = Math.max(minTopHalf, cur - 1);
+                            topHalf.put(nk, nextN);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if (!changed) {
+                if (!allowRelaxSeam) {
+                    pass = 31;
+                    continue;
+                }
+                break;
+            }
+        }
+
         // Pass 1: Structural base, surface, 2-block sloped shoulders, tunnel ceilings, bridge/overpass trusses & bents
         Map<Long, String> map = new LinkedHashMap<>();
         Map<Long, Integer> bridgeFenceY = new HashMap<>();
@@ -1987,18 +2570,19 @@ public final class RoadNetworkPlanner {
             boolean underpass = (fl & BIT_UNDERPASS) != 0;
             boolean tunnel = (fl & BIT_TUNNEL) != 0 && !bridge;
             boolean junction = (fl & BIT_JUNCTION) != 0;
-            boolean isStep = (fl & BIT_RAMP_SLAB) != 0;
 
             if (dist > maxRibbonDist) {
-                // Smooth 2-block cut/fill earth shoulder on unobstructed land carriageways (never bleeds into seams/junctions)
+                // Smooth 2-block biome-respecting cut/fill earth shoulder on unobstructed land carriageways
                 if (!suppressShoulder[i] && !tunnel && !bridge && !junction && !underpass && !onEndCap) {
                     int ring = dist <= (halfW + 1.42) ? 1 : 2;
                     TerrainGrid.ColumnSample scol = grid.sample(wx, wz);
                     int sSurf = scol.surfaceY() - 1;
+                    String surfBlk = scol.safeSurfaceBlock();
+                    String subBlk = scol.subSurfaceBlock();
                     if (!scol.isWater() && sSurf > y + ring && y + ring >= cfg.minCutY()) {
                         int capY = Math.max(cfg.minCutY(), y + ring);
                         if (dist > maxRibbonDist + 0.10) {
-                            putBlock(map, wx, capY, wz, "minecraft:grass_block", cfg);
+                            putBlock(map, wx, capY, wz, surfBlk, cfg);
                         }
                         for (int ry = capY + 1; ry <= sSurf + 4; ry++) {
                             putBlock(map, wx, ry, wz, "minecraft:air", cfg);
@@ -2007,7 +2591,7 @@ public final class RoadNetworkPlanner {
                         int targetY = Math.max(cfg.minWritableY(), y - ring);
                         int fromY = Math.max(cfg.minWritableY(), sSurf);
                         for (int py = fromY; py <= targetY; py++) {
-                            String mat = (py == targetY) ? (y - sSurf <= 5 ? "minecraft:grass_block" : "minecraft:stone_bricks") : "minecraft:dirt";
+                            String mat = (py == targetY) ? (y - sSurf <= 5 ? surfBlk : "minecraft:stone_bricks") : subBlk;
                             putBlock(map, wx, py, wz, mat, cfg);
                         }
                     }
@@ -2020,19 +2604,29 @@ public final class RoadNetworkPlanner {
             boolean isCenterLine = !isEdge && dist <= 0.55 && style.hasCenterLine() && (i % 4 < 2);
             int hMix = (wx * 73856093 ^ wz * 19349663) & 7;
 
-            if (isStep && !isEdge) {
+            Integer cellTh = topHalf.get(xzKey);
+            boolean useSlab = cellTh != null && ((cellTh & 1) == 1);
+            if (cellTh != null) {
+                y = useSlab ? ((cellTh - 1) / 2) : ((cellTh - 2) / 2);
+            }
+
+            if (useSlab) {
                 putBlock(map, wx, y - 1, wz, bridge ? "create:metal_girder" : "minecraft:stone_bricks", cfg);
                 putBlock(map, wx, y, wz, style.slab(), cfg);
             } else {
                 String surf;
+                boolean overWater = bridge || grid.sample(wx, wz).isWater();
                 if (bridge) {
-                    surf = (isEdge && !junction) ? "create:industrial_iron_block" : (isCenterLine ? style.centerLine() : style.surface());
+                    surf = (isEdge && !junction)
+                            ? "create:industrial_iron_block"
+                            : safeBridgeSurface(isCenterLine ? style.centerLine() : style.surface());
                 } else if (isEdge && !junction) {
-                    surf = style.curb();
+                    surf = overWater ? safeBridgeSurface(style.curb()) : style.curb();
                 } else if (isCenterLine) {
-                    surf = style.centerLine();
+                    surf = overWater ? safeBridgeSurface(style.centerLine()) : style.centerLine();
                 } else {
-                    surf = (hMix == 0) ? style.altSurface() : style.surface();
+                    String raw = (hMix == 0) ? style.altSurface() : style.surface();
+                    surf = overWater ? safeBridgeSurface(raw) : raw;
                 }
                 putBlock(map, wx, y, wz, surf, cfg);
             }
@@ -2063,6 +2657,8 @@ public final class RoadNetworkPlanner {
                     if (overpass) {
                         putBlock(map, wx, y - 1, wz, "create:industrial_iron_block", cfg);
                         putBlock(map, wx, y - 2, wz, "create:metal_girder", cfg);
+                    } else {
+                        putBlock(map, wx, y - 1, wz, "create:metal_girder", cfg);
                     }
                     if ((!overpass && i % 12 == 0) || isOverpassBent[i]) {
                         int floorY = Math.max(cfg.minWritableY(), grid.sample(wx, wz).floorY());
@@ -2071,9 +2667,8 @@ public final class RoadNetworkPlanner {
                         }
                     }
                 } else {
-                    if (!isStep) {
-                        putBlock(map, wx, y - 1, wz, isOverpassBent[i] ? "create:industrial_iron_block" : "create:metal_girder", cfg);
-                    }
+                    // Always place underlying structural girder (fixes previous bridge && isEdge && junction && isStep fall-through!)
+                    putBlock(map, wx, y - 1, wz, isOverpassBent[i] ? "create:industrial_iron_block" : "create:metal_girder", cfg);
                     if (isOverpassBent[i] && !junction) {
                         // Transverse portal bent beam + 2-block wide grounded outer legs flanking the lower road
                         putBlock(map, wx, y - 2, wz, "create:metal_girder", cfg);
@@ -2115,6 +2710,10 @@ public final class RoadNetworkPlanner {
             boolean onEndCap = entry.getValue()[3] > 0.5;
             boolean onSegmentSeam = (i <= 1 || i >= n - 2);
             int y = cy[i];
+            Integer cellTh = topHalf.get(xzKey);
+            if (cellTh != null) {
+                y = ((cellTh & 1) == 1) ? ((cellTh - 1) / 2) : ((cellTh - 2) / 2);
+            }
             int fl = cFlags[i];
             boolean tunnel = (fl & BIT_TUNNEL) != 0 && (fl & BIT_BRIDGE) == 0;
             boolean bridge = (fl & BIT_BRIDGE) != 0;
@@ -2189,6 +2788,13 @@ public final class RoadNetworkPlanner {
         }
         out.sort(Comparator.comparingInt(CompoundLayoutPlanner.PlannedBlock::y));
         return out;
+    }
+
+    private static String safeBridgeSurface(String mat) {
+        if (mat == null || "minecraft:gravel".equals(mat) || "minecraft:sand".equals(mat) || "minecraft:red_sand".equals(mat)) {
+            return "minecraft:andesite";
+        }
+        return mat;
     }
 
     // =========================================================================
@@ -2319,13 +2925,15 @@ public final class RoadNetworkPlanner {
             for (int i = 0; i < n; i++) {
                 boolean pinI = pinned != null && pinned.contains(i);
                 for (int j = Math.max(0, i - 30); j < i; j++) {
-                    if (Math.hypot(xz.get(i)[0] - xz.get(j)[0], xz.get(i)[1] - xz.get(j)[1]) <= 10.0) {
+                    double dist = Math.hypot(xz.get(i)[0] - xz.get(j)[0], xz.get(i)[1] - xz.get(j)[1]);
+                    if (dist <= 10.0) {
+                        int maxDiff = dist <= 4.0 ? 1 : maxRisePer10;
                         int d = out[i] - out[j];
-                        if (!pinI && Math.abs(d) > maxRisePer10) {
-                            out[i] = d > 0 ? out[j] + maxRisePer10 : Math.max(minAllowedY, out[j] - maxRisePer10);
+                        if (!pinI && Math.abs(d) > maxDiff) {
+                            out[i] = d > 0 ? out[j] + maxDiff : Math.max(minAllowedY, out[j] - maxDiff);
                             fixed = true;
-                        } else if (pinI && (pinned == null || !pinned.contains(j)) && Math.abs(d) > maxRisePer10) {
-                            out[j] = d > 0 ? Math.max(minAllowedY, out[i] - maxRisePer10) : out[i] + maxRisePer10;
+                        } else if (pinI && (pinned == null || !pinned.contains(j)) && Math.abs(d) > maxDiff) {
+                            out[j] = d > 0 ? Math.max(minAllowedY, out[i] - maxDiff) : out[i] + maxDiff;
                             fixed = true;
                         }
                     }
@@ -2334,19 +2942,54 @@ public final class RoadNetworkPlanner {
             for (int i = n - 1; i >= 0; i--) {
                 boolean pinI = pinned != null && pinned.contains(i);
                 for (int j = Math.min(n - 1, i + 30); j > i; j--) {
-                    if (Math.hypot(xz.get(j)[0] - xz.get(i)[0], xz.get(j)[1] - xz.get(i)[1]) <= 10.0) {
+                    double dist = Math.hypot(xz.get(j)[0] - xz.get(i)[0], xz.get(j)[1] - xz.get(i)[1]);
+                    if (dist <= 10.0) {
+                        int maxDiff = dist <= 4.0 ? 1 : maxRisePer10;
                         int d = out[i] - out[j];
-                        if (!pinI && Math.abs(d) > maxRisePer10) {
-                            out[i] = d > 0 ? out[j] + maxRisePer10 : Math.max(minAllowedY, out[j] - maxRisePer10);
+                        if (!pinI && Math.abs(d) > maxDiff) {
+                            out[i] = d > 0 ? out[j] + maxDiff : Math.max(minAllowedY, out[j] - maxDiff);
                             fixed = true;
-                        } else if (pinI && (pinned == null || !pinned.contains(j)) && Math.abs(d) > maxRisePer10) {
-                            out[j] = d > 0 ? Math.max(minAllowedY, out[i] - maxRisePer10) : out[i] + maxRisePer10;
+                        } else if (pinI && (pinned == null || !pinned.contains(j)) && Math.abs(d) > maxDiff) {
+                            out[j] = d > 0 ? Math.max(minAllowedY, out[i] - maxDiff) : out[i] + maxDiff;
                             fixed = true;
                         }
                     }
                 }
             }
             if (!fixed) break;
+        }
+        // Final dedicated bi-directional adjacent relaxation pass: guarantee zero 2-block vertical steps
+        for (int pass = 0; pass < 32; pass++) {
+            boolean adjFixed = false;
+            for (int i = 1; i < n; i++) {
+                boolean pinI = pinned != null && pinned.contains(i);
+                boolean pinPrev = pinned != null && pinned.contains(i - 1);
+                int d = out[i] - out[i - 1];
+                if (Math.abs(d) > 1) {
+                    if (!pinI) {
+                        out[i] = d > 0 ? out[i - 1] + 1 : Math.max(minAllowedY, out[i - 1] - 1);
+                        adjFixed = true;
+                    } else if (!pinPrev) {
+                        out[i - 1] = d > 0 ? Math.max(minAllowedY, out[i] - 1) : out[i] + 1;
+                        adjFixed = true;
+                    }
+                }
+            }
+            for (int i = n - 2; i >= 0; i--) {
+                boolean pinI = pinned != null && pinned.contains(i);
+                boolean pinNext = pinned != null && pinned.contains(i + 1);
+                int d = out[i] - out[i + 1];
+                if (Math.abs(d) > 1) {
+                    if (!pinI) {
+                        out[i] = d > 0 ? out[i + 1] + 1 : Math.max(minAllowedY, out[i + 1] - 1);
+                        adjFixed = true;
+                    } else if (!pinNext) {
+                        out[i + 1] = d > 0 ? Math.max(minAllowedY, out[i] - 1) : out[i] + 1;
+                        adjFixed = true;
+                    }
+                }
+            }
+            if (!adjFixed) break;
         }
         return out;
     }
@@ -2358,6 +3001,9 @@ public final class RoadNetworkPlanner {
         int n = pts.size();
         for (int i = 0; i < n; i++) {
             int xi = pts.get(i)[0], yi = pts.get(i)[1], zi = pts.get(i)[2];
+            if (i + 1 < n && Math.abs(pts.get(i + 1)[1] - yi) > 1) {
+                return false;
+            }
             for (int j = i + 1; j < n && j <= i + 30; j++) {
                 int xj = pts.get(j)[0], yj = pts.get(j)[1], zj = pts.get(j)[2];
                 double d = Math.hypot(xj - xi, zj - zi);

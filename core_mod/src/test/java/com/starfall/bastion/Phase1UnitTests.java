@@ -31,6 +31,7 @@ public final class Phase1UnitTests {
         testRoadNetworkAndWorldLayoutPlanner();
         testStructureRegistryProgressiveAndCompression();
         testDawnDiffCodecRoundTripAndPrune();
+        testHqRoadSmoothnessOuterReliefAndBridgeInvariants();
         System.out.println("[UNIT_PASS] All " + passed + " Phase 1 pure-Java unit checks passed.");
     }
 
@@ -1136,6 +1137,325 @@ public final class Phase1UnitTests {
                 "PendingRestoreRecord round-trip");
         DawnDiffCodec.deletePendingRestore(tmp);
         check(DawnDiffCodec.readPendingRestore(tmp) == null, "deletePendingRestore removes file");
+    }
+
+    private static void testHqRoadSmoothnessOuterReliefAndBridgeInvariants() throws Exception {
+        Path realStarfallCfg = Path.of("packs/2026_Starfall_Bastion_v2/01_blueprint/manual_overrides/config/starfall");
+        if (!Files.isDirectory(realStarfallCfg)) {
+            realStarfallCfg = Path.of("01_blueprint/manual_overrides/config/starfall");
+        }
+        BlueprintManifest.Catalog prevCat = BlueprintManifest.get();
+        if (Files.isDirectory(realStarfallCfg)) {
+            BlueprintManifest.reload(realStarfallCfg);
+        }
+        try {
+            BuildingConfig cfg = BuildingConfig.defaults();
+            BlueprintManifest.Catalog cat = BlueprintManifest.get();
+
+            // 1. TerrainSiteScanner 120-225m outer ring relief avoids mesa/cliff rims for PLAINS HQ
+            TerrainGrid mesaRimGrid = (x, z) -> {
+                double dOrigin = Math.hypot(x, z);
+                // Flat center (0..100m) surrounded by a +32m mesa cliff at 140..240m!
+                int y = (dOrigin >= 130.0 && dOrigin <= 250.0) ? 96 : 64;
+                return new TerrainGrid.ColumnSample(y, false, 60);
+            };
+            var mesaCand = TerrainSiteScanner.findBestSite(20260101L, 0, TerrainMode.PLAINS, 2200, 3000, cfg, mesaRimGrid);
+            check(Math.hypot(mesaCand.hq().x(), mesaCand.hq().z()) > 260.0,
+                    "PLAINS site scanner rejects origin ringed by 130-250m mesa cliff (picked "
+                            + mesaCand.hq().x() + "," + mesaCand.hq().z() + ")");
+
+            // 2. HQ Interior Road 2D Heightfield Invariant: EVERY orthogonally adjacent drivable HQ road pair has |dTop| <= 0.5
+            TerrainGrid steepHqGrid = (x, z) -> {
+                int y = 64 + (int) Math.round(Math.sin(x * 0.025) * 9.0 + Math.cos(z * 0.025) * 9.0);
+                return new TerrainGrid.ColumnSample(y, false, 54);
+            };
+            for (TerrainMode mode : TerrainMode.values()) {
+                TerrainGrid g = (mode == TerrainMode.SEA) ? syntheticGrid(TerrainMode.SEA) : steepHqGrid;
+                var hqAnchor = new com.starfall.bastion.state.SiteAnchor(0, mode == TerrainMode.SEA ? 67 : 64, 0);
+                var comp = CompoundLayoutPlanner.plan(hqAnchor, mode, 20260101L, cfg, cat, g);
+                check(!comp.internalRoads().isEmpty(), "HQ internal roads persisted for " + mode);
+                assertHqRoadSurfaceSmooth(comp, "HQ_" + mode.id());
+            }
+
+            // 3. Exterior Bridge Water-Span Tiering:
+            //    (a) Wide water span (>= 10 blocks): preserves bridgeClearanceAboveWater=3 AND 100% flat over water, 0 gravity blocks
+            TerrainGrid wideRiverGrid = (x, z) -> (z >= 70 && z <= 110)
+                    ? new TerrainGrid.ColumnSample(62, true, 52)
+                    : new TerrainGrid.ColumnSample(63, false, 60);
+            var wrA = new RoadNetworkPlanner.StationNode("WR_N", 0, 62, 0, 0, 0, true, 2);
+            var wrB = new RoadNetworkPlanner.StationNode("WR_S", 0, 62, 180, 0, 180, true, 2);
+            var wideSegs = RoadNetworkPlanner.planNetwork(List.of(wrA, wrB), -500, -500, new int[]{-510, -490, -510, -490}, List.of(), cfg, wideRiverGrid);
+            int wideWaterMinY = Integer.MAX_VALUE, wideWaterMaxY = Integer.MIN_VALUE, wideWaterCnt = 0;
+            for (var seg : wideSegs) {
+                for (int[] pt : seg.centerlineXZ()) {
+                    if (wideRiverGrid.sample(pt[0], pt[2]).isWater()) {
+                        wideWaterCnt++;
+                        wideWaterMinY = Math.min(wideWaterMinY, pt[1]);
+                        wideWaterMaxY = Math.max(wideWaterMaxY, pt[1]);
+                    }
+                }
+            }
+            check(wideWaterCnt >= 30 && wideWaterMinY == wideWaterMaxY && wideWaterMinY == 62 + cfg.roads().bridgeClearanceAboveWater(),
+                    "wide river (>=10m) bridge is 100% flat at water+3 (min=" + wideWaterMinY + ", max=" + wideWaterMaxY + ", cnt=" + wideWaterCnt + ")");
+            assertExteriorRoadSurfaceAndBridgeInvariants(wideSegs, cfg, wideRiverGrid, "wide_river");
+
+            //    (b) Short water stream (< 10 blocks): low flat bridge (waterSurface + 1), zero exaggerated 3-block hump
+            TerrainGrid creekGrid = (x, z) -> (z >= 88 && z <= 92)
+                    ? new TerrainGrid.ColumnSample(62, true, 58)
+                    : new TerrainGrid.ColumnSample(64, false, 60);
+            var ckA = new RoadNetworkPlanner.StationNode("CK_N", 0, 63, 20, 0, 20, true, 2);
+            var ckB = new RoadNetworkPlanner.StationNode("CK_S", 0, 63, 160, 0, 160, true, 2);
+            var creekSegs = RoadNetworkPlanner.planNetwork(List.of(ckA, ckB), -500, -500, new int[]{-510, -490, -510, -490}, List.of(), cfg, creekGrid);
+            int creekWaterMaxY = Integer.MIN_VALUE, creekWaterMinY = Integer.MAX_VALUE, creekWaterCnt = 0;
+            for (var seg : creekSegs) {
+                for (int[] pt : seg.centerlineXZ()) {
+                    if (creekGrid.sample(pt[0], pt[2]).isWater()) {
+                        creekWaterCnt++;
+                        creekWaterMinY = Math.min(creekWaterMinY, pt[1]);
+                        creekWaterMaxY = Math.max(creekWaterMaxY, pt[1]);
+                    }
+                }
+            }
+            check(creekWaterCnt >= 4 && creekWaterMinY == creekWaterMaxY && creekWaterMaxY <= 63,
+                    "short stream (<10m) builds low flat bridge at water+1=63 (min=" + creekWaterMinY + ", max=" + creekWaterMaxY + ")");
+            assertExteriorRoadSurfaceAndBridgeInvariants(creekSegs, cfg, creekGrid, "short_creek");
+
+            //    (c) bridge && isEdge && junction && isStep regression: must place BOTH half-slab AND underlying metal_girder!
+            List<int[]> jStepPts = new java.util.ArrayList<>();
+            for (int z = 0; z <= 16; z++) {
+                int y = 66 + (z / 6);
+                int fl = RoadNetworkPlanner.BIT_BRIDGE | RoadNetworkPlanner.BIT_JUNCTION
+                        | ((z > 0 && (z / 6) > ((z - 1) / 6)) ? RoadNetworkPlanner.BIT_RAMP_SLAB : 0);
+                jStepPts.add(new int[]{0, y, z, fl});
+            }
+            var jStepSeg = new RoadNetworkPlanner.RoadSegmentSpec("bridge_edge_junc_step", 1, 9, -6, 50, 0, 6, 80, 16, 0.0, true, jStepPts);
+            java.util.Map<Long, String> jStepMap = new java.util.HashMap<>();
+            for (var b : RoadNetworkPlanner.rasterizeSegment(jStepSeg, cfg, wideRiverGrid)) {
+                long k = (((long) b.x() & 0x3FFFFFFL) << 38) | (((long) b.z() & 0x3FFFFFFL) << 12) | (b.y() & 0xFFFL);
+                jStepMap.put(k, b.blockSpec());
+                check(!"minecraft:gravel".equals(b.blockSpec()) && !"minecraft:sand".equals(b.blockSpec()),
+                        "T1 bridge must NEVER place gravity block " + b.blockSpec());
+            }
+            // At z=6, y=67 is step slab across full width including isEdge x=+-4, with metal_girder at y=66!
+            for (int x : new int[]{-4, 0, 4}) {
+                long slabK = (((long) x & 0x3FFFFFFL) << 38) | ((6L & 0x3FFFFFFL) << 12) | (67L & 0xFFFL);
+                long girdK = (((long) x & 0x3FFFFFFL) << 38) | ((6L & 0x3FFFFFFL) << 12) | (66L & 0xFFFL);
+                check(jStepMap.get(slabK) != null && jStepMap.get(slabK).contains("_slab[type=bottom]"),
+                        "bridge+edge+junction+step places bottom slab at x=" + x + " (got " + jStepMap.get(slabK) + ")");
+                check("create:metal_girder".equals(jStepMap.get(girdK)),
+                        "bridge+edge+junction+step places underlying metal_girder at x=" + x + " (got " + jStepMap.get(girdK) + ")");
+            }
+
+            //    (d) Full-map 2D raster smoothness + zero gravity blocks on bridges across curved hillside Y-junction + SEA/MOUNTAIN/PLAINS
+            TerrainGrid curvedHillGrid = (x, z) -> {
+                int y = 64 + Math.max(0, Math.min(20, (x + z) / 10));
+                boolean water = (x >= 40 && x <= 75);
+                return new TerrainGrid.ColumnSample(water ? 62 : y, water, water ? 52 : y - 4);
+            };
+            var chA = new RoadNetworkPlanner.StationNode("CH_A", -60, 64, -40, -60, -40, true, 2);
+            var chB = new RoadNetworkPlanner.StationNode("CH_B", 140, 82, 40, 140, 40, true, 2);
+            var chC = new RoadNetworkPlanner.StationNode("CH_C", 130, 80, -60, 130, -60, true, 2);
+            var curvedNet = RoadNetworkPlanner.planNetwork(List.of(chA, chB, chC), -500, -500, new int[]{-510, -490, -510, -490}, List.of(), cfg, curvedHillGrid);
+            assertExteriorRoadSurfaceAndBridgeInvariants(curvedNet, cfg, curvedHillGrid, "curved_hill_bridge_y_junc");
+
+            //    (e) Full-world PLAINS / MOUNTAIN / SEA exterior road + bridge 2D raster & post-Pass-2 air-carve invariant
+            //        (tested in BOTH forward and reverse streaming order; enforces 0 same-route seam >0.5 steps across ALL modes!)
+            for (TerrainMode wm : TerrainMode.values()) {
+                TerrainGrid wg = syntheticGrid(wm);
+                var wCand = TerrainSiteScanner.findBestSite(20260101L, 0, wm, 2200, 3000, cfg, wg);
+                var world = WorldLayoutPlanner.planWorld(wCand.hq(), wCand.citadel(), wm, 20260101L, cfg, cat, wg);
+                assertHqRoadSurfaceSmooth(world.hqCompound(), "FULL_HQ_" + wm.id());
+                int maxCrossHalf = (wm == TerrainMode.PLAINS) ? 1 : 2;
+                assertExteriorRoadSurfaceAndBridgeInvariants(world.roadSegments(), cfg, wg, "FULL_WORLD_FWD_" + wm.id(), maxCrossHalf);
+                List<RoadNetworkPlanner.RoadSegmentSpec> revSegs = new java.util.ArrayList<>(world.roadSegments());
+                java.util.Collections.reverse(revSegs);
+                assertExteriorRoadSurfaceAndBridgeInvariants(revSegs, cfg, wg, "FULL_WORLD_REV_" + wm.id(), maxCrossHalf);
+            }
+        } finally {
+            BlueprintManifest.setForTest(prevCat);
+        }
+    }
+
+    private static void assertHqRoadSurfaceSmooth(CompoundLayoutPlanner.PlannedCompound comp, String label) {
+        java.util.Set<Long> roadXZ = new java.util.HashSet<>();
+        for (int[] c : comp.mainArteryCells()) {
+            roadXZ.add((((long) c[0]) << 32) | (c[1] & 0xFFFFFFFFL));
+        }
+        for (int[] c : comp.spurCells()) {
+            roadXZ.add((((long) c[0]) << 32) | (c[1] & 0xFFFFFFFFL));
+        }
+        // Build top drivable surface height (in half-block integers: full block at y -> 2*y+2, bottom slab at y -> 2*y+1)
+        java.util.Map<Long, Integer> topHalf = new java.util.HashMap<>();
+        for (var b : comp.proceduralBlocks()) {
+            long xz = (((long) b.x()) << 32) | (b.z() & 0xFFFFFFFFL);
+            if (!roadXZ.contains(xz)) continue;
+            String spec = b.blockSpec();
+            if ("minecraft:air".equals(spec)) continue;
+            int th = spec.contains("_slab[type=bottom]") ? (b.y() * 2 + 1) : (b.y() * 2 + 2);
+            Integer prev = topHalf.get(xz);
+            if (prev == null || th > prev) {
+                topHalf.put(xz, th);
+            }
+        }
+        int badPairs = 0;
+        int maxDiff = 0;
+        String firstBad = "";
+        int[][] dirs = {{1, 0}, {0, 1}};
+        for (var e : topHalf.entrySet()) {
+            long xz = e.getKey();
+            int x = (int) (xz >> 32);
+            int z = (int) xz;
+            int h = e.getValue();
+            for (int[] d : dirs) {
+                Integer nh = topHalf.get((((long) (x + d[0])) << 32) | ((z + d[1]) & 0xFFFFFFFFL));
+                if (nh == null) continue;
+                int diff = Math.abs(h - nh);
+                if (diff > maxDiff) maxDiff = diff;
+                if (diff > 1) {
+                    badPairs++;
+                    if (firstBad.isEmpty()) {
+                        firstBad = "(" + x + "," + z + ")=" + (h * 0.5) + " vs (" + (x + d[0]) + "," + (z + d[1]) + ")=" + (nh * 0.5);
+                    }
+                }
+            }
+        }
+        check(badPairs == 0, label + ": HQ road adjacent top-surface delta <= 0.5 violated! badPairs="
+                + badPairs + ", maxDelta=" + (maxDiff * 0.5) + ", first=" + firstBad);
+    }
+
+    private static void assertExteriorRoadSurfaceAndBridgeInvariants(
+            List<RoadNetworkPlanner.RoadSegmentSpec> segs, BuildingConfig cfg, TerrainGrid grid, String label
+    ) {
+        assertExteriorRoadSurfaceAndBridgeInvariants(segs, cfg, grid, label, 1);
+    }
+
+    private static void assertExteriorRoadSurfaceAndBridgeInvariants(
+            List<RoadNetworkPlanner.RoadSegmentSpec> segs, BuildingConfig cfg, TerrainGrid grid, String label, int maxCrossHalfSteps
+    ) {
+        // Rasterize every segment individually and verify:
+        // 1) ZERO gravity blocks (gravel/sand) on bridges
+        // 2) Within every segment AND across 48m seams, EVERY orthogonally adjacent pair of drivable blocks has |dTop| <= 0.5
+        java.util.Map<Long, Integer> worldDrivableTopHalf = new java.util.HashMap<>();
+        java.util.Map<Long, String> worldOwnerSeg = new java.util.HashMap<>();
+        java.util.Map<Long, String> worldTopSpec = new java.util.HashMap<>();
+        java.util.Set<Long> nonDrivableEdgeXZ = new java.util.HashSet<>();
+        java.util.Map<Long, String> worldBlocks = new java.util.HashMap<>();
+
+        for (var seg : segs) {
+            boolean segHasBridge = seg.centerlineXZ().stream().anyMatch(pt -> (pt[3] & RoadNetworkPlanner.BIT_BRIDGE) != 0);
+            var blocks = RoadNetworkPlanner.rasterizeSegment(seg, cfg, grid);
+            java.util.Set<Long> segFenceXZ = new java.util.HashSet<>();
+            java.util.Set<Long> segTunnelXZ = new java.util.HashSet<>();
+            java.util.Map<Long, Integer> segRoadTopY = new java.util.HashMap<>();
+            for (int[] pt : seg.centerlineXZ()) {
+                if ((pt[3] & RoadNetworkPlanner.BIT_TUNNEL) != 0) {
+                    int hw = seg.width() / 2 + 1;
+                    for (int ox = -hw; ox <= hw; ox++) {
+                        for (int oz = -hw; oz <= hw; oz++) {
+                            segTunnelXZ.add((((long) (pt[0] + ox)) << 32) | ((pt[2] + oz) & 0xFFFFFFFFL));
+                        }
+                    }
+                }
+            }
+            for (var b : blocks) {
+                if ("mcwfences:panelled_metal_fence".equals(b.blockSpec())) {
+                    segFenceXZ.add((((long) b.x()) << 32) | (b.z() & 0xFFFFFFFFL));
+                }
+                long k3 = (((long) b.x() & 0x3FFFFFFL) << 38) | (((long) b.z() & 0x3FFFFFFL) << 12) | (b.y() & 0xFFFL);
+                worldBlocks.put(k3, b.blockSpec());
+                if ("minecraft:gravel".equals(b.blockSpec())
+                        || "minecraft:sand".equals(b.blockSpec())
+                        || "minecraft:red_sand".equals(b.blockSpec())) {
+                    TerrainGrid.ColumnSample cs = grid.sample(b.x(), b.z());
+                    check(!cs.isWater(), label + ": gravity block " + b.blockSpec() + " placed over water in " + seg.id());
+                    if (segHasBridge && b.y() > cs.surfaceY()) {
+                        long belowK = (((long) b.x() & 0x3FFFFFFL) << 38) | (((long) b.z() & 0x3FFFFFFL) << 12) | ((b.y() - 1) & 0xFFFL);
+                        String below = worldBlocks.get(belowK);
+                        check(below != null && !"minecraft:air".equals(below),
+                                label + ": unsupported gravity block " + b.blockSpec() + " over air in " + seg.id());
+                    }
+                }
+            }
+            nonDrivableEdgeXZ.addAll(segFenceXZ);
+
+            java.util.Map<Long, Integer> segTopHalf = new java.util.HashMap<>();
+            java.util.Map<Long, String> segTopSpec = new java.util.HashMap<>();
+            for (var b : blocks) {
+                String spec = b.blockSpec();
+                if ("minecraft:air".equals(spec) || spec.startsWith("minecraft:light")
+                        || "mcwfences:panelled_metal_fence".equals(spec)
+                        || "ae2:sky_stone_brick".equals(spec) || "minecraft:sea_lantern".equals(spec)
+                        || "minecraft:stone_bricks".equals(spec) || "create:metal_girder".equals(spec)
+                        || "create:industrial_iron_block".equals(spec)
+                        || "minecraft:grass_block".equals(spec) || "minecraft:dirt".equals(spec)
+                        || "minecraft:sand".equals(spec) || "minecraft:red_sand".equals(spec)
+                        || "minecraft:terracotta".equals(spec) || "minecraft:sandstone".equals(spec)) {
+                    continue;
+                }
+                long xz = (((long) b.x()) << 32) | (b.z() & 0xFFFFFFFFL);
+                if (segFenceXZ.contains(xz)) continue;
+                int th = spec.contains("_slab[type=bottom]") ? (b.y() * 2 + 1) : (b.y() * 2 + 2);
+                Integer prev = segTopHalf.get(xz);
+                if (prev == null || th > prev) {
+                    segTopHalf.put(xz, th);
+                    segTopSpec.put(xz, spec);
+                    segRoadTopY.put(xz, b.y());
+                }
+            }
+            // Check per-segment smoothness
+            int[][] dirs = {{1, 0}, {0, 1}};
+            for (var e : segTopHalf.entrySet()) {
+                long xz = e.getKey();
+                int x = (int) (xz >> 32);
+                int z = (int) xz;
+                int h = e.getValue();
+                for (int[] d : dirs) {
+                    Integer nh = segTopHalf.get((((long) (x + d[0])) << 32) | ((z + d[1]) & 0xFFFFFFFFL));
+                    if (nh != null) {
+                        int diff = Math.abs(h - nh);
+                        check(diff <= 1, label + " seg=" + seg.id() + ": adjacent drivable delta=" + (diff * 0.5)
+                                + " > 0.5 at (" + x + "," + z + ")=" + (h * 0.5) + " [" + segTopSpec.get(xz)
+                                + "] vs (" + (x + d[0]) + "," + (z + d[1]) + ")=" + (nh * 0.5) + " [" + segTopSpec.get((((long) (x + d[0])) << 32) | ((z + d[1]) & 0xFFFFFFFFL)) + "]");
+                    }
+                }
+                worldDrivableTopHalf.put(xz, h);
+                worldOwnerSeg.put(xz, seg.id());
+                worldTopSpec.put(xz, segTopSpec.get(xz));
+            }
+        }
+        // Check cross-segment / cross-route at-grade smoothness & zero Pass-2 air carving of road decks
+        int[][] dirs = {{1, 0}, {0, 1}};
+        for (var e : worldDrivableTopHalf.entrySet()) {
+            long xz = e.getKey();
+            if (nonDrivableEdgeXZ.contains(xz)) continue;
+            int x = (int) (xz >> 32);
+            int z = (int) xz;
+            int h = e.getValue();
+            int topY = ((h & 1) == 1) ? ((h - 1) / 2) : ((h - 2) / 2);
+            long k3 = (((long) x & 0x3FFFFFFL) << 38) | (((long) z & 0x3FFFFFFL) << 12) | (topY & 0xFFFL);
+            String finalBlk = worldBlocks.get(k3);
+            check(!"minecraft:air".equals(finalBlk), label + " Pass-2 air carved drivable road deck at ("
+                    + x + "," + topY + "," + z + ") owned by " + worldOwnerSeg.get(xz));
+            for (int[] d : dirs) {
+                long nxz = (((long) (x + d[0])) << 32) | ((z + d[1]) & 0xFFFFFFFFL);
+                if (nonDrivableEdgeXZ.contains(nxz)) continue;
+                Integer nh = worldDrivableTopHalf.get(nxz);
+                if (nh != null) {
+                    int diff = Math.abs(h - nh);
+                    if (diff < 16) { // exclude >=8-block grade-separated overpasses
+                        String o1 = worldOwnerSeg.get(xz);
+                        String o2 = worldOwnerSeg.get(nxz);
+                        String r1 = o1 != null ? o1.replaceFirst("_seg\\d+$", "") : "";
+                        String r2 = o2 != null ? o2.replaceFirst("_seg\\d+$", "") : "";
+                        int allowedHalfSteps = r1.equals(r2) ? 1 : maxCrossHalfSteps;
+                        check(diff <= allowedHalfSteps, label + (r1.equals(r2) ? " same-route-seam" : " cross-route")
+                                + ": adjacent drivable delta=" + (diff * 0.5)
+                                + " > " + (allowedHalfSteps * 0.5) + " at (" + x + "," + z + ")=" + (h * 0.5) + " [" + o1 + ":" + worldTopSpec.get(xz)
+                                + "] vs (" + (x + d[0]) + "," + (z + d[1]) + ")=" + (nh * 0.5) + " [" + o2 + ":" + worldTopSpec.get(nxz) + "]");
+                    }
+                }
+            }
+        }
     }
 
     private static void dumpOverviewJson(Path outPath) throws Exception {

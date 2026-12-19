@@ -117,21 +117,43 @@ public final class TerrainSiteScanner {
             }
         }
 
-        // Outer ring at ~120m to detect valley vs plateau
-        int outerSum = 0;
-        int outerCount = 8;
-        for (int i = 0; i < outerCount; i++) {
-            double ang = (Math.PI * 2.0 * i) / outerCount;
-            TerrainGrid.ColumnSample oc = grid.sample(
-                    cx + (int) Math.round(Math.cos(ang) * 120.0),
-                    cz + (int) Math.round(Math.sin(ang) * 120.0)
-            );
-            outerSum += oc.surfaceY();
+        // Outer rings at 120m, 175m, and 225m to detect valleys, mesa/cliff rims, and outer water
+        int outerSum120 = 0;
+        int outerCount120 = 8;
+        int outerMinY = Integer.MAX_VALUE;
+        int outerMaxY = Integer.MIN_VALUE;
+        int outerWaterCount = 0;
+        int outerTotalCount = 0;
+        int[] outerRadii = {120, 175, 225};
+        for (int rIdx = 0; rIdx < outerRadii.length; rIdx++) {
+            int orad = outerRadii[rIdx];
+            int pts = 8;
+            double phase = rIdx * (Math.PI / 8.0);
+            for (int i = 0; i < pts; i++) {
+                double ang = phase + (Math.PI * 2.0 * i) / pts;
+                TerrainGrid.ColumnSample oc = grid.sample(
+                        cx + (int) Math.round(Math.cos(ang) * orad),
+                        cz + (int) Math.round(Math.sin(ang) * orad)
+                );
+                int oy = oc.surfaceY();
+                if (rIdx == 0) {
+                    outerSum120 += oy;
+                }
+                outerMinY = Math.min(outerMinY, oy);
+                outerMaxY = Math.max(outerMaxY, oy);
+                if (oc.isWater()) {
+                    outerWaterCount++;
+                }
+                outerTotalCount++;
+            }
         }
         double centerMean = sumY / (double) totalCount;
-        double outerMean = outerSum / (double) outerCount;
+        double outerMean = outerSum120 / (double) outerCount120;
         int relief = maxY - minY;
+        int outerRelief = outerMaxY - outerMinY;
+        int totalRelief = Math.max(maxY, outerMaxY) - Math.min(minY, outerMinY);
         double waterRatio = waterCount / (double) totalCount;
+        double outerWaterRatio = outerTotalCount > 0 ? (outerWaterCount / (double) outerTotalCount) : 0.0;
         TerrainGrid.ColumnSample centerCol = grid.sample(cx, cz);
 
         double score = 0.0;
@@ -139,23 +161,33 @@ public final class TerrainSiteScanner {
         int landfallZ = cz;
 
         if (mode == TerrainMode.PLAINS) {
-            // Prefer gentle land, penalize water, cliffs, and enclosed valleys
+            // Prefer gentle land across both inner core and 120-225m outer perimeter (never straddle a mesa/cliff rim)
+            int maxPlainsRel = cfg.hqScatter().plainsMaxRelief();
             score += relief * 1.5;
-            if (relief > cfg.hqScatter().plainsMaxRelief()) {
-                score += (relief - cfg.hqScatter().plainsMaxRelief()) * 12.0;
+            if (relief > maxPlainsRel) {
+                score += (relief - maxPlainsRel) * 12.0;
+            }
+            score += outerRelief * 1.1;
+            if (outerRelief > maxPlainsRel + 4) {
+                score += (outerRelief - (maxPlainsRel + 4)) * 10.0;
+            }
+            if (totalRelief > maxPlainsRel + 6) {
+                score += (totalRelief - (maxPlainsRel + 6)) * 8.0;
             }
             if (outerMean > centerMean + 4.0) {
                 score += (outerMean - centerMean) * 18.0; // Reject valleys
             }
             if (centerCol.isWater()) score += 200.0;
             score += waterRatio * 180.0;
+            score += outerWaterRatio * 45.0;
             if (centerCol.surfaceY() < cfg.minCutY() + 3) {
                 score += 40.0;
             }
         } else if (mode == TerrainMode.MOUNTAIN) {
-            // Prefer elevated plateau/highland with bounded internal relief
+            // Prefer elevated plateau/highland with bounded internal & outer rim relief
             if (centerCol.isWater()) score += 220.0;
             score += waterRatio * 180.0;
+            score += outerWaterRatio * 35.0;
             double targetAlt = 72.0;
             if (centerMean < 66.0) {
                 score += (66.0 - centerMean) * 8.0;
@@ -169,6 +201,9 @@ public final class TerrainSiteScanner {
                 score += (relief - 20) * 6.0;
             } else {
                 score += relief * 0.6;
+            }
+            if (outerRelief > 26) {
+                score += (outerRelief - 26) * 5.0;
             }
         } else { // SEA
             double minWater = cfg.hqScatter().seaMinWaterRatio();

@@ -167,6 +167,9 @@ public final class CorridorEnforcementHandler {
         if (StarfallRegistry.MOD_ID.equals(key.getNamespace()) && cfg.findCrate(key.getPath()) != null) {
             return;
         }
+        if (com.starfall.bastion.logistics.FleetPolicyLogic.isCarryableCrateId(blockId)) {
+            return;
+        }
 
         if (isInsideEnemyBase(data.getStructureRegistry(), pos)) {
             event.setCanceled(true);

@@ -69,6 +69,10 @@ public final class SapperToolService {
         if (sp == null || payload == null || !(sp.level() instanceof ServerLevel sl)) return;
         ServerLevel ow = sl.getServer().overworld();
         CampaignSavedData data = CampaignSavedData.get(ow);
+        if (com.starfall.bastion.logistics.PhysicalCargoCarryService.isCarryingCrate(data, sp.getUUID())) {
+            sp.displayClientMessage(Component.literal("§c[雙手抱箱] §f搬運貨箱期間無法使用戰術工兵鏟，請先放下或裝車！"), true);
+            return;
+        }
         FieldConstructionStore store = data.getFieldConstructionStore();
         FieldConstructionStore.ShovelPlayerState sst = store.getOrCreateShovelState(sp.getUUID());
 

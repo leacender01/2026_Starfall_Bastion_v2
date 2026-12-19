@@ -4,6 +4,7 @@ import com.starfall.bastion.building.StructureRegistry;
 import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.construction.FieldConstructionStore;
 import com.starfall.bastion.core.DownedLogic;
+import com.starfall.bastion.logistics.LogisticsStore;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -59,12 +60,15 @@ public final class CampaignSavedData extends SavedData {
     private final DownedLogic downedLogic = new DownedLogic();
     private final StructureRegistry structureRegistry = new StructureRegistry();
     private final FieldConstructionStore fieldConstructionStore = new FieldConstructionStore();
+    private final LogisticsStore logisticsStore = new LogisticsStore();
     private int pendingDawnRestoreDay = 0;
+    private long logisticsRollbackEpoch = 1L;
     private final java.util.Set<Long> trackedStructureDirtyCoords = new java.util.LinkedHashSet<>();
     private final Map<Long, String> postDawnDirtyOriginals = new LinkedHashMap<>();
     private final Map<UUID, RelicCrateRecord> relicCrates = new LinkedHashMap<>();
     private final Map<UUID, PendingRollback> pendingRollbacks = new LinkedHashMap<>();
     private final java.util.Set<UUID> starterKitGranted = new java.util.LinkedHashSet<>();
+    private final java.util.Set<UUID> postDawnDestroyedFleet = new java.util.LinkedHashSet<>();
 
     public CampaignSavedData() {
         int keepDays = StarfallConfig.get().core().dawnSnapshotKeepDays();
@@ -242,6 +246,10 @@ public final class CampaignSavedData extends SavedData {
         return fieldConstructionStore;
     }
 
+    public LogisticsStore getLogisticsStore() {
+        return logisticsStore;
+    }
+
     public int getPendingDawnRestoreDay() {
         return pendingDawnRestoreDay;
     }
@@ -249,6 +257,38 @@ public final class CampaignSavedData extends SavedData {
     public void setPendingDawnRestoreDay(int day) {
         this.pendingDawnRestoreDay = Math.max(0, day);
         setDirty();
+    }
+
+    public long getLogisticsRollbackEpoch() {
+        return logisticsRollbackEpoch;
+    }
+
+    public long bumpLogisticsRollbackEpoch() {
+        this.logisticsRollbackEpoch++;
+        setDirty();
+        return this.logisticsRollbackEpoch;
+    }
+
+    public void recordPostDawnDestroyedFleet(UUID vehicleUuid) {
+        if (vehicleUuid != null && postDawnDestroyedFleet.add(vehicleUuid)) {
+            setDirty();
+        }
+    }
+
+    public List<UUID> consumePostDawnDestroyedFleet() {
+        List<UUID> copy = new ArrayList<>(postDawnDestroyedFleet);
+        if (!postDawnDestroyedFleet.isEmpty()) {
+            postDawnDestroyedFleet.clear();
+            setDirty();
+        }
+        return copy;
+    }
+
+    public void clearPostDawnDestroyedFleet() {
+        if (!postDawnDestroyedFleet.isEmpty()) {
+            postDawnDestroyedFleet.clear();
+            setDirty();
+        }
     }
 
     public boolean markStarterKitGranted(UUID playerId) {
@@ -430,8 +470,10 @@ public final class CampaignSavedData extends SavedData {
         tag.put("pendingRollbacks", pendList);
 
         tag.putInt("pendingDawnRestoreDay", pendingDawnRestoreDay);
+        tag.putLong("logisticsRollbackEpoch", logisticsRollbackEpoch);
         tag.putByteArray("structureRegistryGz", structureRegistry.toCompressedBytes());
         tag.putByteArray("fieldConstructionGz", fieldConstructionStore.toCompressedBytes());
+        tag.putByteArray("logisticsStoreGz", logisticsStore.toCompressedBytes());
         tag.putLongArray("trackedDirtyCoords", trackedStructureDirtyCoords.stream().mapToLong(Long::longValue).toArray());
         ListTag pdList = new ListTag();
         for (Map.Entry<Long, String> e : postDawnDirtyOriginals.entrySet()) {
@@ -447,6 +489,12 @@ public final class CampaignSavedData extends SavedData {
             kitList.add(StringTag.valueOf(u.toString()));
         }
         tag.put("starterKitGranted", kitList);
+
+        ListTag pdDeadList = new ListTag();
+        for (UUID u : postDawnDestroyedFleet) {
+            pdDeadList.add(StringTag.valueOf(u.toString()));
+        }
+        tag.put("postDawnDestroyedFleet", pdDeadList);
 
         return tag;
     }
@@ -586,11 +634,15 @@ public final class CampaignSavedData extends SavedData {
         }
 
         data.pendingDawnRestoreDay = Math.max(0, tag.getInt("pendingDawnRestoreDay"));
+        data.logisticsRollbackEpoch = tag.contains("logisticsRollbackEpoch") ? Math.max(1L, tag.getLong("logisticsRollbackEpoch")) : 1L;
         if (tag.contains("structureRegistryGz", Tag.TAG_BYTE_ARRAY)) {
             data.structureRegistry.loadCompressedBytes(tag.getByteArray("structureRegistryGz"));
         }
         if (tag.contains("fieldConstructionGz", Tag.TAG_BYTE_ARRAY)) {
             data.fieldConstructionStore.loadCompressedBytes(tag.getByteArray("fieldConstructionGz"));
+        }
+        if (tag.contains("logisticsStoreGz", Tag.TAG_BYTE_ARRAY)) {
+            data.logisticsStore.loadCompressedBytes(tag.getByteArray("logisticsStoreGz"));
         }
         data.trackedStructureDirtyCoords.clear();
         if (tag.contains("trackedDirtyCoords", Tag.TAG_LONG_ARRAY)) {
@@ -610,6 +662,15 @@ public final class CampaignSavedData extends SavedData {
         for (int i = 0; i < kitList.size(); i++) {
             try {
                 data.starterKitGranted.add(UUID.fromString(kitList.getString(i)));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+
+        data.postDawnDestroyedFleet.clear();
+        ListTag pdDeadList = tag.getList("postDawnDestroyedFleet", Tag.TAG_STRING);
+        for (int i = 0; i < pdDeadList.size(); i++) {
+            try {
+                data.postDawnDestroyedFleet.add(UUID.fromString(pdDeadList.getString(i)));
             } catch (IllegalArgumentException ignored) {
             }
         }

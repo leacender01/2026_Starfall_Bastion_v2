@@ -44,6 +44,15 @@ PURE_JAVA_SOURCES = [
     "com/starfall/bastion/core/DownedLogic.java",
     "com/starfall/bastion/core/RulePredicates.java",
     "com/starfall/bastion/core/SitePlanner.java",
+    "com/starfall/bastion/logistics/ConvoyKinematicsLogic.java",
+    "com/starfall/bastion/logistics/ConvoyManeuverPlanner.java",
+    "com/starfall/bastion/logistics/ConvoyRoadGraph.java",
+    "com/starfall/bastion/logistics/ConvoySplinePath.java",
+    "com/starfall/bastion/logistics/FleetPolicyLogic.java",
+    "com/starfall/bastion/logistics/HqAStarPlanner.java",
+    "com/starfall/bastion/logistics/LogisticsConfig.java",
+    "com/starfall/bastion/logistics/LogisticsStore.java",
+    "com/starfall/bastion/logistics/OutpostLogisticsLogic.java",
     "com/starfall/bastion/state/CampaignPhase.java",
     "com/starfall/bastion/state/CitadelAnchor.java",
     "com/starfall/bastion/state/DawnSnapshot.java",
@@ -129,7 +138,12 @@ def run_unit_tests(dump_overview_path: str | None = None) -> int:
             if rproc.stderr:
                 print(rproc.stderr.strip(), file=sys.stderr)
             return rproc.returncode
-        for main_cls in ("com.starfall.bastion.Phase0UnitTests", "com.starfall.bastion.Phase1UnitTests", "com.starfall.bastion.Phase2UnitTests"):
+        for main_cls in (
+            "com.starfall.bastion.Phase0UnitTests",
+            "com.starfall.bastion.Phase1UnitTests",
+            "com.starfall.bastion.Phase2UnitTests",
+            "com.starfall.bastion.Phase3UnitTests",
+        ):
             rproc = subprocess.run(
                 [java_exe, "-ea", "-cp", cp, main_cls],
                 capture_output=True,

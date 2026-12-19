@@ -4,6 +4,7 @@ import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.construction.FieldConstructionStore;
 import com.starfall.bastion.construction.HeavyCrateDeploymentService;
 import com.starfall.bastion.core.CoreCampaignManager;
+import com.starfall.bastion.logistics.SupplyConvoyManager;
 import com.starfall.bastion.registry.StarfallRegistry;
 import com.starfall.bastion.state.CampaignPhase;
 import com.starfall.bastion.state.CampaignSavedData;
@@ -244,6 +245,7 @@ public final class DawnStructureRestoreService {
                     fieldStore.toCompressedBytes(),
                     keepDays
             );
+            SupplyConvoyManager.captureDawn(overworld, data, dayNumber);
         } catch (Exception ignored) {
         }
         List<Long> persistedTracked = new ArrayList<>();
@@ -777,6 +779,7 @@ public final class DawnStructureRestoreService {
                         }
                     }
                     data.getFieldConstructionStore().removeGhostsDamagedAfterDay(dayNumber);
+                    SupplyConvoyManager.restoreDawn(server, ow, data, dayNumber);
                     POST_DAWN_DIRTY.clear();
                     POST_DAWN_ORIGINALS.clear();
                     data.clearPostDawnDirtyOriginals();

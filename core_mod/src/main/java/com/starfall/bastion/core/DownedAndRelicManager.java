@@ -1,6 +1,7 @@
 package com.starfall.bastion.core;
 
 import com.starfall.bastion.config.StarfallConfig;
+import com.starfall.bastion.logistics.PhysicalCargoCarryService;
 import com.starfall.bastion.network.SyncDownedStatePayload;
 import com.starfall.bastion.registry.StarfallRegistry;
 import com.starfall.bastion.state.CampaignPhase;
@@ -123,6 +124,7 @@ public final class DownedAndRelicManager {
         }
 
         if (event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+            PhysicalCargoCarryService.dropCarriedCrateSafe(sp, "死亡原地安全卸下貨箱");
             if (data.getDownedLogic().clearDowned(uuid) != null) {
                 data.setDirty();
                 syncAllClients(server, data);
@@ -131,6 +133,7 @@ public final class DownedAndRelicManager {
             return;
         }
 
+        PhysicalCargoCarryService.dropCarriedCrateSafe(sp, "重傷倒地原地安全卸下貨箱");
         event.setCanceled(true);
         if (sp.isPassenger()) {
             sp.stopRiding();

@@ -2,7 +2,15 @@
   "replace": false,
   "values": [
     {
+      "id": "starfall_bastion:raw_ore_crate",
+      "required": false
+    },
+    {
       "id": "starfall_bastion:refined_alloy_crate",
+      "required": false
+    },
+    {
+      "id": "starfall_bastion:upkeep_supply_crate",
       "required": false
     },
     {
@@ -15,6 +23,10 @@
     },
     {
       "id": "starfall_bastion:foxhole_crate",
+      "required": false
+    },
+    {
+      "id": "starfall_bastion:bunker_crate",
       "required": false
     },
     {

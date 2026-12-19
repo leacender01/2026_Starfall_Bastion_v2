@@ -8,6 +8,7 @@ import com.starfall.bastion.building.SlicedBuildScheduler;
 import com.starfall.bastion.building.StructureRegistry;
 import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.core.CoreCampaignManager;
+import com.starfall.bastion.logistics.SupplyConvoyManager;
 import com.starfall.bastion.network.C2SHammerModePayload;
 import com.starfall.bastion.network.S2CDamagedGhostsPayload;
 import com.starfall.bastion.network.S2CHammerStatePayload;
@@ -101,6 +102,10 @@ public final class RepairHammerService {
         if (player == null || player.server == null) return;
         ServerLevel ow = player.server.overworld();
         CampaignSavedData data = CampaignSavedData.get(ow);
+        if (com.starfall.bastion.logistics.PhysicalCargoCarryService.isCarryingCrate(data, player.getUUID())) {
+            player.displayClientMessage(Component.literal("§c[雙手抱箱] §f搬運貨箱期間無法操作建築槌，請先放下或裝車！"), true);
+            return;
+        }
         FieldConstructionStore store = data.getFieldConstructionStore();
         FieldConstructionStore.HammerPlayerState st = store.getOrCreateHammerState(player.getUUID());
         ConstructionConfig cfg = StarfallConfig.get().construction();
@@ -776,6 +781,7 @@ public final class RepairHammerService {
             store.removeGhostAt(g.x(), g.y(), g.z());
         }
         ChunkSectionBatchWriter.applyBatch(ow, edits, 0, edits.size(), Long.MAX_VALUE, bCfg);
+        SupplyConvoyManager.bumpRoadGraphRevision();
         data.setDirty();
         if (sp != null) {
             syncNearbyGhostsToPlayer(data, sp);
@@ -1298,6 +1304,7 @@ public final class RepairHammerService {
                     StructureRegistry.ConstructionMode.INSTANT_SLICED,
                     edits.size(), Math.max(1, edits.size()), true, day, List.copyOf(centerline), roadWidth
             ));
+            SupplyConvoyManager.bumpRoadGraphRevision();
         }
 
         store.putSite(new FieldConstructionStore.FieldSiteRecord(

@@ -8,13 +8,13 @@
 2. **純 Java 單軌核心**：
    - 徹底移除 `kubejs`、`rhino`、`lootjs`、`playerrevive`（保留 `creativecore` 供 `ambientsounds` 依賴），底包為 **112 第三方模組 + 1 支純 Java 核心模組（共 113 模組）**。
    - 外部熱重載設定存於 `config/starfall/*.json`，提供 `/starfall reload` 秒級熱重載。
-   - 玩家安裝包與本機正式服（`D:\server_v2`，Port `25565`，永不自動啟動）於 Phase 0 一次接通。
+   - 玩家安裝包與本機正式服於 Phase 0 一次接通；每次完成修改與驗證後，自動透過 `tools/deploy_live_server.ps1 -Confirm -Local`（讀取 `tools/local_deploy_targets.json`）一併部署至 `D:\server_v2`（Port `25565`，永不自動啟動）與本機 Prism 實例 `2026_Starfall_Bastion_v2`（保留玩家個人設定與地圖標記）。
 
 ## 二、單線推進階段表（嚴禁跨階段同時施工，每階段獨立開新對話）
 - [x] **Phase 0｜新 Git、安裝包管線、核心存檔與生死帳本**：初始化新專案與新 Git Repo、打通玩家安裝包匯出與正式服部署腳本、1 秒純 Java 單元快測框架；實作強型別 `CampaignSavedData`、最小化選址定錨開局、核心暫停與黎明快照回溯、純 Java 倒地救援／散兵坑遺物箱復活、三資源帳本、關閉原版一般動物生成。
 - [x] **Phase 1｜建築系統重製**：Java 極速施工與整地引擎、外部藍圖載入器、空間邊界／掛載點註冊表 `StructureRegistry`，完成主基地（平原／山地／海基＋四向門＋槽位）、前哨站、敵主堡與多級道路網無感生成。
 - [x] **Phase 2｜快速建造系統重製**：180m 戰線走廊判定、建築槌／維修槌（全息預覽、拉線築牆、受損虛影修復、支路鋪設、長按回收、載具翻正）、工兵鏟／斧與重貨箱（散兵坑／重機槍／野戰砲）架設。
-- [ ] **Phase 3｜露天礦脈與純 Java 補給車隊**：R1/R2/R3 鑽礦機出箱、雙手搬箱、玩家車隊管理，移入純 Java 單軌版補給車隊（基地 A* 避障過門、斷路繞道與掉頭、哨站排隊上下貨動畫、3D 貨箱顯示、後座機槍位）。
+- [x] **Phase 3｜戰線哨站產礦、基地精煉、實體貨箱與純 Java 補給車隊**：取消野外鑽機改為全戰線友方前哨依階級（T1–T5）固定週期產出原礦貨箱（純度倍增）→ 運回 HQ 物流中心碼頭定時精煉入池 → 消耗物資備妥維護補給箱送回前哨（斷補停產）；實作雙手搬運、全重箱飛行載具禁運、全隊共用玩家車隊上限與脫戰拖吊（載貨禁拖）、以及純 Java 單軌補給車隊（12–16 輛共用池＋視距外虛擬巡航、HQ 2D A* 避障過門、斷路／MINE_SPUR_ROAD 繞行與倒車／三點調頭、哨站排隊上下貨動畫、3D 車斗貨箱 `[0..4]`、Seat 2 玩家機槍位、冷重啟與黎明快照回溯）。
 - [ ] **Phase 4｜基地電網、護盾雷區與自動化砲塔網**：發電廠負載與跳電備援、系統端現代軍工 CBC 防空／平射砲塔、TaCZ 砲塔供彈網、MFFS 友軍穿行護盾、智能雷區、B1 AE2 倉儲與停機坪。
 - [ ] **Phase 5｜隨從衛隊重製＋基地商人與職業裝備**：單兵戰術 AI（六兵種、跟隨／駐守／掩體射擊／換彈／過門不卡／主動讓車／倒地救援／召回）＋五大商人 NPC 與職業背包／智慧補彈商店。
 - [ ] **Phase 6｜AI 團戰重做＋天候災害與三棲夜襲**：離子風暴／酸雨／血月迫擊砲與破障工兵、海陸空三棲夜襲；重做友軍兵營小隊 vs 敵軍戰術小隊大規模團戰（編隊、掩體推進拉扯、集火包抄、前哨奪取與反撲、白日合約）。
@@ -44,3 +44,14 @@
 - **外部設定、藍圖與測試資產**：`config/starfall/construction.json`、`config/starfall/blueprints/json/{field_foxhole,field_fort_bunker,field_mg_pit,field_artillery_pit}.json`、`Phase2UnitTests.java`、`tests_e2e/run_phase2_probe.py`。
 - **Phase 3 接軌重點**：`MINE_SPUR_ROAD` 連通延展 180m 走廊與路面上方築牆共容、`FieldConstructionStore` ＋ `DawnDiffCodec`（SFD3）持久化與 `core_zero` 黎明復原邊界；`config/starfall/spawns.json` 的 `suppressHostileMonsters` 暫維持 `true` 供 Phase 3 露天採礦與補給車隊開發測試（後續評估自研敵人 AI 替代原版／怪物模組）。
 - **驗證紀錄**：`193` 項 Phase 0 + `8,052,765` 項 Phase 1 + `240` 項 Phase 2 純 Java 單元測試全通過；Phase 2（4/4，含 `slopedRoads=ok, wallOnRoad=ok`、`mountain`、`sea`）、Phase 1（4/4）、Phase 0（4/4）隔離探針全數 `ok=True, bad_lines=0`；`R1–R11` 盲測審查收斂至 `0 CRITICAL / 0 HIGH`，本機 `D:\server_v2` 與 Prism 實例實測由使用者驗收確認。
+
+### Phase 3 (`v0.4.0-phase3`)
+- **新增與核心模組 (`com.starfall.bastion.logistics.*`、`mixin.*`、`client.*`、`network.*`)**：`LogisticsConfig`、`LogisticsStore`、`OutpostLogisticsLogic`、`FleetPolicyLogic`、`PlayerFleetService`、`PhysicalCargoCarryService`、`RawOreCrateBlockEntity`、`HqAStarPlanner`、`ConvoyRoadGraph`、`ConvoySplinePath`、`ConvoyKinematicsLogic`、`ConvoyManeuverPlanner`、`ConvoyVehicleAccess`、`VehicleHooks`、`SupplyConvoyManager`、`Phase3WorldSelftest`，以及 `mixin.{SuperbWarfareVehicleMixin, SuperbWarfareInventoryToolMixin, VehicleMotionUtilsMixin}`、`client.{LogisticsCarryAndCargoRenderer, StarfallLogisticsClientState}` 與 `network.{S2CCarryStatePayload, S2CVehicleCargoPayload}`。
+- **外部設定、資產與測試**：`config/starfall/logistics.json`、`raw_ore_crate` / `upkeep_supply_crate` 方塊與材質、`Phase3UnitTests.java`、`tests_e2e/run_phase3_probe.py`。
+- **HQ 路網、車隊與野外橋梁重構**：
+  - `TerrainSiteScanner` 納入 `120–225m` 外環高低差評分；`BuildingConfig` 收回溫和分階（`maxPlainsSlotDeltaY=4`、`maxMountainSlotDeltaY=10`）；`CompoundLayoutPlanner` 採地形權重 3D A*、跨路線路口 `dy=0` 等高、單一高度場柵格化並持久化城內道路 3D 中心線進 `StructureRegistry`（移除依賴區塊載入率的 `getOrScanHqRoadCells`）與整合 `ae2_logistics_center` 掉頭廣場。
+  - `SupplyConvoyManager` / `ConvoySplinePath` / `ConvoyKinematicsLogic`：錯峰單車出車、防疊車、平路直線加速衝刺與 C0 上坡／轉彎漸進減速、慢速 NPC 搬運節奏、AI 機槍無限彈藥、修復返程撞牆 `+8m` 前向拼接與四門總成本選門，並以 `SuperbWarfareVehicleMixin`（`priority=1500`）鎖回權威運動學座標防止外部 `VehicleWallGuardMixin` 橫向拉扯。
+  - 全體友軍 EasyNPC 駕駛載具雙端防踢防搶座（`interact`、`changeSeat`、`canAddPassenger`、`getEntityIndexOverride` 同步鎖定 2 號機槍位，AI 車隊一併封鎖 `IVehicleInteract`／撬棍／命名牌／`openMenu`）。
+  - `RoadNetworkPlanner`：跨水橋梁分級（`>=10` 格維持 3 格船隻淨空且平直等高、引道前移陸地；`<10` 格低矮平橋）、移除 T1 橋面重力方塊 `gravel`、修補 `bridge && isEdge && junction && isStep` 漏半磚與鋼梁、`BIT_SEAM_TANGENT=256` 對稱 48m 切塊裁切與 Stage C 逐點共面貼合。
+- **Phase 4 預留接點**：`OutpostLogisticsState.isStarved()` 降能／降防接點、全體友軍 EasyNPC 載具防踢護欄（預留護衛／巡邏載具）、`config/starfall/spawns.json` 暫維持 `suppressHostileMonsters: true`。
+- **驗證紀錄**：`193` 項 Phase 0 + `12,933,038` 項 Phase 1 + `240` 項 Phase 2 + `397` 項 Phase 3 純 Java 單元測試全通過（含全圖 48m 接縫 `<= 0.5`、零懸空重力方塊與真實 `VehicleEntity.interact`/`changeSeat` 回歸）；Phase 3（4/4）與 Phase 1（4/4）隔離世界探針全數 `ok=True, bad_lines=0`、零 Starfall Mixin 警告；`R1–R7` 盲測審查與 4 大系統重構收斂，且由使用者實玩驗收確認。
