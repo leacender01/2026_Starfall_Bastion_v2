@@ -2675,6 +2675,7 @@ public final class SupplyConvoyManager {
     private static void applyKinematicsToEntity(ServerLevel ow, Entity veh, LogisticsStore.ConvoyMissionRecord m, boolean reverse) {
         veh.setNoGravity(true);
         markConvoyControlled(veh, true);
+        m.reversing = reverse && Math.abs(m.currentSpeed) > 0.01;
         veh.setPos(m.x, m.y, m.z);
         veh.setYRot((float) m.headingYaw);
         float targetPitch = 0.0f;

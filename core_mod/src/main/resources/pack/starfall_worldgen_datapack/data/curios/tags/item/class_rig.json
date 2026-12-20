@@ -16,6 +16,14 @@
     {
       "id": "starfall_bastion:rig_heavy",
       "required": false
+    },
+    {
+      "id": "starfall_bastion:rig_at",
+      "required": false
+    },
+    {
+      "id": "starfall_bastion:rig_marksman",
+      "required": false
     }
   ]
 }

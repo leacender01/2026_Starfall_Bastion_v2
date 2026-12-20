@@ -2,5 +2,6 @@
   "size": 1,
   "order": 40,
   "render_toggle": true,
+  "drop_rule": "ALWAYS_KEEP",
   "icon": "starfall_bastion:item/rig_assault"
 }

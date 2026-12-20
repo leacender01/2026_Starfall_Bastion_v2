@@ -136,6 +136,7 @@ public final class LogisticsStore {
         public double z = 0.0;
         public double headingYaw = 0.0;
         public double currentSpeed = 0.0;
+        public transient boolean reversing = false;
         public double steerAngleDeg = 0.0;
 
         public final List<CargoItem> cargo = new ArrayList<>();

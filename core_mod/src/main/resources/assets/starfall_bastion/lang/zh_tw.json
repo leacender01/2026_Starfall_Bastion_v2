@@ -14,6 +14,8 @@
   "item.starfall_bastion.rig_sapper": "工兵破障工具背架",
   "item.starfall_bastion.rig_medic": "醫護兵緊急救援背架",
   "item.starfall_bastion.rig_heavy": "重裝兵彈藥供彈背架",
+  "item.starfall_bastion.rig_at": "反裝甲兵防爆戰術背架",
+  "item.starfall_bastion.rig_marksman": "精準射手輕裝偵察背架",
   "block.starfall_bastion.raw_ore_crate": "原礦貨箱",
   "block.starfall_bastion.refined_alloy_crate": "精煉合金貨箱",
   "block.starfall_bastion.upkeep_supply_crate": "哨站維護補給箱",

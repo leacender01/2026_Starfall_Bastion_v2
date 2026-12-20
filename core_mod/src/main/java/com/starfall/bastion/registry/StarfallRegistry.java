@@ -95,13 +95,29 @@ public final class StarfallRegistry {
     public static final DeferredItem<Item> NVG_GOGGLES = ITEMS.register("nvg_goggles",
             () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
     public static final DeferredItem<Item> RIG_ASSAULT = ITEMS.register("rig_assault",
-            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+            () -> new TooltipItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON),
+                    "§7突擊步槍兵戰術背架（Curios 兵種槽）",
+                    "§a移速 +8% | 護甲 +2 | 遠程對敵傷 +5%"));
     public static final DeferredItem<Item> RIG_SAPPER = ITEMS.register("rig_sapper",
-            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+            () -> new TooltipItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON),
+                    "§7前線工兵破障背架（Curios 兵種槽）",
+                    "§a護甲 +4 | 抗爆 +25% | 挖掘急迫 I"));
     public static final DeferredItem<Item> RIG_MEDIC = ITEMS.register("rig_medic",
-            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+            () -> new TooltipItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON),
+                    "§7戰地醫護救援背架（Curios 兵種槽）",
+                    "§a移速 +10% | 護甲 +2 | 救援隊友 +75%"));
     public static final DeferredItem<Item> RIG_HEAVY = ITEMS.register("rig_heavy",
-            () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+            () -> new TooltipItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON),
+                    "§7重裝火力供彈背架（Curios 兵種槽）",
+                    "§a護甲 +6 | 抗擊退 +45% | 抗爆 +15%"));
+    public static final DeferredItem<Item> RIG_AT = ITEMS.register("rig_at",
+            () -> new TooltipItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON),
+                    "§7反裝甲手防爆背架（Curios 兵種槽）",
+                    "§a護甲 +4 | 抗擊退 +25% | 抗爆 +45%"));
+    public static final DeferredItem<Item> RIG_MARKSMAN = ITEMS.register("rig_marksman",
+            () -> new TooltipItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON),
+                    "§7精準射手輕裝背架（Curios 兵種槽）",
+                    "§a移速 +12% | 護甲 +1 | 遠程對敵傷 +20%"));
     public static final DeferredItem<Item> SELF_REVIVE_INJECTOR = ITEMS.register("self_revive_injector",
             () -> new SelfReviveInjectorItem(new Item.Properties().stacksTo(4).rarity(Rarity.RARE)));
 
@@ -199,6 +215,8 @@ public final class StarfallRegistry {
                         output.accept(RIG_SAPPER.get());
                         output.accept(RIG_MEDIC.get());
                         output.accept(RIG_HEAVY.get());
+                        output.accept(RIG_AT.get());
+                        output.accept(RIG_MARKSMAN.get());
                     })
                     .build());
 

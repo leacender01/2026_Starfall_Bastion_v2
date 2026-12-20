@@ -34,6 +34,10 @@ PURE_JAVA_SOURCES = [
     "com/starfall/bastion/building/TerrainGrid.java",
     "com/starfall/bastion/building/TerrainSiteScanner.java",
     "com/starfall/bastion/building/WorldLayoutPlanner.java",
+    "com/starfall/bastion/companion/CompanionAndMerchantStore.java",
+    "com/starfall/bastion/companion/CompanionConfig.java",
+    "com/starfall/bastion/companion/CompanionTacticsLogic.java",
+    "com/starfall/bastion/companion/MerchantConfig.java",
     "com/starfall/bastion/config/StarfallConfig.java",
     "com/starfall/bastion/construction/ConstructionConfig.java",
     "com/starfall/bastion/construction/ConstructionLedgerLogic.java",
@@ -148,6 +152,7 @@ def run_unit_tests(dump_overview_path: str | None = None) -> int:
             "com.starfall.bastion.Phase2UnitTests",
             "com.starfall.bastion.Phase3UnitTests",
             "com.starfall.bastion.Phase4UnitTests",
+            "com.starfall.bastion.Phase5UnitTests",
         ):
             rproc = subprocess.run(
                 [java_exe, "-ea", "-cp", cp, main_cls],

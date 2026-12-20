@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.6.0 (Phase 5)
+- 完成 **六兵種單兵戰術隨從衛隊**（`CompanionConfig`、`CompanionTacticsLogic`、`CompanionAiService`、`config/starfall/companions.json`）：以 EasyNPC 人形實體驅動真實 TaCZ `EntityKineticBullet` 實彈射擊（`rifleman` / `sapper` / `heavy` / `medic` / `marksman` / `at`；補齊 `headShot` 倍率、重力下墜提前量與 `PartEntity` 解包），獨立個人小隊上限（隨 `barracks_quarters` T0→T5 成長為 2→3→4→5→6→6，全服硬上限 24＋分片 `< 3ms/tick`）；支援掩體射擊／真實換彈、四向城門與 MFFS 護盾穿行、主動禮讓補給車隊（對接 `ConvoyMissionRecord` 真實車速／朝向與倒車扇形）、倒地玩家救援（醫療兵 5s 半血優先／他兵 10s 應急）、AT 安全球形濺射（含直擊非 `LivingEntity` `VehicleEntity`、零友傷零方塊破壞）、飛行載具跟隨傳送豁免與右鍵／Shift+右鍵控制（全面封鎖 EasyNPC 原生設定頁）。
+- 完成 **五大基地專職商人 NPC 與三資源原子扣款分流**（`MerchantConfig`、`BaseMerchantService`、`config/starfall/merchants.json`）：依 HQ 內環設施門側安全區（避開 2m 道路網與流體）配置 `gunsmith`、`quartermaster`、`barracks_officer`、`medic_officer`、`vehicle_engineer`（無敵、防推歸位、零掉落、右鍵輸出 `ClickEvent` 選單）；嚴格分流個人軍火／隨從／補給僅扣個人信用幣，基地共用物資／砲塔／載具採個人優先＋公庫補足，並保留定翼噴射機封鎖（`BLOCK_ENTITY_DATA`）、全隊載具上限與滿血 0 費治療。
+- 完成 **六職業 Curios 戰術背架與智慧一鍵補彈／補板**（`ClassLoadoutAndRefillService`、`rig_at` / `rig_marksman` 新資產與 `data/curios/curios/slots/class_rig.json` `"drop_rule": "ALWAYS_KEEP"`）：提供六職業差異化被動（醫療加速救援、重裝抗擊退、工兵急迫等），不增設第二層背包以完整保護 Phase 3 雙手搬運重箱規則；`/starfall shop refill` 透過 TaCZ `IGun` + `TimelessAPI` 依實際缺額與逐格剩餘容量（`headroom`）差額計費並以 `Inventory.save/load` 快照杜絕半套扣款與刷物。
+- 完成 **持久化、黎明回溯與 20-TPS 最佳化**（`CompanionAndMerchantStore`、`CompanionAndMerchantManager`、`DawnDiffCodec` `day_<N>_phase5.bin`）：冷重啟依 UUID 原地認領零重複／零幽靈 NPC，接入 `DawnStructureRestoreService` 於 `core_zero` 完整回溯隨從編制／未載入 `needsRespawn` 座標與線上玩家職業背架；新增 `ensureAllMerchantsFast` / `rebindOrRespawnLoadedFast` 錯峰快路徑與 O(#convoys) UUID 查車，實戰 20 穩態戰鬥幀耗時 `< 3.0ms/tick`。
+
 ## v0.5.0 (Phase 4)
 - 完成 **基地電網、備援電池與全網跳電系統**（`PowerGridLogic`、`DefenseConfig`、`DefenseStore`、`DefenseManager`、`config/starfall/defense.json`）：定義 `reactor_plant` T0–T5 供電曲線（120/300/600/1200/2500/5000 kW + 外環 `S6` 變電所 +100 kW），過載先消耗備援電池，耗盡或天災觸發全網一次性跳電（MFFS/CBC/TaCZ/AE2/停機坪同步離線，核心與基礎照明保留），支援 `/starfall power shed|reboot|battery|blackout` 降載合閘、穩壓與天災雙軌復電，並接軌 Phase 3 的 `OutpostLogisticsState.isStarved()` 斷補接點。
 - 完成 **系統端現代軍工 CBC 防空／平射多方塊砲塔網**（`CbcTurretService`）：綁定 `HQ_BASTION` 稜堡頂部（T1+ 平射 AG、T2+ 防空 AA，依階級縮放座數／射程／DPS），程式組裝真實 `CannonMountBlockEntity`（含 Watchdog 指數退避自動復原、零友傷零地形毀損曳光彈幕），嚴格封鎖生存端對 `create:*` / `createbigcannons:*` / `ritchiesprojectilelib:*` 的取得／互動／破壞／活塞／爆炸並強制零掉落，且於降階／重載時強制執行上限與 T0 門檻。

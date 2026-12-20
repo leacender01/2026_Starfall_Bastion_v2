@@ -389,9 +389,10 @@ public final class DownedAndRelicManager {
             return;
         }
 
-        // 0-cost teammate revive (5 steps / 5s)
-        float step = 1.0f / Math.max(1.0f, (float) StarfallConfig.get().core().reviveDurationSeconds());
-        boolean done = advanceReviveStep(server, data, wounded, step);
+        // 0-cost teammate revive (5 steps / 5s, boosted by Medic class rig)
+        float revMult = com.starfall.bastion.companion.ClassLoadoutAndRefillService.getReviveSpeedMultiplier(rescuer);
+        float step = (1.0f / Math.max(1.0f, (float) StarfallConfig.get().core().reviveDurationSeconds())) * revMult;
+        boolean done = advanceReviveStep(server, data, wounded, step, 6.0f);
         if (done) {
             rescuer.sendSystemMessage(Component.literal("§a[救援成功] §f已拉起隊友 " + wounded.getScoreboardName() + "！"));
         } else {
@@ -405,23 +406,28 @@ public final class DownedAndRelicManager {
      * Public Phase 5 AI Medic hook: advances downed revive progress at zero credit cost.
      */
     public static boolean aiMedicReviveStep(ServerPlayer downed, float step) {
+        return aiMedicReviveStep(downed, step, 6.0f);
+    }
+
+    public static boolean aiMedicReviveStep(ServerPlayer downed, float step, float targetHp) {
         if (downed == null || downed.level().isClientSide()) return false;
         MinecraftServer server = downed.getServer();
         if (server == null) return false;
         CampaignSavedData data = CampaignSavedData.get(server.overworld());
-        return advanceReviveStep(server, data, downed, step);
+        return advanceReviveStep(server, data, downed, step, targetHp);
     }
 
     private static boolean advanceReviveStep(
             MinecraftServer server,
             CampaignSavedData data,
             ServerPlayer wounded,
-            float step
+            float step,
+            float targetHp
     ) {
         boolean revived = data.getDownedLogic().advanceRevive(wounded.getUUID(), step);
         data.setDirty();
         if (revived) {
-            completeRevive(server, data, wounded, 6.0f);
+            completeRevive(server, data, wounded, targetHp);
             return true;
         }
         return false;

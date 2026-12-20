@@ -14,6 +14,8 @@
   "item.starfall_bastion.rig_sapper": "Sapper Breaching Rig",
   "item.starfall_bastion.rig_medic": "Medic Trauma Rig",
   "item.starfall_bastion.rig_heavy": "Heavy Munitions Rig",
+  "item.starfall_bastion.rig_at": "Anti-Armor Blast Rig",
+  "item.starfall_bastion.rig_marksman": "Marksman Recon Rig",
   "block.starfall_bastion.raw_ore_crate": "Raw Ore Crate",
   "block.starfall_bastion.refined_alloy_crate": "Refined Alloy Crate",
   "block.starfall_bastion.upkeep_supply_crate": "Outpost Upkeep Supply Crate",

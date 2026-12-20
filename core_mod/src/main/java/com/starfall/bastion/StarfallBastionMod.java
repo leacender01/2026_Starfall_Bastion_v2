@@ -8,6 +8,10 @@ import com.starfall.bastion.client.StarfallConstructionClientState;
 import com.starfall.bastion.client.StarfallDownedClientState;
 import com.starfall.bastion.client.StarfallLogisticsClientState;
 import com.starfall.bastion.command.StarfallCommands;
+import com.starfall.bastion.companion.BaseMerchantService;
+import com.starfall.bastion.companion.ClassLoadoutAndRefillService;
+import com.starfall.bastion.companion.CompanionAiService;
+import com.starfall.bastion.companion.CompanionAndMerchantManager;
 import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.construction.CorridorEnforcementHandler;
 import com.starfall.bastion.construction.HeavyCrateDeploymentService;
@@ -190,6 +194,33 @@ public final class StarfallBastionMod {
         gameBus.addListener(EventPriority.HIGH, Ae2AndHelipadService::onRightClickBlock);
         gameBus.addListener(EventPriority.HIGH, Ae2AndHelipadService::onExplosionDetonate);
         gameBus.addListener(EventPriority.HIGH, Ae2AndHelipadService::onPistonPre);
+
+        // Phase 5: Single-soldier tactical companions, 5 base specialist merchants, 6 class rigs & smart refill
+        gameBus.addListener(EventPriority.LOWEST, CompanionAndMerchantManager::onServerStarted);
+        gameBus.addListener(CompanionAndMerchantManager::onServerStopping);
+        gameBus.addListener(CompanionAndMerchantManager::onServerTickPost);
+        gameBus.addListener(EventPriority.HIGH, CompanionAndMerchantManager::onEntityJoinLevel);
+        gameBus.addListener(ClassLoadoutAndRefillService::onPlayerLoggedIn);
+        gameBus.addListener(ClassLoadoutAndRefillService::onPlayerRespawn);
+        gameBus.addListener(EventPriority.HIGH, ClassLoadoutAndRefillService::onLivingDamagePre);
+        gameBus.addListener(EventPriority.HIGHEST, CompanionAiService::onEntityInteract);
+        gameBus.addListener(EventPriority.HIGHEST, CompanionAiService::onEntityInteractSpecific);
+        gameBus.addListener(EventPriority.HIGHEST, CompanionAiService::onAttackEntity);
+        gameBus.addListener(EventPriority.HIGHEST, CompanionAiService::onLivingDamagePre);
+        gameBus.addListener(EventPriority.HIGHEST, CompanionAiService::onEntityHurtByGunPre);
+        gameBus.addListener(EventPriority.LOW, CompanionAiService::onEntityHurtByGunPreVehicleSplash);
+        gameBus.addListener(EventPriority.HIGH, CompanionAiService::onEntityHurtByGunPost);
+        gameBus.addListener(EventPriority.HIGH, CompanionAiService::onEntityKillByGun);
+        gameBus.addListener(EventPriority.HIGH, CompanionAiService::onAmmoHitBlock);
+        gameBus.addListener(EventPriority.HIGHEST, CompanionAiService::onLivingDrops);
+        gameBus.addListener(EventPriority.HIGH, CompanionAiService::onLivingDeath);
+        gameBus.addListener(EventPriority.HIGH, CompanionAiService::onProjectileImpact);
+        gameBus.addListener(EventPriority.HIGH, CompanionAiService::onExplosionDetonate);
+        gameBus.addListener(EventPriority.HIGHEST, BaseMerchantService::onEntityInteract);
+        gameBus.addListener(EventPriority.HIGHEST, BaseMerchantService::onEntityInteractSpecific);
+        gameBus.addListener(EventPriority.HIGHEST, BaseMerchantService::onAttackEntity);
+        gameBus.addListener(EventPriority.HIGHEST, BaseMerchantService::onLivingDamagePre);
+        gameBus.addListener(EventPriority.HIGHEST, BaseMerchantService::onLivingDrops);
 
         gameBus.addListener(DownedAndRelicManager::onServerStarted);
         gameBus.addListener(DownedAndRelicManager::onPlayerLoggedIn);

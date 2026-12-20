@@ -1,6 +1,7 @@
 package com.starfall.bastion.state;
 
 import com.starfall.bastion.building.StructureRegistry;
+import com.starfall.bastion.companion.CompanionAndMerchantStore;
 import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.construction.FieldConstructionStore;
 import com.starfall.bastion.core.DownedLogic;
@@ -63,6 +64,7 @@ public final class CampaignSavedData extends SavedData {
     private final FieldConstructionStore fieldConstructionStore = new FieldConstructionStore();
     private final LogisticsStore logisticsStore = new LogisticsStore();
     private final DefenseStore defenseStore = new DefenseStore();
+    private final CompanionAndMerchantStore companionStore = new CompanionAndMerchantStore();
     private int pendingDawnRestoreDay = 0;
     private long logisticsRollbackEpoch = 1L;
     private final java.util.Set<Long> trackedStructureDirtyCoords = new java.util.LinkedHashSet<>();
@@ -254,6 +256,10 @@ public final class CampaignSavedData extends SavedData {
 
     public DefenseStore getDefenseStore() {
         return defenseStore;
+    }
+
+    public CompanionAndMerchantStore getCompanionStore() {
+        return companionStore;
     }
 
     public int getPendingDawnRestoreDay() {
@@ -481,6 +487,7 @@ public final class CampaignSavedData extends SavedData {
         tag.putByteArray("fieldConstructionGz", fieldConstructionStore.toCompressedBytes());
         tag.putByteArray("logisticsStoreGz", logisticsStore.toCompressedBytes());
         tag.putByteArray("defenseStoreGz", defenseStore.toCompressedBytes());
+        tag.putByteArray("companionStoreGz", companionStore.toCompressedBytes());
         tag.putLongArray("trackedDirtyCoords", trackedStructureDirtyCoords.stream().mapToLong(Long::longValue).toArray());
         ListTag pdList = new ListTag();
         for (Map.Entry<Long, String> e : postDawnDirtyOriginals.entrySet()) {
@@ -653,6 +660,9 @@ public final class CampaignSavedData extends SavedData {
         }
         if (tag.contains("defenseStoreGz", Tag.TAG_BYTE_ARRAY)) {
             data.defenseStore.loadCompressedBytes(tag.getByteArray("defenseStoreGz"));
+        }
+        if (tag.contains("companionStoreGz", Tag.TAG_BYTE_ARRAY)) {
+            data.companionStore.loadCompressedBytes(tag.getByteArray("companionStoreGz"));
         }
         data.trackedStructureDirtyCoords.clear();
         if (tag.contains("trackedDirtyCoords", Tag.TAG_LONG_ARRAY)) {

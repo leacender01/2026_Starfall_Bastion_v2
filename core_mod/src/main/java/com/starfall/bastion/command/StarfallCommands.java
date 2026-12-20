@@ -12,6 +12,14 @@ import com.starfall.bastion.building.BuildingEngineManager;
 import com.starfall.bastion.building.NbtBlueprintCache;
 import com.starfall.bastion.building.Phase1WorldSelftest;
 import com.starfall.bastion.building.StructureRegistry;
+import com.starfall.bastion.companion.BaseMerchantService;
+import com.starfall.bastion.companion.ClassLoadoutAndRefillService;
+import com.starfall.bastion.companion.CompanionAiService;
+import com.starfall.bastion.companion.CompanionAndMerchantManager;
+import com.starfall.bastion.companion.CompanionAndMerchantStore;
+import com.starfall.bastion.companion.CompanionConfig;
+import com.starfall.bastion.companion.MerchantConfig;
+import com.starfall.bastion.companion.Phase5WorldSelftest;
 import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.construction.FrontlineCorridorLogic;
 import com.starfall.bastion.construction.Phase2WorldSelftest;
@@ -237,7 +245,50 @@ public final class StarfallCommands {
                                 .then(Commands.literal("phase4")
                                         .executes(ctx -> Phase4WorldSelftest.start(ctx.getSource(), "plains_part1"))
                                         .then(Commands.argument("stage", StringArgumentType.word())
-                                                .executes(ctx -> Phase4WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage"))))))
+                                                .executes(ctx -> Phase4WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage")))))
+                                .then(Commands.literal("phase5")
+                                        .executes(ctx -> Phase5WorldSelftest.start(ctx.getSource(), "plains_part1"))
+                                        .then(Commands.argument("stage", StringArgumentType.word())
+                                                .executes(ctx -> Phase5WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage"))))))
+                        .then(Commands.literal("guard")
+                                .executes(ctx -> cmdGuardStatus(ctx.getSource()))
+                                .then(Commands.literal("status").executes(ctx -> cmdGuardStatus(ctx.getSource())))
+                                .then(Commands.literal("hire")
+                                        .then(Commands.argument("role", StringArgumentType.word())
+                                                .executes(ctx -> cmdGuardHire(ctx.getSource(), StringArgumentType.getString(ctx, "role")))))
+                                .then(Commands.literal("dismiss")
+                                        .then(Commands.argument("target", StringArgumentType.word())
+                                                .executes(ctx -> cmdGuardDismiss(ctx.getSource(), StringArgumentType.getString(ctx, "target")))))
+                                .then(Commands.literal("follow").executes(ctx -> cmdGuardOrder(ctx.getSource(), CompanionAndMerchantStore.CompanionOrder.FOLLOW)))
+                                .then(Commands.literal("hold").executes(ctx -> cmdGuardOrder(ctx.getSource(), CompanionAndMerchantStore.CompanionOrder.HOLD)))
+                                .then(Commands.literal("recall").executes(ctx -> cmdGuardRecall(ctx.getSource())))
+                                .then(Commands.literal("transfer")
+                                        .then(Commands.argument("id", StringArgumentType.word())
+                                                .then(Commands.argument("player", EntityArgument.player())
+                                                        .executes(ctx -> cmdGuardTransfer(
+                                                                ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "id"),
+                                                                EntityArgument.getPlayer(ctx, "player")))))))
+                        .then(Commands.literal("shop")
+                                .executes(ctx -> cmdShopList(ctx.getSource(), "gunsmith"))
+                                .then(Commands.literal("list")
+                                        .then(Commands.argument("merchant", StringArgumentType.word())
+                                                .executes(ctx -> cmdShopList(ctx.getSource(), StringArgumentType.getString(ctx, "merchant")))))
+                                .then(Commands.literal("buy")
+                                        .then(Commands.argument("merchant", StringArgumentType.word())
+                                                .then(Commands.argument("offer", StringArgumentType.word())
+                                                        .executes(ctx -> cmdShopBuy(
+                                                                ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "merchant"),
+                                                                StringArgumentType.getString(ctx, "offer"))))))
+                                .then(Commands.literal("refill").executes(ctx -> cmdShopRefill(ctx.getSource())))
+                                .then(Commands.literal("heal").executes(ctx -> cmdShopHeal(ctx.getSource()))))
+                        .then(Commands.literal("class")
+                                .executes(ctx -> cmdClassStatus(ctx.getSource()))
+                                .then(Commands.literal("list").executes(ctx -> cmdClassList(ctx.getSource())))
+                                .then(Commands.literal("status").executes(ctx -> cmdClassStatus(ctx.getSource())))
+                                .then(Commands.argument("classId", StringArgumentType.word())
+                                        .executes(ctx -> cmdClassSwitch(ctx.getSource(), StringArgumentType.getString(ctx, "classId")))))
                         .then(Commands.literal("power")
                                 .executes(ctx -> cmdPowerStatus(ctx.getSource()))
                                 .then(Commands.literal("status").executes(ctx -> cmdPowerStatus(ctx.getSource())))
@@ -394,6 +445,7 @@ public final class StarfallCommands {
         int removed = RecipeFilterService.reapplyOnConfigReload(srv);
         SupplyConvoyManager.onConfigReloaded();
         DefenseManager.onConfigReloaded(srv);
+        CompanionAndMerchantManager.onConfigReloaded(srv);
         if (com.starfall.bastion.core.SpawnSuppressionHandler.isSuppressingHostileMonsters()) {
             com.starfall.bastion.core.SpawnSuppressionHandler.purgeHostileMobs(srv.overworld());
         }
@@ -772,6 +824,7 @@ public final class StarfallCommands {
         Phase2WorldSelftest.onServerTickPost(event);
         Phase3WorldSelftest.onServerTickPost(event);
         Phase4WorldSelftest.onServerTickPost(event);
+        Phase5WorldSelftest.onServerTickPost(event);
         PendingPart1 p = pendingPart1;
         if (p == null) return;
         MinecraftServer srv = event.getServer();
@@ -2130,5 +2183,184 @@ public final class StarfallCommands {
                 h.online, h.padX, h.padY, h.padZ, h.totalRefuels, h.totalRepairs, h.totalRearms, h.totalCreditsCharged, h.insufficientFundsSkips
         )), false);
         return 1;
+    }
+
+    // --- Phase 5 Commands: /starfall guard | shop | class ---
+
+    private static int cmdGuardStatus(CommandSourceStack src) {
+        CampaignSavedData data = CampaignSavedData.get(src.getServer().overworld());
+        CompanionAndMerchantStore store = data.getCompanionStore();
+        CompanionConfig cfg = StarfallConfig.get().companions();
+        StructureRegistry.StructureEntry br = data.getStructureRegistry().findBySlot("barracks_quarters");
+        int tier = br != null ? br.tier() : 0;
+        int cap = cfg.perPlayerCap(tier);
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendSuccess(() -> Component.literal(String.format(
+                    "§b[隨從衛隊] §f全服存活: %d/%d | 兵營階級: T%d (每人上限 %d) | tickMs=%.3f",
+                    store.countAliveGlobal(), cfg.globalMaxCompanions(), tier, cap, CompanionAndMerchantManager.getLastTickMs()
+            )), false);
+            return 1;
+        }
+        List<CompanionAndMerchantStore.CompanionRecord> owned = store.listCompanionsByOwner(sp.getUUID());
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[個人隨從編制] §f%d/%d 名（全服 %d/%d | 兵營 T%d）",
+                owned.size(), cap, store.countAliveGlobal(), cfg.globalMaxCompanions(), tier
+        )), false);
+        for (CompanionAndMerchantStore.CompanionRecord r : owned) {
+            CompanionConfig.RoleDef rd = cfg.role(r.roleId);
+            src.sendSuccess(() -> Component.literal(String.format(
+                    "§7- [%s] %s | 指令:%s | FSM:%s | HP:%.0f/%.0f | 彈匣:%d/%d",
+                    r.id, rd != null ? rd.label() : r.roleId, r.order.name(), r.fsmState.name(),
+                    r.hp, r.maxHp, r.ammoInMag, rd != null ? rd.magSize() : 30
+            )), false);
+        }
+        return 1;
+    }
+
+    private static int cmdGuardHire(CommandSourceStack src, String role) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendFailure(Component.literal("§c僅玩家可招募隨從。"));
+            return 0;
+        }
+        CoreCampaignManager.ActionResult res = CompanionAiService.hireCompanion(sp, role);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdGuardDismiss(CommandSourceStack src, String target) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendFailure(Component.literal("§c僅玩家可遣散隨從。"));
+            return 0;
+        }
+        CoreCampaignManager.ActionResult res = CompanionAiService.dismissCompanion(sp, target);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdGuardOrder(CommandSourceStack src, CompanionAndMerchantStore.CompanionOrder order) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendFailure(Component.literal("§c僅玩家可下達隨從指令。"));
+            return 0;
+        }
+        CoreCampaignManager.ActionResult res = CompanionAiService.setOwnerOrder(sp, order);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdGuardRecall(CommandSourceStack src) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendFailure(Component.literal("§c僅玩家可召回隨從。"));
+            return 0;
+        }
+        CoreCampaignManager.ActionResult res = CompanionAiService.recallOwnerSquad(sp, false);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdGuardTransfer(CommandSourceStack src, String id, ServerPlayer target) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendFailure(Component.literal("§c僅玩家可移交隨從。"));
+            return 0;
+        }
+        CoreCampaignManager.ActionResult res = CompanionAiService.transferCompanion(sp, id, target);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdShopList(CommandSourceStack src, String merchantId) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            MerchantConfig.MerchantDef m = StarfallConfig.get().merchants().merchant(merchantId);
+            if (m == null) {
+                src.sendFailure(Component.literal("§c未知商人：" + merchantId));
+                return 0;
+            }
+            src.sendSuccess(() -> Component.literal("§6[" + m.label() + "] §f商品數: " + m.offers().size()), false);
+            return 1;
+        }
+        BaseMerchantService.sendClickableMerchantMenu(sp, merchantId);
+        return 1;
+    }
+
+    private static int cmdShopBuy(CommandSourceStack src, String merchantId, String offerId) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendFailure(Component.literal("§c僅玩家可購買商品。"));
+            return 0;
+        }
+        CoreCampaignManager.ActionResult res = BaseMerchantService.executeBuy(sp, merchantId, offerId);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdShopRefill(CommandSourceStack src) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendFailure(Component.literal("§c僅玩家可使用智慧補彈。"));
+            return 0;
+        }
+        ClassLoadoutAndRefillService.RefillOutcome out = ClassLoadoutAndRefillService.executeSmartRefill(sp);
+        if (out.ok()) {
+            src.sendSuccess(() -> Component.literal("§a[智慧補給] §f" + out.message()), false);
+            return 1;
+        }
+        src.sendFailure(Component.literal("§c[智慧補給] §f" + out.message()));
+        return 0;
+    }
+
+    private static int cmdShopHeal(CommandSourceStack src) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendFailure(Component.literal("§c僅玩家可接受治療。"));
+            return 0;
+        }
+        CoreCampaignManager.ActionResult res = BaseMerchantService.executeMedbayHeal(sp);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdClassList(CommandSourceStack src) {
+        MerchantConfig mCfg = StarfallConfig.get().merchants();
+        src.sendSuccess(() -> Component.literal("§b[六大職業戰術背架] §f可切換職業："), false);
+        for (MerchantConfig.ClassRigDef d : mCfg.classes().values()) {
+            src.sendSuccess(() -> Component.literal(String.format(
+                    "§7- %s (%s) | 移速+%.0f%% 護甲+%.0f 抗擊退+%.0f%% 抗爆x%.2f 救援x%.2f 遠程x%.2f",
+                    d.classId(), d.label(), d.speedBonus() * 100.0, d.armorBonus(),
+                    d.knockbackResistance() * 100.0, d.blastDamageMult(), d.reviveSpeedMult(), d.rangedHostileDamageMult()
+            )), false);
+        }
+        return 1;
+    }
+
+    private static int cmdClassStatus(CommandSourceStack src) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            return cmdClassList(src);
+        }
+        String cid = ClassLoadoutAndRefillService.getCurrentClassId(sp);
+        MerchantConfig.ClassRigDef def = StarfallConfig.get().merchants().classRig(cid);
+        String rig = ClassLoadoutAndRefillService.readEquippedRigItemId(sp);
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[當前職業] §e%s §7(%s) | Curios 槽位: %s",
+                def != null ? def.label() : cid, cid, rig.isEmpty() ? "(未掛載)" : rig
+        )), false);
+        return 1;
+    }
+
+    private static int cmdClassSwitch(CommandSourceStack src, String classId) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendFailure(Component.literal("§c僅玩家可切換職業背架。"));
+            return 0;
+        }
+        CoreCampaignManager.ActionResult res = ClassLoadoutAndRefillService.switchClass(sp, classId, false);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
     }
 }

@@ -16,7 +16,7 @@
 - [x] **Phase 2｜快速建造系統重製**：180m 戰線走廊判定、建築槌／維修槌（全息預覽、拉線築牆、受損虛影修復、支路鋪設、長按回收、載具翻正）、工兵鏟／斧與重貨箱（散兵坑／重機槍／野戰砲）架設。
 - [x] **Phase 3｜戰線哨站產礦、基地精煉、實體貨箱與純 Java 補給車隊**：取消野外鑽機改為全戰線友方前哨依階級（T1–T5）固定週期產出原礦貨箱（純度倍增）→ 運回 HQ 物流中心碼頭定時精煉入池 → 消耗物資備妥維護補給箱送回前哨（斷補停產）；實作雙手搬運、全重箱飛行載具禁運、全隊共用玩家車隊上限與脫戰拖吊（載貨禁拖）、以及純 Java 單軌補給車隊（12–16 輛共用池＋視距外虛擬巡航、HQ 2D A* 避障過門、斷路／MINE_SPUR_ROAD 繞行與倒車／三點調頭、哨站排隊上下貨動畫、3D 車斗貨箱 `[0..4]`、Seat 2 玩家機槍位、冷重啟與黎明快照回溯）。
 - [x] **Phase 4｜基地電網、護盾雷區與自動化砲塔網**：發電廠負載與跳電備援、系統端現代軍工 CBC 防空／平射砲塔、TaCZ 砲塔供彈網、MFFS 友軍穿行護盾、智能雷區、B1 AE2 倉儲與停機坪。
-- [ ] **Phase 5｜隨從衛隊重製＋基地商人與職業裝備**：單兵戰術 AI（六兵種、跟隨／駐守／掩體射擊／換彈／過門不卡／主動讓車／倒地救援／召回）＋五大商人 NPC 與職業背包／智慧補彈商店。
+- [x] **Phase 5｜隨從衛隊重製＋基地商人與職業裝備**：單兵戰術 AI（六兵種、跟隨／駐守／掩體射擊／換彈／過門不卡／主動讓車／倒地救援／召回）＋五大商人 NPC 與職業背包／智慧補彈商店。
 - [ ] **Phase 6｜AI 團戰重做＋天候災害與三棲夜襲**：離子風暴／酸雨／血月迫擊砲與破障工兵、海陸空三棲夜襲；重做友軍兵營小隊 vs 敵軍戰術小隊大規模團戰（編隊、掩體推進拉扯、集火包抄、前哨奪取與反撲、白日合約）。
 - [ ] **Phase 7｜敵方異變主堡（Citadel）與雙路線終局**：800–1200m 敵主堡（240m 防空火網、雙層護盾塔、駐軍與多階段 Boss）、恆星巨砲／軌道船塢、雙結局（信標堅守 180s 引導 Tier 5 核彈夷平 或 正面破盾拆核心）與 MVP 結算。
 - [ ] **Phase 8｜無人機重製＋精簡版戰術空投／火力支援**：偵察標記無人機、3D 編隊護航戰鬥無人機、自動修繕無人機與主堡防空網互動；戰術手機／輪盤呼叫空投補給（避開基地內）、煙霧照明、火砲齊射與空降小隊。
@@ -62,3 +62,10 @@
 - **外部設定與測試資產**：`config/starfall/defense.json`、`Phase4UnitTests.java`、`tests_e2e/run_phase4_probe.py`。
 - **Phase 5 預留接點**：`DefenseTargetingLogic` 統一目標篩選 API（供 Phase 6 夜襲／空襲接軌）、`MffsAllyFilter` 敵主堡護盾區排除介面（供 Phase 7 接軌）、`config/starfall/spawns.json` 暫維持 `suppressHostileMonsters: true`（原生 GUI 與現場終端右鍵接線留待 Phase 10）。
 - **驗證紀錄**：`193` 項 Phase 0 + `12,918,225` 項 Phase 1（含山地哨站環道交界零 `>=2m` 斷崖回歸）+ `240` 項 Phase 2 + `397` 項 Phase 3 + `67` 項 Phase 4 純 Java 單元測試全通過；Phase 4 多地形隔離探針（4/4：`plains_part1`、`plains_part2_restart`、`mountain`、`sea`，含真實 SuperbWarfare 載具停機坪計費、`domeBaseRing=136` 與 `convoyGateClear=true`）與 Phase 3 迴歸探針（4/4）全數 `ok=True, bad_lines=0`；`R1–R9` 盲測審查收斂至 `0 CRITICAL / 0 HIGH`，實玩兩輪修補（小穹頂底環／車隊穿門與哨站環道高低差）通過並經使用者確認封版。
+
+### Phase 5 (`v0.6.0-phase5`)
+- **新增與核心模組 (`com.starfall.bastion.companion.*`)**：`CompanionConfig`、`MerchantConfig`、`CompanionAndMerchantStore`、`CompanionTacticsLogic`、`CompanionAiService`、`BaseMerchantService`、`ClassLoadoutAndRefillService`、`CompanionAndMerchantManager`、`Phase5WorldSelftest`。
+- **整合與關鍵修補**：`StarfallBastionMod`（補 `EntityHurtByGunEvent.Pre` LOW 優先級載具 AT 濺射、`EntityKillByGunEvent`、`AmmoHitBlockEvent`、`PlayerRespawnEvent`）、`StarfallCommands`（`/starfall guard|shop|class|reload|selftest phase5`）、`StarfallConfig`、`StarfallRegistry`（新增 `rig_at` / `rig_marksman`）、`CampaignSavedData`、`DawnDiffCodec`（`day_<N>_phase5.bin`）、`DawnStructureRestoreService`、`DownedAndRelicManager`（`aiMedicReviveStep` 與醫療背架救援加速）、`LogisticsStore` / `SupplyConvoyManager`（`transient boolean reversing` 與真實車速／朝向禮讓契約）；修正 `EntityInteractSpecific` 真實客戶端封包攔截與倒地副手自救針、`EntityKineticBullet.headShot` 倍率、`PartEntity` 解包、未載入 `needsRespawn` 黎明座標還原與錯峰快路徑最佳化。
+- **外部設定、資產與測試**：`config/starfall/{companions,merchants}.json`、`rig_at` / `rig_marksman` 模型貼圖語系、`data/curios/curios/slots/class_rig.json`（`"drop_rule": "ALWAYS_KEEP"`）、`data/curios/curios/entities/starfall_player.json`、`data/curios/tags/item/class_rig.json`、`Phase5UnitTests.java`、`tests_e2e/run_phase5_probe.py`。
+- **Phase 6 預留接點**：`CompanionAiService` / `CompanionAndMerchantStore` 單兵與個人編制接口、`MffsAllyFilter.isExplicitEnemy` 敵我分類契約、五大商人 `ClickEvent` 過渡選單（原生 GUI 留待 Phase 10）；`config/starfall/spawns.json` 暫維持 `suppressHostileMonsters: true`（待 Phase 6 開啟夜襲與大規模 AI 團戰）。
+- **驗證紀錄**：`193` 項 Phase 0 + `12,918,225` 項 Phase 1 + `240` 項 Phase 2 + `397` 項 Phase 3 + `67` 項 Phase 4 + `58` 項 Phase 5 純 Java 單元測試全通過；Phase 5（4/4，含真實飛行 TaCZ 子彈實戰擊殺 200-HP 目標、真實 `superbwarfare:truck` AT 濺射、未載入黎明回溯與 20 穩態戰鬥幀 `< 3.0ms/tick`）、Phase 4（4/4）與 Phase 3（4/4）隔離探針全數 `ok=True, bad_lines=0`；`R1–R7` 盲測審查收斂至 `0 CRITICAL / 0 HIGH`（R7 紀錄 2 項非阻斷 MEDIUM 留作後續順手最佳化），經使用者實機測試確認封版。
