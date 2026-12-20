@@ -394,6 +394,26 @@ public final class BaseMerchantService {
             MutableComponent statusBtn = Component.literal(" §e[查看編制]").setStyle(Style.EMPTY.withClickEvent(
                     new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/starfall guard status")));
             sp.sendSystemMessage(recallBtn.append(statusBtn));
+            sp.sendSystemMessage(Component.literal("§6--- 兵營常備團戰小隊 & 裝甲矛頭 ---"));
+            MutableComponent sqDef = Component.literal("§a[守四門]").setStyle(Style.EMPTY.withClickEvent(
+                    new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/starfall squad order defend_hq")));
+            MutableComponent sqHold = Component.literal(" §b[協防友哨]").setStyle(Style.EMPTY.withClickEvent(
+                    new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/starfall squad order hold_outposts")));
+            MutableComponent sqSp = Component.literal(" §6[釋放裝甲矛頭]").setStyle(Style.EMPTY.withClickEvent(
+                    new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/starfall squad spearhead")));
+            MutableComponent sqBoost = Component.literal(" §e[加速充能]").setStyle(Style.EMPTY.withClickEvent(
+                    new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/starfall squad boost_spearhead")));
+            sp.sendSystemMessage(sqDef.append(sqHold).append(sqSp).append(sqBoost));
+            sp.sendSystemMessage(Component.literal("§6--- 白日 HVT 高價值合約（分階獨立冷卻）---"));
+            MutableComponent ct1 = Component.literal("§a[T1 斬首]").setStyle(Style.EMPTY.withClickEvent(
+                    new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/starfall contract accept t1")));
+            MutableComponent ct2 = Component.literal(" §e[T2 干擾塔]").setStyle(Style.EMPTY.withClickEvent(
+                    new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/starfall contract accept t2")));
+            MutableComponent ct3 = Component.literal(" §6[T3 裝甲攔截]").setStyle(Style.EMPTY.withClickEvent(
+                    new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/starfall contract accept t3")));
+            MutableComponent ctAb = Component.literal(" §c[放棄合約]").setStyle(Style.EMPTY.withClickEvent(
+                    new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/starfall contract abandon")));
+            sp.sendSystemMessage(ct1.append(ct2).append(ct3).append(ctAb));
             return;
         }
 

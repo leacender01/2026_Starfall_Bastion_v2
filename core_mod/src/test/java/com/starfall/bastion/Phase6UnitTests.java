@@ -1,0 +1,197 @@
+package com.starfall.bastion;
+
+import com.starfall.bastion.building.StructureRegistry;
+import com.starfall.bastion.state.DifficultyId;
+import com.starfall.bastion.warfront.WarfrontConfig;
+import com.starfall.bastion.warfront.WarfrontDirectorLogic;
+import com.starfall.bastion.warfront.WarfrontStore;
+
+import java.util.List;
+
+/**
+ * 1-second pure-Java unit test suite for Phase 6 warfront director logic, config, and store persistence.
+ */
+public final class Phase6UnitTests {
+    private static int passed = 0;
+
+    private Phase6UnitTests() {}
+
+    private static void check(boolean cond, String msg) {
+        if (!cond) throw new AssertionError("Phase6UnitTests FAILED: " + msg);
+        passed++;
+    }
+
+    public static void main(String[] args) {
+        WarfrontConfig cfg = WarfrontConfig.defaults();
+
+        // 1. Config JSON round-trip
+        String json = WarfrontConfig.toPrettyJson(cfg);
+        WarfrontConfig parsed = WarfrontConfig.parse(json);
+        check(parsed.maxActiveFriendlySquadUnits() == 16, "friendly squad cap 16");
+        check(parsed.maxActiveEnemyUnits() == 24, "enemy cap 24");
+        check(parsed.bloodMoonPeriodDays("relaxed") == 7, "relaxed bloodmoon 7d");
+        check(parsed.bloodMoonPeriodDays("apocalypse") == 3, "apocalypse bloodmoon 3d");
+        check(parsed.enemyRoles().containsKey("mortar") && parsed.enemyRoles().containsKey("breacher"), "mortar+breacher present");
+        check(parsed.contracts().size() == 3, "3 HVT contract tiers");
+
+        // 2. 80% base/outpost + 20% days threat curve
+        StructureRegistry reg = new StructureRegistry();
+        reg.register(makeSlot("command_hub", 0));
+        reg.register(makeSlot("arms_logistics", 0));
+        reg.register(makeSlot("airpad_radar", 0));
+        reg.register(makeSlot("barracks_quarters", 0));
+        reg.register(makeOutpost("op_f0", StructureRegistry.StructureKind.OUTPOST_FRIENDLY, 1, 100, 100));
+        reg.register(makeOutpost("op_e0", StructureRegistry.StructureKind.OUTPOST_ENEMY, 2, 260, 100));
+        reg.register(makeRoad("r0", 114, 100, 246, 100));
+
+        WarfrontStore ws = new WarfrontStore();
+        var tLow = WarfrontDirectorLogic.computeThreatScore(reg, ws, 1, cfg);
+        var tHighDays = WarfrontDirectorLogic.computeThreatScore(reg, ws, 25, cfg);
+        check(tHighDays.score() > tLow.score(), "days increase threat");
+        check(Math.abs((tHighDays.score() - tLow.score()) - 0.20) < 0.02, "days weight is 20%");
+
+        reg.register(makeSlot("command_hub", 5));
+        reg.register(makeSlot("arms_logistics", 5));
+        reg.register(makeSlot("airpad_radar", 5));
+        reg.register(makeSlot("barracks_quarters", 5));
+        var tMaxBase = WarfrontDirectorLogic.computeThreatScore(reg, ws, 1, cfg);
+        check(tMaxBase.score() > 0.55 && tMaxBase.threatTier() >= 3, "base progress dominates 80%");
+
+        // 3. Rotating 3-wave composition & spearhead charge/tier specs
+        List<String> w0 = WarfrontDirectorLogic.selectRotatingWaveRoles(0, 0, 0);
+        List<String> w1 = WarfrontDirectorLogic.selectRotatingWaveRoles(1, 3, 2);
+        List<String> w2 = WarfrontDirectorLogic.selectRotatingWaveRoles(2, 4, 2);
+        check(w0.size() == 4 && w1.size() == 4 && w2.size() == 4, "4 soldiers per squad");
+        check(w1.contains("medic") && w1.contains("at"), "wave 2 gets medic+at when upgraded");
+        check(w2.contains("heavy") && w2.contains("at"), "wave 3 gets heavy+at at high arms tier");
+
+        check(WarfrontDirectorLogic.resolveSpearheadSpec(0).vehicleEntityId().isEmpty(), "T0 infantry spearhead");
+        check("superbwarfare:lav_150".equals(WarfrontDirectorLogic.resolveSpearheadSpec(2).vehicleEntityId()), "T2 LAV-150 spearhead");
+        check("superbwarfare:bmp_2".equals(WarfrontDirectorLogic.resolveSpearheadSpec(4).vehicleEntityId()), "T4 BMP-2 spearhead");
+
+        ws.setSpearheadChargeRatio(0.0);
+        check(!WarfrontDirectorLogic.stepSpearheadCharge(ws, false, 3, 200, cfg), "no charge during blackout");
+        check(ws.getSpearheadChargeRatio() == 0.0, "charge stays 0 offline");
+        WarfrontDirectorLogic.stepSpearheadCharge(ws, true, 5, 20 * 1000, cfg);
+        check(ws.getSpearheadChargeRatio() == 1.0, "charge caps at 1.0");
+
+        // 4. Lane heat escalation & cooldown decay
+        double h1 = WarfrontDirectorLogic.stepLaneHeat(0.0, true, 20 * 40, cfg);
+        check(h1 >= cfg.laneHeatLv2Threshold() && WarfrontDirectorLogic.laneHeatLevel(h1, cfg) >= 2, "heat escalates to lv2+");
+        double hCool = WarfrontDirectorLogic.stepLaneHeat(h1, false, 20 * 600, cfg);
+        check(hCool < h1, "heat decays when idle");
+
+        // 5. Frontline adjacency & outpost capture/recapture/grace
+        var adj = WarfrontDirectorLogic.computeFrontlineAdjacency(reg, ws);
+        check(adj.borderFriendly().contains("op_f0"), "op_f0 is border friendly");
+        check(adj.borderEnemy().contains("op_e0"), "op_e0 is border enemy");
+
+        WarfrontStore.OutpostWarState enemyState = new WarfrontStore.OutpostWarState("op_e0", WarfrontStore.Faction.ENEMY, 2, 40);
+        ws.putOutpost(enemyState);
+        var capStep = WarfrontDirectorLogic.stepOutpostContest(enemyState, 2, 0, true, 100L, 20 * 16, cfg);
+        check(capStep.event() == WarfrontDirectorLogic.ContestEvent.CAPTURED_BY_FRIENDLY, "capture after 15s");
+        check(enemyState.owner == WarfrontStore.Faction.FRIENDLY, "owner flipped friendly");
+
+        // Grace blocks immediate recapture
+        var graceStep = WarfrontDirectorLogic.stepOutpostContest(enemyState, 0, 3, true, 200L, 20 * 30, cfg);
+        check(graceStep.event() == WarfrontDirectorLogic.ContestEvent.NONE, "grace blocks enemy recapture");
+
+        // After grace, enemy recaptures after 25s
+        var lostStep = WarfrontDirectorLogic.stepOutpostContest(enemyState, 0, 3, true, enemyState.graceUntilGameTime + 20L, 20 * 26, cfg);
+        check(lostStep.event() == WarfrontDirectorLogic.ContestEvent.LOST_TO_ENEMY, "enemy recaptures after grace");
+        check(enemyState.owner == WarfrontStore.Faction.ENEMY, "owner flipped enemy");
+
+        // 6. Structure integrity hysteresis (<50% disable -> stays disabled at 65% -> recovers >=75%)
+        var i1 = WarfrontDirectorLogic.evaluateStructureIntegrity(21, 40, false, 0.50, 0.75);
+        check(i1.disabled() && i1.changedDisabled(), "disabled below 50%");
+        var iMid = WarfrontDirectorLogic.evaluateStructureIntegrity(14, 40, true, 0.50, 0.75);
+        check(iMid.disabled() && !iMid.changedDisabled(), "stays disabled at 65%");
+        var iRec = WarfrontDirectorLogic.evaluateStructureIntegrity(10, 40, true, 0.50, 0.75);
+        check(!iRec.disabled() && iRec.changedDisabled(), "recovers at 75%");
+
+        // 7. Hard redline block protection filter
+        check(WarfrontDirectorLogic.evaluateProtectedBlockFilter("ae2:controller", reg, 100, 65, 100, 50) == null, "AE2 protected");
+        check(WarfrontDirectorLogic.evaluateProtectedBlockFilter("celestech:rocket_pad", reg, 100, 65, 100, 50) == null, "CelesTech protected");
+        check(WarfrontDirectorLogic.evaluateProtectedBlockFilter("mffs:projector", reg, 100, 65, 100, 50) == null, "MFFS protected");
+        check(WarfrontDirectorLogic.evaluateProtectedBlockFilter("createbigcannons:cannon_mount", reg, 100, 65, 100, 50) == null, "CBC protected");
+        check(WarfrontDirectorLogic.evaluateProtectedBlockFilter("starfall_bastion:bastion_core", reg, 100, 65, 100, 50) == null, "Bastion Core protected");
+        check(WarfrontDirectorLogic.evaluateProtectedBlockFilter("minecraft:stone", reg, 100, 50, 100, 50) == null, "thin crust protected");
+        check("op_f0".equals(WarfrontDirectorLogic.evaluateProtectedBlockFilter("minecraft:deepslate_bricks", reg, 100, 65, 100, 50)), "outpost shell breakable");
+        check(WarfrontDirectorLogic.evaluateProtectedBlockFilter("minecraft:deepslate_bricks", reg, 100, 62, 100, 50) == null, "outpost subfloor protected");
+        check(WarfrontDirectorLogic.evaluateProtectedBlockFilter("minecraft:polished_deepslate", reg, 180, 65, 100, 50) == null, "road segment protected");
+        reg.register(new StructureRegistry.StructureEntry(
+                "hq_perimeter", StructureRegistry.StructureKind.HQ_PERIMETER, "", "",
+                1, 1, 0, 64, 0, 0, -50, 49, -50, 50, 80, 50, -50, -50, 50, 50,
+                StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED, 100, 100, true, 1, List.of(), 0
+        ));
+        reg.setHqState(new StructureRegistry.HqCompoundState(0, 64, 0, "plains", 64, -50, -50, 50, 50, true, true, 100, 100, List.of()));
+        check(WarfrontDirectorLogic.evaluateProtectedBlockFilter("minecraft:stone_bricks", reg, 25, 65, 25, 50) == null, "HQ courtyard protected");
+        check(WarfrontDirectorLogic.evaluateProtectedBlockFilter("minecraft:stone_bricks", reg, -50, 60, 0, 50) == null, "HQ perimeter sub-deck protected");
+        check("hq_perimeter".equals(WarfrontDirectorLogic.evaluateProtectedBlockFilter("minecraft:stone_bricks", reg, -49, 68, 0, 50)), "HQ outer wall ring breakable");
+
+        // 8. Weather difficulty matrix & Blood Moon cadence
+        check("calm".equals(WarfrontDirectorLogic.pickNightWeather(DifficultyId.RELAXED, 12345L, cfg)), "relaxed always calm");
+        check(WarfrontDirectorLogic.isBloodMoonDay(5, DifficultyId.STANDARD, cfg), "std day 5 blood moon");
+        check(!WarfrontDirectorLogic.isBloodMoonDay(4, DifficultyId.STANDARD, cfg), "std day 4 not blood moon");
+        check(WarfrontDirectorLogic.isBloodMoonDay(3, DifficultyId.APOCALYPSE, cfg), "apoc day 3 blood moon");
+
+        // 9. HVT contracts: tech gates, daytime-only, independent per-tier cooldowns
+        reg.register(makeSlot("command_hub", 1));
+        reg.register(makeSlot("arms_logistics", 1));
+        reg.register(makeSlot("airpad_radar", 1));
+        reg.register(makeSlot("barracks_quarters", 1));
+        check(WarfrontDirectorLogic.validateContractAccept(ws, reg, "t1", 1000L, 2000L, false, cfg).ok(), "T1 unlocked at T1");
+        check(!WarfrontDirectorLogic.validateContractAccept(ws, reg, "t2", 1000L, 2000L, false, cfg).ok(), "T2 locked at T1");
+        check(!WarfrontDirectorLogic.validateContractAccept(ws, reg, "t1", 1000L, 13000L, false, cfg).ok(), "blocked at night");
+        check(!WarfrontDirectorLogic.validateContractAccept(ws, reg, "t1", 1000L, 2000L, true, cfg).ok(), "blocked while paused");
+
+        reg.register(makeSlot("command_hub", 3));
+        ws.getContract().tierCooldownUntilGameTime.put(1, 5000L);
+        check(!WarfrontDirectorLogic.validateContractAccept(ws, reg, "t1", 1000L, 2000L, false, cfg).ok(), "T1 on CD");
+        check(WarfrontDirectorLogic.validateContractAccept(ws, reg, "t2", 1000L, 2000L, false, cfg).ok(), "T2 independent CD ok");
+        check(WarfrontDirectorLogic.validateContractAccept(ws, reg, "t3", 1000L, 2000L, false, cfg).ok(), "T3 independent CD ok");
+
+        // 10. WarfrontStore GZIP round-trip & copyFrom deep copy isolation
+        ws.setFriendlyOrder(WarfrontStore.FriendlyGlobalOrder.ASSAULT);
+        ws.setAssaultTargetOutpostId("op_e0");
+        byte[] gz = ws.toCompressedBytes();
+        WarfrontStore loaded = new WarfrontStore();
+        loaded.loadCompressedBytes(gz);
+        check(loaded.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.ASSAULT, "order persisted");
+        check("op_e0".equals(loaded.getAssaultTargetOutpostId()), "target persisted");
+        check(loaded.getContract().tierCooldownUntilGameTime.getOrDefault(1, 0L) == 5000L, "contract CD persisted");
+
+        WarfrontStore copied = new WarfrontStore();
+        copied.copyFrom(loaded);
+        copied.setFriendlyOrder(WarfrontStore.FriendlyGlobalOrder.RALLY);
+        check(loaded.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.ASSAULT, "copyFrom deep isolated");
+
+        System.out.println("[Phase6UnitTests] PASS " + passed + "/" + passed + " checks");
+    }
+
+    private static StructureRegistry.StructureEntry makeSlot(String slotId, int tier) {
+        return new StructureRegistry.StructureEntry(
+                "hq_slot:" + slotId, StructureRegistry.StructureKind.HQ_SLOT, "base/" + slotId + "_t" + tier, slotId,
+                tier, tier, 0, 64, 0, 0, -10, 60, -10, 10, 75, 10, -12, -12, 12, 12,
+                StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED, 100, 100, true, 1, List.of(), 0
+        );
+    }
+
+    private static StructureRegistry.StructureEntry makeOutpost(String id, StructureRegistry.StructureKind kind, int tier, int cx, int cz) {
+        return new StructureRegistry.StructureEntry(
+                id, kind, "outposts/test", "",
+                tier, tier, cx, 64, cz, 0, cx - 12, 60, cz - 12, cx + 12, 75, cz + 12, cx - 14, cz - 14, cx + 14, cz + 14,
+                StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED, 100, 100, true, 1, List.of(), 0
+        );
+    }
+
+    private static StructureRegistry.StructureEntry makeRoad(String id, int x1, int z1, int x2, int z2) {
+        return new StructureRegistry.StructureEntry(
+                id, StructureRegistry.StructureKind.ROAD_SEGMENT, "", "",
+                1, 1, x1, 64, z1, 0, Math.min(x1, x2), 62, Math.min(z1, z2), Math.max(x1, x2), 68, Math.max(z1, z2),
+                Math.min(x1, x2), Math.min(z1, z2), Math.max(x1, x2), Math.max(z1, z2),
+                StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED, 10, 10, true, 1,
+                List.of(new int[]{x1, 64, z1}, new int[]{x2, 64, z2}), 7
+        );
+    }
+}

@@ -363,6 +363,9 @@ public final class SupplyConvoyManager {
             if (OutpostLogisticsLogic.syncFromRegistry(store, reg, BlueprintManifest.get(), cfg)) {
                 bumpRoadGraphRevision();
             }
+            for (LogisticsStore.OutpostLogisticsState op : store.allOutposts()) {
+                op.disabledByDamage = data.getWarfrontStore().isOutpostDisabled(op.outpostId);
+            }
             int refined = OutpostLogisticsLogic.stepEconomy(
                     store, logTier, cfg, 1.0,
                     amt -> data.getLedger().spendTeamTreasuryCredits(amt)

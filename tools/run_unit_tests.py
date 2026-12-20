@@ -70,6 +70,9 @@ PURE_JAVA_SOURCES = [
     "com/starfall/bastion/state/SiteAnchor.java",
     "com/starfall/bastion/state/TerrainMode.java",
     "com/starfall/bastion/util/TextNormalizer.java",
+    "com/starfall/bastion/warfront/WarfrontConfig.java",
+    "com/starfall/bastion/warfront/WarfrontDirectorLogic.java",
+    "com/starfall/bastion/warfront/WarfrontStore.java",
 ]
 
 
@@ -153,6 +156,7 @@ def run_unit_tests(dump_overview_path: str | None = None) -> int:
             "com.starfall.bastion.Phase3UnitTests",
             "com.starfall.bastion.Phase4UnitTests",
             "com.starfall.bastion.Phase5UnitTests",
+            "com.starfall.bastion.Phase6UnitTests",
         ):
             rproc = subprocess.run(
                 [java_exe, "-ea", "-cp", cp, main_cls],

@@ -1,6 +1,6 @@
 {
   "pack_name": "2026_Starfall_Bastion_v2",
-  "version": "0.6.0",
+  "version": "0.7.0-rc1",
   "github_repo": "leacender01/2026_Starfall_Bastion_v2",
   "charter_locked": true,
   "mc_version": "1.21.1",
@@ -35,6 +35,7 @@
     "corpse",
     "craftingtweaks",
     "domum_ornamentum",
+    "enhancedai",
     "ftbchunks",
     "ftbessentials",
     "ftblibrary",
@@ -43,10 +44,12 @@
     "ftbultimine",
     "hordes",
     "incontrol",
+    "insanelib",
     "kubejs",
     "longerdays",
     "lootjs",
     "lootr",
+    "mutantmonsters",
     "playerrevive",
     "polymorph",
     "recruits",
@@ -82,7 +85,7 @@
         "formula": "80% base/outpost tier progress + 20% elapsed days (no fixed Day 100/120 forced spike)",
         "base_tier_weight": 0.8,
         "days_weight": 0.2,
-        "early_pacing": "Slow daylight-burning mobs at Tier 1 opening -> ranged/sappers -> Mutant Monsters & air/sea raiders -> mixed siege & wilderness mini-bosses scaled by 80% base/outpost + 20% days"
+        "early_pacing": "100% pure-Java modern tactical military enemies (suppressHostileMonsters: true permanently locked). Deep Warfront Night Surge: regular nights intensify enemy frontline pushes (focusing player-active lanes) rather than spawning outside HQ walls; Blood Moon / coastal sea flanks launch cross-line air & naval raids at HQ."
       }
     },
     "difficulty_modes": [
@@ -123,7 +126,7 @@
         "automobility (Base Utility Vehicles)"
       ],
       "building_blueprints": "Native Starfall prefab wall/fortification builder + heavy sapper crates (foxhole, fort frame, MG emplacement, field artillery) + sapper shovel/axe/repair hammer",
-      "tri_domain_enemies": "Land (Zombies/Mutants/Boss) + Air (Phantoms/Blazes/Ghasts) + Sea (Trident Drowned/Guardians)",
+      "tri_domain_enemies": "100% pure-Java modern military tri-domain forces (MutantMonsters, EnhancedAI, InsaneLib removed; suppressHostileMonsters permanently true): Land (EasyNPC tactical squads: rifle/heavy/marksman/AT/breacher/mortar + SuperbWarfare pick_up_hmg/lav_150/bmp_2) + Air (ah_6/mi_28 gunships & paratroopers on Blood Moon/cross-line strikes) + Sea (speedboat amphibious raiders on coastal/sea fronts). Standalone Siege Defense mode deferred for future development.",
       "weather_by_difficulty": "relaxed (calm) -> standard (ion_storm) -> nightmare (high_energy_storm) -> apocalypse (acid_storm)",
       "anti_cheese": "180m dynamic frontline corridor boundary enforcement (sky-bridges denied outside active 180m corridor); Citadel 240-block AA radar net + airborne flak + interceptors; loose open victory (Tier 5 Nuke OR direct Citadel core breach)",
       "no_underground_dungeons": "Vanilla mineshafts, strongholds, ancient cities, trial chambers, trail ruins, and underground monster_room spawners disabled"

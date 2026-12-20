@@ -2,6 +2,7 @@ package com.starfall.bastion.building;
 
 import com.starfall.bastion.companion.CompanionAndMerchantManager;
 import com.starfall.bastion.config.StarfallConfig;
+import com.starfall.bastion.warfront.WarfrontManager;
 import com.starfall.bastion.construction.FieldConstructionStore;
 import com.starfall.bastion.construction.HeavyCrateDeploymentService;
 import com.starfall.bastion.core.CoreCampaignManager;
@@ -256,6 +257,7 @@ public final class DawnStructureRestoreService {
             SupplyConvoyManager.captureDawn(overworld, data, dayNumber);
             DefenseManager.captureDawn(overworld, data, dayNumber);
             CompanionAndMerchantManager.captureDawn(overworld, data, dayNumber);
+            WarfrontManager.captureDawn(overworld, data, dayNumber);
         } catch (Exception ignored) {
         }
         List<Long> persistedTracked = new ArrayList<>();
@@ -792,6 +794,7 @@ public final class DawnStructureRestoreService {
                     SupplyConvoyManager.restoreDawn(server, ow, data, dayNumber);
                     DefenseManager.restoreDawn(server, ow, data, dayNumber);
                     CompanionAndMerchantManager.restoreDawn(server, ow, data, dayNumber);
+                    WarfrontManager.restoreDawn(server, ow, data, dayNumber);
                     POST_DAWN_DIRTY.clear();
                     POST_DAWN_ORIGINALS.clear();
                     data.clearPostDawnDirtyOriginals();

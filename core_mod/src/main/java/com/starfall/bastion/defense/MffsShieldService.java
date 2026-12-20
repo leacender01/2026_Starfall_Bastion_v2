@@ -47,6 +47,7 @@ public final class MffsShieldService {
     private static final Deque<BlockPos> PENDING_CLEAR = new ArrayDeque<>();
     private static final Set<BlockPos> DEFERRED_UNLOADED_PLACE = new LinkedHashSet<>();
     private static final Set<BlockPos> DEFERRED_UNLOADED_CLEAR = new LinkedHashSet<>();
+    private static final Set<String> LAST_DISABLED_GATES = new HashSet<>();
     private static int deferredRetryCounter = 0;
     private static boolean lastPhysicalState = false;
     private static boolean forceFieldQueueSeeded = false;
@@ -73,6 +74,10 @@ public final class MffsShieldService {
 
     public static void resetRuntime() {
         PENDING_PLACE.clear();
+        PENDING_CLEAR.clear();
+        DEFERRED_UNLOADED_PLACE.clear();
+        DEFERRED_UNLOADED_CLEAR.clear();
+        LAST_DISABLED_GATES.clear();
         PENDING_CLEAR.clear();
         DEFERRED_UNLOADED_PLACE.clear();
         DEFERRED_UNLOADED_CLEAR.clear();
@@ -220,23 +225,37 @@ public final class MffsShieldService {
 
     public static void queueSyncImmediate(ServerLevel ow, CampaignSavedData data, boolean wantActive) {
         DefenseStore.MffsShieldState mffs = data.getDefenseStore().getMffs();
-        List<BlockPos> coords = collectAllShieldPositions(mffs);
+        List<BlockPos> allCoords = collectAllShieldPositions(mffs);
         PENDING_PLACE.clear();
         PENDING_CLEAR.clear();
         DEFERRED_UNLOADED_PLACE.clear();
         DEFERRED_UNLOADED_CLEAR.clear();
         if (wantActive) {
+            List<DefenseStore.GateShieldSpan> activeSpans = new ArrayList<>();
+            List<DefenseStore.GateShieldSpan> disabledSpans = new ArrayList<>();
+            for (DefenseStore.GateShieldSpan s : mffs.gateSpans) {
+                if (data.getWarfrontStore().isStructureDisabled(s.gateId())) disabledSpans.add(s);
+                else activeSpans.add(s);
+            }
+            List<BlockPos> placeCoords = collectShieldPositions(
+                    activeSpans, mffs.coreDomeConfigured,
+                    mffs.coreDomeX, mffs.coreDomeY, mffs.coreDomeZ, mffs.coreDomeRadius
+            );
+            List<BlockPos> clearCoords = disabledSpans.isEmpty() ? List.of() : collectShieldPositions(
+                    disabledSpans, false, 0, 0, 0, 0
+            );
             DefenseStore ds = data.getDefenseStore();
             boolean removedAny = false;
-            for (BlockPos p : coords) {
+            for (BlockPos p : placeCoords) {
                 if (ds.removePendingOrphanForceField(p.getX(), p.getY(), p.getZ())) {
                     removedAny = true;
                 }
             }
             if (removedAny) data.setDirty();
-            PENDING_PLACE.addAll(coords);
+            PENDING_PLACE.addAll(placeCoords);
+            PENDING_CLEAR.addAll(clearCoords);
         } else {
-            PENDING_CLEAR.addAll(coords);
+            PENDING_CLEAR.addAll(allCoords);
         }
         lastPhysicalState = wantActive;
         forceFieldQueueSeeded = true;
@@ -261,13 +280,34 @@ public final class MffsShieldService {
         int prevHp = mffs.shieldHp;
         boolean prevCol = mffs.collapsed;
         boolean prevAct = mffs.fieldPhysicallyActive;
-        DefenseTargetingLogic.MffsTickResult res = DefenseTargetingLogic.stepMffsShield(mffs, cfg, mffsPowered, dtTicks);
+        int effDt = dtTicks;
+        if (dtTicks > 0) {
+            double regenMult = com.starfall.bastion.warfront.WeatherAndBloodMoonService.getShieldRegenMultiplier(data);
+            if (regenMult < 0.999) {
+                effDt = Math.max(0, (int) Math.round(dtTicks * regenMult));
+            }
+        }
+        DefenseTargetingLogic.MffsTickResult res = DefenseTargetingLogic.stepMffsShield(mffs, cfg, mffsPowered, effDt);
         if (mffs.shieldHp != prevHp || mffs.collapsed != prevCol || mffs.fieldPhysicallyActive != prevAct) {
             data.setDirty();
         }
         boolean wantActive = res.physicalFieldWanted();
 
-        if (!forceFieldQueueSeeded || wantActive != lastPhysicalState) {
+        // Sync gate span disable state from Phase 6 structure integrity
+        boolean anyGateDisabledChanged = false;
+        if (mffs.gateSpans != null) {
+            java.util.Set<String> disabledNow = new java.util.HashSet<>();
+            for (DefenseStore.GateShieldSpan s : mffs.gateSpans) {
+                if (data.getWarfrontStore().isStructureDisabled(s.gateId())) disabledNow.add(s.gateId());
+            }
+            if (!disabledNow.equals(LAST_DISABLED_GATES)) {
+                LAST_DISABLED_GATES.clear();
+                LAST_DISABLED_GATES.addAll(disabledNow);
+                anyGateDisabledChanged = true;
+            }
+        }
+
+        if (!forceFieldQueueSeeded || wantActive != lastPhysicalState || anyGateDisabledChanged) {
             queueSyncImmediate(ow, data, wantActive);
         }
 
@@ -345,8 +385,16 @@ public final class MffsShieldService {
                 budget--;
             }
         } else if (ff != Blocks.AIR) {
-            PENDING_CLEAR.clear();
-            DEFERRED_UNLOADED_CLEAR.clear();
+            // Drain disabled-gate clear queue alongside active placement (queueSyncImmediate produces disjoint sets!)
+            while (budget > 0 && !PENDING_CLEAR.isEmpty()) {
+                BlockPos p = PENDING_CLEAR.pollFirst();
+                if (!ow.isLoaded(p)) {
+                    DEFERRED_UNLOADED_CLEAR.add(p);
+                    continue;
+                }
+                applyForceFieldBlock(ow, p, false, ff);
+                budget--;
+            }
             while (budget > 0 && !PENDING_PLACE.isEmpty()) {
                 BlockPos p = PENDING_PLACE.pollFirst();
                 if (!ow.isLoaded(p)) {

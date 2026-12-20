@@ -161,6 +161,17 @@ public final class StructureRegistry {
                     roadCenterline, roadWidth
             );
         }
+
+        public StructureEntry withKind(StructureKind nextKind) {
+            return new StructureEntry(
+                    id, nextKind != null ? nextKind : kind, blueprintId, slotId, tier, targetTier,
+                    originX, originY, originZ, rotation,
+                    minX, minY, minZ, maxX, maxY, maxZ,
+                    padMinX, padMinZ, padMaxX, padMaxZ,
+                    buildState, constructionMode, placedBlocks, totalBlocks, materialized, createdDay,
+                    roadCenterline, roadWidth
+            );
+        }
     }
 
     public record HqCompoundState(

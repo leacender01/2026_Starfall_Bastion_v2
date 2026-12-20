@@ -11,6 +11,7 @@ import com.starfall.bastion.companion.MerchantConfig;
 import com.starfall.bastion.construction.ConstructionConfig;
 import com.starfall.bastion.defense.DefenseConfig;
 import com.starfall.bastion.logistics.LogisticsConfig;
+import com.starfall.bastion.warfront.WarfrontConfig;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -98,8 +99,24 @@ public final class StarfallConfig {
             LogisticsConfig logistics,
             DefenseConfig defense,
             CompanionConfig companions,
-            MerchantConfig merchants
+            MerchantConfig merchants,
+            WarfrontConfig warfront
     ) {
+        public Snapshot(
+                CoreRules core,
+                SpawnRules spawns,
+                RecipeFilterRules recipeFilters,
+                LootRules loot,
+                BuildingConfig buildings,
+                ConstructionConfig construction,
+                LogisticsConfig logistics,
+                DefenseConfig defense,
+                CompanionConfig companions,
+                MerchantConfig merchants
+        ) {
+            this(core, spawns, recipeFilters, loot, buildings, construction, logistics, defense, companions, merchants, WarfrontConfig.defaults());
+        }
+
         public Snapshot(
                 CoreRules core,
                 SpawnRules spawns,
@@ -108,7 +125,7 @@ public final class StarfallConfig {
                 BuildingConfig buildings,
                 ConstructionConfig construction
         ) {
-            this(core, spawns, recipeFilters, loot, buildings, construction, LogisticsConfig.defaults(), DefenseConfig.defaults(), CompanionConfig.defaults(), MerchantConfig.defaults());
+            this(core, spawns, recipeFilters, loot, buildings, construction, LogisticsConfig.defaults(), DefenseConfig.defaults(), CompanionConfig.defaults(), MerchantConfig.defaults(), WarfrontConfig.defaults());
         }
 
         public Snapshot(
@@ -120,7 +137,7 @@ public final class StarfallConfig {
                 ConstructionConfig construction,
                 LogisticsConfig logistics
         ) {
-            this(core, spawns, recipeFilters, loot, buildings, construction, logistics, DefenseConfig.defaults(), CompanionConfig.defaults(), MerchantConfig.defaults());
+            this(core, spawns, recipeFilters, loot, buildings, construction, logistics, DefenseConfig.defaults(), CompanionConfig.defaults(), MerchantConfig.defaults(), WarfrontConfig.defaults());
         }
 
         public Snapshot(
@@ -133,7 +150,7 @@ public final class StarfallConfig {
                 LogisticsConfig logistics,
                 DefenseConfig defense
         ) {
-            this(core, spawns, recipeFilters, loot, buildings, construction, logistics, defense, CompanionConfig.defaults(), MerchantConfig.defaults());
+            this(core, spawns, recipeFilters, loot, buildings, construction, logistics, defense, CompanionConfig.defaults(), MerchantConfig.defaults(), WarfrontConfig.defaults());
         }
     }
 
@@ -200,7 +217,7 @@ public final class StarfallConfig {
                 Set.of("minecraft:rotten_flesh", "minecraft:bone", "minecraft:string", "minecraft:spider_eye"),
                 List.of("minecraft:iron_", "minecraft:leather_", "minecraft:chainmail_", "minecraft:golden_", "minecraft:wooden_", "minecraft:stone_", "create:", "createbigcannons:", "ritchiesprojectilelib:")
         );
-        return new Snapshot(core, spawns, rf, loot, BuildingConfig.defaults(), ConstructionConfig.defaults(), LogisticsConfig.defaults(), DefenseConfig.defaults(), CompanionConfig.defaults(), MerchantConfig.defaults());
+        return new Snapshot(core, spawns, rf, loot, BuildingConfig.defaults(), ConstructionConfig.defaults(), LogisticsConfig.defaults(), DefenseConfig.defaults(), CompanionConfig.defaults(), MerchantConfig.defaults(), WarfrontConfig.defaults());
     }
 
     public static synchronized ReloadResult reload(Path starfallConfigDir) {
@@ -226,6 +243,7 @@ public final class StarfallConfig {
         DefenseConfig defense = prev.defense();
         CompanionConfig companions = prev.companions();
         MerchantConfig merchants = prev.merchants();
+        WarfrontConfig warfront = prev.warfront();
 
         try {
             Path p = starfallConfigDir.resolve("core.json");
@@ -319,8 +337,16 @@ public final class StarfallConfig {
             errors.add("merchants.json: " + ex.getMessage());
         }
 
+        try {
+            Path p = starfallConfigDir.resolve("warfront.json");
+            warfront = WarfrontConfig.loadOrCreate(p);
+            loaded.add("warfront.json");
+        } catch (Exception ex) {
+            errors.add("warfront.json: " + ex.getMessage());
+        }
+
         if (errors.isEmpty()) {
-            CURRENT = new Snapshot(core, spawns, rf, loot, buildings, construction, logistics, defense, companions, merchants);
+            CURRENT = new Snapshot(core, spawns, rf, loot, buildings, construction, logistics, defense, companions, merchants, warfront);
             return new ReloadResult(true, List.copyOf(loaded), List.of());
         }
         // Keep previous snapshot intact if ANY file failed to parse/validate

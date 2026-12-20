@@ -439,8 +439,16 @@ public final class TaczTurretService {
         for (DefenseStore.TaczTurretRecord rec : store.allTaczTurrets()) {
             boolean isHq = rec.ownerZone == null || rec.ownerZone.isBlank() || "hq".equalsIgnoreCase(rec.ownerZone);
             boolean starved = false;
+            boolean zonePowered = taczPowered;
             if (!isHq) {
                 LogisticsStore.OutpostLogisticsState op = data.getLogisticsStore().getOutpost(rec.ownerZone);
+                boolean disabled = data.getWarfrontStore().isOutpostDisabled(rec.ownerZone);
+                var wfOp = data.getWarfrontStore().getOutpost(rec.ownerZone);
+                boolean enemyOwned = (op != null && !op.friendly)
+                        || (wfOp != null && wfOp.owner == com.starfall.bastion.warfront.WarfrontStore.Faction.ENEMY);
+                if (disabled || enemyOwned) {
+                    zonePowered = false; // immediately power down disabled / lost outpost turrets (zero reserve shots)
+                }
                 starved = op != null && op.isStarved();
             }
 
@@ -462,7 +470,7 @@ public final class TaczTurretService {
             int prevRes = rec.starvedReserveShotsRemaining;
             double px = rec.x, py = rec.y, pz = rec.z;
             DefenseTargetingLogic.TaczAmmoStatus status = DefenseTargetingLogic.evaluateTaczAmmo(
-                    rec, taczPowered, starved, cfg.taczStarvedReserveShots()
+                    rec, zonePowered, starved, cfg.taczStarvedReserveShots()
             );
             boolean justEnteredStarved = !wasStarvedBefore && status == DefenseTargetingLogic.TaczAmmoStatus.STARVED_RESERVE_FIRING;
             boolean justResupplied = wasStarvedBefore && status == DefenseTargetingLogic.TaczAmmoStatus.INFINITE_OUTPOST_SUPPLIED;

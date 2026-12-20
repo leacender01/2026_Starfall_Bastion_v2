@@ -394,9 +394,11 @@ public final class ClassLoadoutAndRefillService {
             IAmmo ia = IAmmo.getIAmmoOrNull(st);
             if (ia != null && ia.getAmmoId(st) != null) {
                 String aid = ia.getAmmoId(st).toString().toLowerCase(Locale.ROOT);
-                int ms = Math.max(1, st.getMaxStackSize());
-                if (st.getCount() < ms) {
-                    mainInvAmmoHeadroom.merge(aid, ms - st.getCount(), Integer::sum);
+                int resolvedMax = resolveAmmoMaxStack(aid);
+                // Only count headroom when stack's maxStackSize matches what createTaczAmmoStack produces (ensures MC 1.21.1 merge!)
+                int stMax = Math.max(1, st.getMaxStackSize());
+                if (stMax == resolvedMax && st.getCount() < resolvedMax) {
+                    mainInvAmmoHeadroom.merge(aid, resolvedMax - st.getCount(), Integer::sum);
                 }
             }
             ResourceLocation k = BuiltInRegistries.ITEM.getKey(st.getItem());
@@ -587,7 +589,10 @@ public final class ClassLoadoutAndRefillService {
         try {
             ItemStack built = AmmoItemBuilder.create().setId(aid).setCount(clamped).build();
             if (!built.isEmpty()) {
-                built.set(DataComponents.MAX_STACK_SIZE, maxStack);
+                int builtMax = Math.max(1, built.getMaxStackSize());
+                if (builtMax != maxStack) {
+                    built.set(DataComponents.MAX_STACK_SIZE, maxStack);
+                }
                 return built;
             }
         } catch (Throwable ignored) {

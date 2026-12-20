@@ -779,6 +779,7 @@ public final class RepairHammerService {
             BlockState st = NbtBlueprintCache.parseBlockSpec(g.expectedBlockSpec());
             edits.add(new ChunkSectionBatchWriter.BlockEdit(g.x(), g.y(), g.z(), st));
             store.removeGhostAt(g.x(), g.y(), g.z());
+            com.starfall.bastion.warfront.WarfrontManager.onStructureGhostRepaired(ow, data, g.structureId());
         }
         ChunkSectionBatchWriter.applyBatch(ow, edits, 0, edits.size(), Long.MAX_VALUE, bCfg);
         SupplyConvoyManager.bumpRoadGraphRevision();

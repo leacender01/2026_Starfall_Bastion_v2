@@ -41,6 +41,7 @@ import com.starfall.bastion.network.S2CShovelStatePayload;
 import com.starfall.bastion.network.S2CVehicleCargoPayload;
 import com.starfall.bastion.network.SyncDownedStatePayload;
 import com.starfall.bastion.registry.StarfallRegistry;
+import com.starfall.bastion.warfront.WarfrontManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.PackType;
@@ -221,6 +222,22 @@ public final class StarfallBastionMod {
         gameBus.addListener(EventPriority.HIGHEST, BaseMerchantService::onAttackEntity);
         gameBus.addListener(EventPriority.HIGHEST, BaseMerchantService::onLivingDamagePre);
         gameBus.addListener(EventPriority.HIGHEST, BaseMerchantService::onLivingDrops);
+
+        // Phase 6: AI Warfront Team-Battle, Weather Disasters, Blood Moon & Tri-Domain Frontline Sieges
+        gameBus.addListener(EventPriority.LOWEST, WarfrontManager::onServerStarted);
+        gameBus.addListener(WarfrontManager::onServerStopping);
+        gameBus.addListener(WarfrontManager::onServerTickPost);
+        gameBus.addListener(EventPriority.HIGH, WarfrontManager::onEntityJoinLevel);
+        gameBus.addListener(EventPriority.HIGHEST, WarfrontManager::onEntityInteract);
+        gameBus.addListener(EventPriority.HIGHEST, WarfrontManager::onEntityInteractSpecific);
+        gameBus.addListener(EventPriority.HIGHEST, WarfrontManager::onEntityMount);
+        gameBus.addListener(EventPriority.HIGHEST, WarfrontManager::onAttackEntity);
+        gameBus.addListener(EventPriority.HIGHEST, WarfrontManager::onLivingDamagePre);
+        gameBus.addListener(EventPriority.HIGHEST, WarfrontManager::onEntityHurtByGunPre);
+        gameBus.addListener(EventPriority.HIGHEST, WarfrontManager::onLivingDrops);
+        gameBus.addListener(EventPriority.HIGH, WarfrontManager::onLivingDeath);
+        gameBus.addListener(EventPriority.HIGH, WarfrontManager::onBlockBreak);
+        gameBus.addListener(EventPriority.HIGH, WarfrontManager::onExplosionDetonate);
 
         gameBus.addListener(DownedAndRelicManager::onServerStarted);
         gameBus.addListener(DownedAndRelicManager::onPlayerLoggedIn);

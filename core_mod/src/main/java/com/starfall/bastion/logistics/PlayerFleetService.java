@@ -60,7 +60,11 @@ public final class PlayerFleetService {
     public static boolean isPlayerFleetVehicleCandidate(Entity entity) {
         if (entity == null) return false;
         if (SupplyConvoyManager.isConvoyVehicle(entity)) return false;
-        if (entity.getTags().contains("starfall_convoy_unit") || entity.getTags().contains("starfall_empl_entity")) {
+        if (entity.getTags().contains("starfall_convoy_unit")
+                || entity.getTags().contains("starfall_empl_entity")
+                || entity.getTags().contains("starfall_warfront_vehicle")
+                || entity.getTags().contains("starfall_warfront_unit")
+                || entity.getTags().contains("starfall_enemy_vehicle")) {
             return false;
         }
         ResourceLocation key = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
@@ -168,6 +172,9 @@ public final class PlayerFleetService {
         ServerLevel ow = sl.getServer().overworld();
         CampaignSavedData data = CampaignSavedData.get(ow);
         if (SupplyConvoyManager.handleVehicleEntityDestroyedIfConvoy(ow, data, vehicle)) {
+            return;
+        }
+        if (com.starfall.bastion.warfront.WarfrontManager.handleWarfrontVehicleDestroyed(vehicle)) {
             return;
         }
         LAST_VEHICLE_HP.remove(vehicle.getUUID());

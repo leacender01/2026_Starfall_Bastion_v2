@@ -56,6 +56,13 @@ import com.starfall.bastion.state.CitadelAnchor;
 import com.starfall.bastion.state.DifficultyId;
 import com.starfall.bastion.state.SiteAnchor;
 import com.starfall.bastion.state.TerrainMode;
+import com.starfall.bastion.warfront.OutpostContestAndContractService;
+import com.starfall.bastion.warfront.Phase6WorldSelftest;
+import com.starfall.bastion.warfront.WarfrontConfig;
+import com.starfall.bastion.warfront.WarfrontDirectorLogic;
+import com.starfall.bastion.warfront.WarfrontManager;
+import com.starfall.bastion.warfront.WarfrontStore;
+import com.starfall.bastion.warfront.WeatherAndBloodMoonService;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
@@ -249,7 +256,54 @@ public final class StarfallCommands {
                                 .then(Commands.literal("phase5")
                                         .executes(ctx -> Phase5WorldSelftest.start(ctx.getSource(), "plains_part1"))
                                         .then(Commands.argument("stage", StringArgumentType.word())
-                                                .executes(ctx -> Phase5WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage"))))))
+                                                .executes(ctx -> Phase5WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage")))))
+                                .then(Commands.literal("phase6")
+                                        .executes(ctx -> Phase6WorldSelftest.start(ctx.getSource(), "plains_part1"))
+                                        .then(Commands.argument("stage", StringArgumentType.word())
+                                                .executes(ctx -> Phase6WorldSelftest.start(ctx.getSource(), StringArgumentType.getString(ctx, "stage"))))))
+                        .then(Commands.literal("squad")
+                                .executes(ctx -> cmdSquadStatus(ctx.getSource()))
+                                .then(Commands.literal("status").executes(ctx -> cmdSquadStatus(ctx.getSource())))
+                                .then(Commands.literal("order")
+                                        .then(Commands.argument("order", StringArgumentType.word())
+                                                .executes(ctx -> cmdSquadOrder(ctx.getSource(), StringArgumentType.getString(ctx, "order"), ""))))
+                                .then(Commands.literal("assault")
+                                        .then(Commands.argument("outpostId", StringArgumentType.word())
+                                                .executes(ctx -> cmdSquadOrder(ctx.getSource(), "assault", StringArgumentType.getString(ctx, "outpostId")))))
+                                .then(Commands.literal("spearhead")
+                                        .executes(ctx -> cmdSquadSpearhead(ctx.getSource(), ""))
+                                        .then(Commands.argument("outpostId", StringArgumentType.word())
+                                                .executes(ctx -> cmdSquadSpearhead(ctx.getSource(), StringArgumentType.getString(ctx, "outpostId")))))
+                                .then(Commands.literal("boost_spearhead")
+                                        .executes(ctx -> cmdSquadBoostSpearhead(ctx.getSource()))))
+                        .then(Commands.literal("weather")
+                                .executes(ctx -> cmdWeatherStatus(ctx.getSource()))
+                                .then(Commands.literal("status").executes(ctx -> cmdWeatherStatus(ctx.getSource())))
+                                .then(Commands.literal("trigger")
+                                        .requires(s -> s.hasPermission(2))
+                                        .then(Commands.argument("kind", StringArgumentType.word())
+                                                .executes(ctx -> cmdWeatherTrigger(ctx.getSource(), StringArgumentType.getString(ctx, "kind"))))))
+                        .then(Commands.literal("bloodmoon")
+                                .executes(ctx -> cmdBloodMoonStatus(ctx.getSource()))
+                                .then(Commands.literal("status").executes(ctx -> cmdBloodMoonStatus(ctx.getSource())))
+                                .then(Commands.literal("trigger")
+                                        .requires(s -> s.hasPermission(2))
+                                        .executes(ctx -> cmdBloodMoonTrigger(ctx.getSource())))
+                                .then(Commands.literal("stop")
+                                        .requires(s -> s.hasPermission(2))
+                                        .executes(ctx -> cmdBloodMoonStop(ctx.getSource()))))
+                        .then(Commands.literal("outpost")
+                                .executes(ctx -> cmdOutpostStatus(ctx.getSource()))
+                                .then(Commands.literal("status").executes(ctx -> cmdOutpostStatus(ctx.getSource())))
+                                .then(Commands.literal("heat").executes(ctx -> cmdOutpostStatus(ctx.getSource()))))
+                        .then(Commands.literal("contract")
+                                .executes(ctx -> cmdContractStatus(ctx.getSource()))
+                                .then(Commands.literal("status").executes(ctx -> cmdContractStatus(ctx.getSource())))
+                                .then(Commands.literal("accept")
+                                        .then(Commands.argument("type", StringArgumentType.word())
+                                                .executes(ctx -> cmdContractAccept(ctx.getSource(), StringArgumentType.getString(ctx, "type")))))
+                                .then(Commands.literal("abandon")
+                                        .executes(ctx -> cmdContractAbandon(ctx.getSource()))))
                         .then(Commands.literal("guard")
                                 .executes(ctx -> cmdGuardStatus(ctx.getSource()))
                                 .then(Commands.literal("status").executes(ctx -> cmdGuardStatus(ctx.getSource())))
@@ -446,6 +500,7 @@ public final class StarfallCommands {
         SupplyConvoyManager.onConfigReloaded();
         DefenseManager.onConfigReloaded(srv);
         CompanionAndMerchantManager.onConfigReloaded(srv);
+        WarfrontManager.onConfigReloaded(srv);
         if (com.starfall.bastion.core.SpawnSuppressionHandler.isSuppressingHostileMonsters()) {
             com.starfall.bastion.core.SpawnSuppressionHandler.purgeHostileMobs(srv.overworld());
         }
@@ -825,6 +880,7 @@ public final class StarfallCommands {
         Phase3WorldSelftest.onServerTickPost(event);
         Phase4WorldSelftest.onServerTickPost(event);
         Phase5WorldSelftest.onServerTickPost(event);
+        Phase6WorldSelftest.onServerTickPost(event);
         PendingPart1 p = pendingPart1;
         if (p == null) return;
         MinecraftServer srv = event.getServer();
@@ -2360,6 +2416,147 @@ public final class StarfallCommands {
             return 0;
         }
         CoreCampaignManager.ActionResult res = ClassLoadoutAndRefillService.switchClass(sp, classId, false);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    // --- Phase 6 Warfront, Weather, Blood Moon, Outpost & HVT Contract Commands ---
+
+    private static int cmdSquadStatus(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        WarfrontStore ws = data.getWarfrontStore();
+        WarfrontConfig cfg = StarfallConfig.get().warfront();
+        var threat = WarfrontDirectorLogic.computeThreatScore(data.getStructureRegistry(), ws, data.getDayNumber(), cfg);
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[戰區兵營小隊] §f姿態=%s%s | 友軍步兵=%d/%d 裝甲=%d/%d | 敵軍步兵=%d/%d 載具=%d/%d | 矛頭充能=%.0f%% | 威脅=%.2f (T%d)",
+                ws.getFriendlyOrder().name(),
+                ws.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.ASSAULT ? "->" + ws.getAssaultTargetOutpostId() : "",
+                ws.countAliveFriendlySquadInfantry(), cfg.maxActiveFriendlySquadUnits(),
+                ws.countAliveUnits(WarfrontStore.Faction.FRIENDLY, true), cfg.maxActiveFriendlySpearheadVehicles(),
+                ws.countAliveEnemyRegularUnits(), cfg.maxActiveEnemyUnits(),
+                ws.countAliveUnits(WarfrontStore.Faction.ENEMY, true), cfg.maxActiveEnemyVehicles(),
+                ws.getSpearheadChargeRatio() * 100.0,
+                threat.score(), threat.threatTier()
+        )), false);
+        return 1;
+    }
+
+    private static int cmdSquadOrder(CommandSourceStack src, String order, String targetOutpostId) {
+        ServerLevel ow = src.getServer().overworld();
+        var res = WarfrontManager.setSquadOrder(ow, CampaignSavedData.get(ow), order, targetOutpostId);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdSquadSpearhead(CommandSourceStack src, String targetOutpostId) {
+        ServerLevel ow = src.getServer().overworld();
+        var res = WarfrontManager.launchSpearhead(ow, CampaignSavedData.get(ow), targetOutpostId);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdSquadBoostSpearhead(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        var res = WarfrontManager.boostSpearhead(src.getPlayer(), ow, CampaignSavedData.get(ow));
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdWeatherStatus(CommandSourceStack src) {
+        WarfrontStore.WeatherState w = CampaignSavedData.get(src.getServer().overworld()).getWarfrontStore().getWeather();
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§b[戰場氣象] §f當前=%s | 剩餘=%ds | 血月=%s",
+                w.activeWeather, w.weatherRemainingTicks / 20, w.bloodMoonActive ? "啟用(Day " + w.bloodMoonDay + ")" : "否"
+        )), false);
+        return 1;
+    }
+
+    private static int cmdWeatherTrigger(CommandSourceStack src, String kind) {
+        ServerLevel ow = src.getServer().overworld();
+        String active = WeatherAndBloodMoonService.triggerWeather(src.getServer(), ow, CampaignSavedData.get(ow), kind, 2400);
+        src.sendSuccess(() -> Component.literal("§a[氣象觸發] §f已切換為：" + active), true);
+        return 1;
+    }
+
+    private static int cmdBloodMoonStatus(CommandSourceStack src) {
+        CampaignSavedData data = CampaignSavedData.get(src.getServer().overworld());
+        WarfrontStore.WeatherState w = data.getWarfrontStore().getWeather();
+        int period = StarfallConfig.get().warfront().bloodMoonPeriodDays(data.getDifficulty().id());
+        src.sendSuccess(() -> Component.literal(String.format(
+                "§4[血月狀態] §f啟用=%s | 當前難度週期=每 %d 天", w.bloodMoonActive, period
+        )), false);
+        return 1;
+    }
+
+    private static int cmdBloodMoonTrigger(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        WeatherAndBloodMoonService.triggerBloodMoon(src.getServer(), ow, CampaignSavedData.get(ow), true);
+        src.sendSuccess(() -> Component.literal("§4[血月觸發] §f已強制啟動血月越線空海特襲！"), true);
+        return 1;
+    }
+
+    private static int cmdBloodMoonStop(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        WeatherAndBloodMoonService.stopBloodMoon(src.getServer(), ow, CampaignSavedData.get(ow));
+        src.sendSuccess(() -> Component.literal("§a[血月結束] §f已解除血月狀態。"), true);
+        return 1;
+    }
+
+    private static int cmdOutpostStatus(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        CampaignSavedData data = CampaignSavedData.get(ow);
+        WarfrontStore ws = data.getWarfrontStore();
+        OutpostContestAndContractService.syncOutpostsFromRegistry(data);
+        src.sendSuccess(() -> Component.literal("§6[戰線前哨拉鋸與熱區狀態] 共 " + ws.allOutposts().size() + " 座："), false);
+        for (WarfrontStore.OutpostWarState st : ws.allOutposts()) {
+            src.sendSuccess(() -> Component.literal(String.format(
+                    "§7- %s | %s T%d | 熱區=%.0f | 完整度=%.0f%%%s | 佔領=%.0f%%",
+                    st.outpostId,
+                    st.owner == WarfrontStore.Faction.FRIENDLY ? "§a友方" : "§c敵方",
+                    st.tier, st.laneHeat, st.integrityRatio * 100.0,
+                    st.disabled ? " §4[失能]" : "",
+                    st.contestProgress
+            )), false);
+        }
+        return 1;
+    }
+
+    private static int cmdContractStatus(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        WarfrontStore.ContractState cs = CampaignSavedData.get(ow).getWarfrontStore().getContract();
+        long now = ow.getGameTime();
+        if (cs.active) {
+            src.sendSuccess(() -> Component.literal(String.format(
+                    "§6[HVT 合約進行中] §f%s (T%d) | 進度=%d/%d | 座標=(%d,%d,%d) | 剩餘=%ds",
+                    cs.contractType, cs.tier, cs.progress, cs.goal, cs.targetX, cs.targetY, cs.targetZ, cs.remainingTicks / 20
+            )), false);
+        } else {
+            long c1 = Math.max(0L, (cs.tierCooldownUntilGameTime.getOrDefault(1, 0L) - now + 19L) / 20L);
+            long c2 = Math.max(0L, (cs.tierCooldownUntilGameTime.getOrDefault(2, 0L) - now + 19L) / 20L);
+            long c3 = Math.max(0L, (cs.tierCooldownUntilGameTime.getOrDefault(3, 0L) - now + 19L) / 20L);
+            src.sendSuccess(() -> Component.literal(String.format(
+                    "§b[白日 HVT 合約] §f無進行中｜累計完成=%d｜獨立冷卻: T1=%ds T2=%ds T3=%ds",
+                    cs.completedCount, c1, c2, c3
+            )), false);
+        }
+        return 1;
+    }
+
+    private static int cmdContractAccept(CommandSourceStack src, String type) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendFailure(Component.literal("§c僅玩家可接取白日 HVT 合約。"));
+            return 0;
+        }
+        var res = OutpostContestAndContractService.acceptContract(sp, type);
+        replyAction(src, res);
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int cmdContractAbandon(CommandSourceStack src) {
+        ServerLevel ow = src.getServer().overworld();
+        var res = OutpostContestAndContractService.abandonContract(src.getServer(), ow, CampaignSavedData.get(ow), "玩家主動放棄合約。");
         replyAction(src, res);
         return res.ok() ? 1 : 0;
     }

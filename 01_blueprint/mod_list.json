@@ -4,23 +4,9 @@
     "terrain_lock_rule": "Only ONE mod with category 'worldgen_terrain' is allowed (thin-crust surface worldgen handled by Datapack).",
     "mc_version": "1.21.1",
     "loader": "neoforge",
-    "total_mods": 113
+    "total_mods": 110
   },
   "mods": [
-    {
-      "slug": "mutant-monsters",
-      "name": "Mutant Monsters",
-      "source": "curseforge",
-      "project_id": "852665",
-      "version_id": "7232511",
-      "file_id": "7232511",
-      "filename": "MutantMonsters-v21.1.1-1.21.1-NeoForge.jar",
-      "download_url": "https://edge.forgecdn.net/files/7232/511/MutantMonsters-v21.1.1-1.21.1-NeoForge.jar",
-      "sha1": "c9981cf323d5e0fd49387ad20dafec1f58b2c88d",
-      "side": "both",
-      "category": "bosses",
-      "author": "Fuzs"
-    },
     {
       "slug": "timeless-and-classics-zero",
       "name": "[TaCZ] Timeless and Classics Zero Guns",
@@ -246,20 +232,6 @@
       "author": "aurilisdev"
     },
     {
-      "slug": "enhanced-ai",
-      "name": "Enhanced AI",
-      "source": "curseforge",
-      "project_id": "515276",
-      "version_id": "9842952",
-      "file_id": "9842952",
-      "filename": "enhancedai-4.3.4.0.jar",
-      "download_url": "https://edge.forgecdn.net/files/9842/952/enhancedai-4.3.4.0.jar",
-      "sha1": "ef1237e96e74323d0f6e422e88eb813f30dbae71",
-      "side": "both",
-      "category": "horde",
-      "author": "Insane96"
-    },
-    {
       "slug": "enhanced-celestials",
       "name": "Enhanced Celestials - Blood, Blue, & Harvest (Super) Moons",
       "source": "curseforge",
@@ -440,20 +412,6 @@
       "side": "both",
       "category": "library",
       "author": "shartte"
-    },
-    {
-      "slug": "insanelib",
-      "name": "InsaneLib",
-      "source": "curseforge",
-      "project_id": "465109",
-      "version_id": "9548012",
-      "file_id": "9548012",
-      "filename": "insanelib-2.5.3.1.jar",
-      "download_url": "https://edge.forgecdn.net/files/9548/12/insanelib-2.5.3.1.jar",
-      "sha1": "e37c8d80d6be8f90bf18ba58301261f6ff6efeae",
-      "side": "both",
-      "category": "library",
-      "author": "Insane96"
     },
     {
       "slug": "konkrete",
@@ -1575,11 +1533,11 @@
       "name": "Starfall Bastion Core",
       "source": "local",
       "filename": "starfall_bastion-0.1.0.jar",
-      "sha1": "87069b07022427d9a24731b1099df0725e645386",
+      "sha1": "28d0af6f5d6eb70304c86bda59cd6d9fc096f726",
       "side": "both",
       "category": "core",
       "author": "StarfallBastion",
-      "sha512": "a396f2380c3ee814698397be850b8a4053c619d5680dd89ad54e876575fb6926f6f269015e686904ee7307717ce1eec83e58211b8da3574e7030268e29a6cbe7"
+      "sha512": "164f20694dc7623020758ec13fbcbebe60c8db49fb4a3bf736027e843310e29ebafd0ba2a650cf2c1f22bd519f92525c2689f8e8f0f513884a54f1611e33364a"
     }
   ]
 }

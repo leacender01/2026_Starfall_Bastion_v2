@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.7.0-rc1 (Phase 6 測試版)
+- 完成 **純現代軍工戰術敵軍體系與舊怪物模組精簡**（`suppressHostileMonsters: true` 永久鎖定；自 `mod_list.json` 移除 `mutant-monsters`、`enhanced-ai`、`insanelib` 3 個雙端怪物模組，總模組數 `113 -> 110`；保留 `enhanced-celestials` 血月天象視覺）。
+- 完成 **友軍兵營常備戰術小隊與裝甲先鋒矛頭**（`WarfrontSquadAiService`、`WarfrontDirectorLogic`、`config/starfall/warfront.json`）：獨立於 Phase 5 個人隨從池，自動輪替 3 波步兵小隊（上限 16 人、視距外虛擬化），支援全隊指揮指令（`DEFEND_HQ` / `HOLD_OUTPOSTS` / `ASSAULT` / `RALLY`）與 `airpad_radar` 充能裝甲矛頭（`LAV-150` / `BMP-2`＋護衛步兵），並整合 `barracks_officer` 選單。
+- 完成 **縱深戰線夜襲、血月跨線海空突襲與四難度天候災害**（`WeatherAndBloodMoonService`）：平日夜晚推進玩家高熱度戰線外圍敵據點；血月與海線側翼發動跨線直升機空降／快艇登陸；實裝離子風暴跳電（對接 `PowerGridLogic`）、濃霧偵測縮減、地磁干擾護盾減速與末日酸雨，並嚴守 AE2／CelesTech／MFFS／電力物流紅線執行受控攻城破損與遲滯損壞修復。
+- 完成 **前哨站奪取／反撲拉鋸與白日 T1–T3 HVT 合約**（`OutpostContestAndContractService`）：支援前哨易主連動 180m 戰線走廊、補給車隊與砲塔即時斷電；開放三階獨立冷卻無敗懲 HVT 合約（軍官殲滅／雷達干擾站爆破／裝甲車隊攔截），全隊在線成員共享個人信用幣與科技核心獎勵，並完整接入 `CampaignSavedData` 與 `DawnStructureRestoreService`（`day_<N>_phase6.bin`）。
+- 備註：此版本為多人連線實測用 **RC1 測試版**（`MASTER_WORKORDER.md` 尚未正式勾選 `[x] Phase 6`），待試玩確認後再正式封版 `v0.7.0-phase6`。
+
 ## v0.6.0 (Phase 5)
 - 完成 **六兵種單兵戰術隨從衛隊**（`CompanionConfig`、`CompanionTacticsLogic`、`CompanionAiService`、`config/starfall/companions.json`）：以 EasyNPC 人形實體驅動真實 TaCZ `EntityKineticBullet` 實彈射擊（`rifleman` / `sapper` / `heavy` / `medic` / `marksman` / `at`；補齊 `headShot` 倍率、重力下墜提前量與 `PartEntity` 解包），獨立個人小隊上限（隨 `barracks_quarters` T0→T5 成長為 2→3→4→5→6→6，全服硬上限 24＋分片 `< 3ms/tick`）；支援掩體射擊／真實換彈、四向城門與 MFFS 護盾穿行、主動禮讓補給車隊（對接 `ConvoyMissionRecord` 真實車速／朝向與倒車扇形）、倒地玩家救援（醫療兵 5s 半血優先／他兵 10s 應急）、AT 安全球形濺射（含直擊非 `LivingEntity` `VehicleEntity`、零友傷零方塊破壞）、飛行載具跟隨傳送豁免與右鍵／Shift+右鍵控制（全面封鎖 EasyNPC 原生設定頁）。
 - 完成 **五大基地專職商人 NPC 與三資源原子扣款分流**（`MerchantConfig`、`BaseMerchantService`、`config/starfall/merchants.json`）：依 HQ 內環設施門側安全區（避開 2m 道路網與流體）配置 `gunsmith`、`quartermaster`、`barracks_officer`、`medic_officer`、`vehicle_engineer`（無敵、防推歸位、零掉落、右鍵輸出 `ClickEvent` 選單）；嚴格分流個人軍火／隨從／補給僅扣個人信用幣，基地共用物資／砲塔／載具採個人優先＋公庫補足，並保留定翼噴射機封鎖（`BLOCK_ENTITY_DATA`）、全隊載具上限與滿血 0 費治療。

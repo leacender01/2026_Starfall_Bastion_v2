@@ -357,7 +357,7 @@ public final class OutpostLogisticsLogic {
         int completedAlloy = 0;
 
         for (LogisticsStore.OutpostLogisticsState op : store.allOutposts()) {
-            if (!op.friendly) continue;
+            if (!op.friendly || op.disabledByDamage) continue;
             double drain = deltaSeconds * cfg.upkeepDrainMultForTier(op.tier);
             if (op.upkeepSecondsRemaining > 0.0) {
                 op.upkeepSecondsRemaining = Math.max(0.0, op.upkeepSecondsRemaining - drain);
@@ -459,7 +459,7 @@ public final class OutpostLogisticsLogic {
         List<DispatchDecision> candidates = new ArrayList<>();
 
         for (LogisticsStore.OutpostLogisticsState op : store.allOutposts()) {
-            if (!op.friendly) continue;
+            if (!op.friendly || op.disabledByDamage) continue;
             int activeInboundCount = 0;
             for (LogisticsStore.ConvoyMissionRecord c : store.allConvoys()) {
                 if (op.outpostId.equals(c.targetOutpostId) && c.state != LogisticsStore.ConvoyFsmState.IDLE_HQ) {

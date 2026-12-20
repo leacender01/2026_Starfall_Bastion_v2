@@ -112,6 +112,7 @@ public final class LogisticsStore {
         public double roadJoinZ = 0.0;
         public boolean padPlatformBuilt = false;
         public boolean ringRoadBuilt = false;
+        public transient boolean disabledByDamage = false;
 
         public OutpostLogisticsState(String outpostId) {
             this.outpostId = outpostId;

@@ -101,6 +101,7 @@ public final class CompanionAiService {
     private static final Map<String, Integer> CACHED_COVER_TICK = new HashMap<>();
     private static final Map<UUID, Long> LAST_COMPANION_INTERACT_TICK = new HashMap<>();
     private static final Map<String, Integer> LAST_DIRTY_SYNC_TICK = new HashMap<>();
+    private static final Map<String, double[]> LAST_DIRTY_POS = new HashMap<>();
     private static List<CompanionTacticsLogic.MovingTruck> CACHED_CONVOY_TRUCKS = List.of();
     private static int LAST_TRUCK_CACHE_TICK = -999;
     private static volatile boolean bulletReflectInit = false;
@@ -126,6 +127,7 @@ public final class CompanionAiService {
         CACHED_COVER_TICK.clear();
         LAST_COMPANION_INTERACT_TICK.clear();
         LAST_DIRTY_SYNC_TICK.clear();
+        LAST_DIRTY_POS.clear();
         CACHED_CONVOY_TRUCKS = List.of();
         LAST_TRUCK_CACHE_TICK = -999;
     }
@@ -547,6 +549,7 @@ public final class CompanionAiService {
             CACHED_COVER_SPOT.remove(id);
             CACHED_COVER_TICK.remove(id);
             LAST_DIRTY_SYNC_TICK.remove(id);
+            LAST_DIRTY_POS.remove(id);
         }
     }
 
@@ -771,8 +774,12 @@ public final class CompanionAiService {
                 anyDirty = true;
             }
             // Sync position & HP snapshot and mark CampaignSavedData dirty on meaningful change / periodic drift
-            double prevX = rec.x, prevY = rec.y, prevZ = rec.z;
             float prevHp = rec.hp;
+            double[] lastDirtyPos = LAST_DIRTY_POS.get(rec.id);
+            if (lastDirtyPos == null) {
+                lastDirtyPos = new double[]{rec.x, rec.y, rec.z};
+                LAST_DIRTY_POS.put(rec.id, lastDirtyPos);
+            }
             rec.x = mob.getX();
             rec.y = mob.getY();
             rec.z = mob.getZ();
@@ -782,11 +789,15 @@ public final class CompanionAiService {
             if (Math.abs(rec.hp - prevHp) > 0.5f) {
                 anyDirty = true;
                 LAST_DIRTY_SYNC_TICK.put(rec.id, tickCounter);
+                LAST_DIRTY_POS.put(rec.id, new double[]{rec.x, rec.y, rec.z});
             } else if ((tickCounter - lastDirty) >= 100 || tickCounter < lastDirty) {
-                double movedSq = Math.pow(rec.x - prevX, 2) + Math.pow(rec.y - prevY, 2) + Math.pow(rec.z - prevZ, 2);
-                if (movedSq > 1.0) {
+                double dx = rec.x - lastDirtyPos[0];
+                double dy = rec.y - lastDirtyPos[1];
+                double dz = rec.z - lastDirtyPos[2];
+                if (dx * dx + dy * dy + dz * dz > 1.0) {
                     anyDirty = true;
                     LAST_DIRTY_SYNC_TICK.put(rec.id, tickCounter);
+                    LAST_DIRTY_POS.put(rec.id, new double[]{rec.x, rec.y, rec.z});
                 }
             }
 
@@ -950,6 +961,8 @@ public final class CompanionAiService {
             rec.y = safePos.y;
             rec.z = safePos.z;
             rec.fsmState = CompanionAndMerchantStore.CompanionFsmState.FOLLOW;
+            LAST_DIRTY_POS.put(rec.id, new double[]{rec.x, rec.y, rec.z});
+            LAST_DIRTY_SYNC_TICK.remove(rec.id);
             data.setDirty();
             return true;
         }
@@ -1010,11 +1023,30 @@ public final class CompanionAiService {
     // --- Real TaCZ Ballistic Firing (EntityKineticBullet, Zero Block Damage / Zero Friendly Fire) ---
 
     public static boolean fireTaCZBullet(ServerLevel ow, Mob shooter, Entity target, CompanionConfig.RoleDef role) {
-        if (ow == null || shooter == null || target == null || role == null) return false;
+        if (role == null) return false;
+        return fireTaCZBulletFaction(
+                ow, shooter, target,
+                role.gunId(), role.ammoId(),
+                role.bulletDamage(), role.bulletSpeed(), role.spreadDeg(),
+                role.engageRange(), role.isAntiTank(), role.isMarksman(),
+                role.splashRadius(), role.splashDamage(),
+                true
+        );
+    }
+
+    public static boolean fireTaCZBulletFaction(
+            ServerLevel ow, Mob shooter, Entity target,
+            String gunIdStr, String ammoIdStr,
+            float bulletDamage, float bulletSpeed, float spreadDeg,
+            double engageRange, boolean isAntiTank, boolean isMarksman,
+            double splashRadius, float splashDamage,
+            boolean friendlyProj
+    ) {
+        if (ow == null || shooter == null || target == null) return false;
         ensureBulletReflection();
         try {
-            ResourceLocation gunId = ResourceLocation.parse(role.gunId());
-            ResourceLocation ammoId = ResourceLocation.parse(role.ammoId());
+            ResourceLocation gunId = ResourceLocation.parse(gunIdStr);
+            ResourceLocation ammoId = ResourceLocation.parse(ammoIdStr);
 
             double ex = shooter.getX();
             double ey = shooter.getEyeY() - 0.1;
@@ -1024,37 +1056,41 @@ public final class CompanionAiService {
             bullet.setPos(ex, ey, ez);
             if (fAmmoId != null) fAmmoId.set(bullet, ammoId);
             if (fGunId != null) fGunId.set(bullet, gunId);
-            if (fLife != null) fLife.setInt(bullet, 40);
-            if (fSpeed != null) fSpeed.setFloat(bullet, role.bulletSpeed());
-            if (fGravity != null) fGravity.setFloat(bullet, role.isAntiTank() ? 0.015f : 0.01f);
+            if (fLife != null) fLife.setInt(bullet, 45);
+            if (fSpeed != null) fSpeed.setFloat(bullet, bulletSpeed);
+            if (fGravity != null) fGravity.setFloat(bullet, isAntiTank ? 0.015f : 0.01f);
             if (fFriction != null) fFriction.setFloat(bullet, 0.01f);
             if (fPierce != null) fPierce.setInt(bullet, 0);
             if (fExplosion != null) fExplosion.setBoolean(bullet, false);
             if (fExplosionDestroy != null) fExplosionDestroy.setBoolean(bullet, false);
             if (fIsTracer != null) fIsTracer.setBoolean(bullet, true);
             if (fStartPos != null) fStartPos.set(bullet, new Vec3(ex, ey, ez));
-            if (fDistanceAmount != null) fDistanceAmount.setFloat(bullet, (float) role.engageRange() + 16.0f);
+            if (fDistanceAmount != null) fDistanceAmount.setFloat(bullet, (float) engageRange + 16.0f);
             // CRITICAL: EntityKineticBullet(EntityType, Level) leaves headShot == 0.0f (0 damage on headshots!)
-            if (fHeadShot != null) fHeadShot.setFloat(bullet, role.isMarksman() ? 1.5f : 1.0f);
+            if (fHeadShot != null) fHeadShot.setFloat(bullet, isMarksman ? 1.5f : 1.0f);
             if (fDamageAmount != null) {
                 java.util.LinkedList<ExtraDamage.DistanceDamagePair> dmgList = new java.util.LinkedList<>();
-                dmgList.add(new ExtraDamage.DistanceDamagePair((float) role.engageRange() + 16.0f, role.bulletDamage()));
+                dmgList.add(new ExtraDamage.DistanceDamagePair((float) engageRange + 16.0f, bulletDamage));
                 fDamageAmount.set(bullet, dmgList);
             }
 
-            bullet.addTag(TAG_FRIENDLY_PROJ);
-            if (role.isAntiTank()) {
-                bullet.addTag(TAG_AT_ROCKET);
-                bullet.addTag(TAG_AT_SPLASH_RADIUS + String.format(Locale.ROOT, "%.2f", role.splashRadius()));
-                bullet.addTag(TAG_AT_SPLASH_DMG + String.format(Locale.ROOT, "%.2f", role.splashDamage()));
+            if (friendlyProj) {
+                bullet.addTag(TAG_FRIENDLY_PROJ);
+                if (isAntiTank) {
+                    bullet.addTag(TAG_AT_ROCKET);
+                    bullet.addTag(TAG_AT_SPLASH_RADIUS + String.format(Locale.ROOT, "%.2f", splashRadius));
+                    bullet.addTag(TAG_AT_SPLASH_DMG + String.format(Locale.ROOT, "%.2f", splashDamage));
+                }
+            } else {
+                bullet.addTag("starfall_enemy_proj");
             }
             double dx = target.getX() - ex;
             double dy = (target.getY() + target.getBbHeight() * 0.55) - ey;
             double dz = target.getZ() - ez;
 
             double rawDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            double grav = role.isAntiTank() ? 0.015 : 0.01;
-            double tFlight = rawDist / Math.max(0.5, role.bulletSpeed());
+            double grav = isAntiTank ? 0.015 : 0.01;
+            double tFlight = rawDist / Math.max(0.5, bulletSpeed);
             dy += 0.5 * grav * tFlight * tFlight;
 
             double horiz = Math.hypot(dx, dz);
@@ -1065,25 +1101,25 @@ public final class CompanionAiService {
             shooter.setXRot(pitch);
 
             double dist = Math.max(0.1, Math.sqrt(dx * dx + dy * dy + dz * dz));
-            double spreadRad = Math.toRadians(role.spreadDeg());
+            double spreadRad = Math.toRadians(spreadDeg);
             double vx = dx / dist + (ow.random.nextDouble() - 0.5) * spreadRad;
             double vy = dy / dist + (ow.random.nextDouble() - 0.5) * spreadRad * 0.5;
             double vz = dz / dist + (ow.random.nextDouble() - 0.5) * spreadRad;
             bullet.setYRot(yaw);
             bullet.setXRot(pitch);
-            bullet.setDeltaMovement(new Vec3(vx, vy, vz).normalize().scale(role.bulletSpeed()));
+            bullet.setDeltaMovement(new Vec3(vx, vy, vz).normalize().scale(bulletSpeed));
 
             boolean spawned = ow.addFreshEntity(bullet);
             if (spawned) {
                 ow.playSound(null, ex, ey, ez,
-                        role.isAntiTank() ? SoundEvents.FIREWORK_ROCKET_LAUNCH : SoundEvents.GENERIC_EXPLODE.value(),
-                        SoundSource.PLAYERS,
-                        role.isAntiTank() ? 0.9f : 0.25f,
-                        role.isMarksman() ? 0.7f : 1.7f);
+                        isAntiTank ? SoundEvents.FIREWORK_ROCKET_LAUNCH : SoundEvents.GENERIC_EXPLODE.value(),
+                        friendlyProj ? SoundSource.PLAYERS : SoundSource.HOSTILE,
+                        isAntiTank ? 0.9f : 0.25f,
+                        isMarksman ? 0.7f : 1.7f);
             }
             return spawned;
         } catch (Throwable t) {
-            LOGGER.warn("[StarfallCompanion] fireTaCZBullet failed for {}: {}", role.roleId(), t.toString());
+            LOGGER.warn("[StarfallCompanion] fireTaCZBulletFaction failed for {}: {}", gunIdStr, t.toString());
             return false;
         }
     }
