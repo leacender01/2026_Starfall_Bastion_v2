@@ -21,8 +21,12 @@
 - [ ] **Phase 7｜敵方異變主堡（Citadel）與雙路線終局**：800–1200m 敵主堡（240m 防空火網、雙層護盾塔、駐軍與多階段 Boss）、恆星巨砲／軌道船塢、雙結局（信標堅守 180s 引導 Tier 5 核彈夷平 或 正面破盾拆核心）與 MVP 結算。
 - [ ] **Phase 8｜無人機重製＋精簡版戰術空投／火力支援**：偵察標記無人機、3D 編隊護航戰鬥無人機、自動修繕無人機與主堡防空網互動；戰術手機／輪盤呼叫空投補給（避開基地內）、煙霧照明、火砲齊射與空降小隊。
 - [ ] **Phase 9｜各種動畫全面掛載**：建築動態機構（防爆升降門、天車吊臂、電梯、旋轉雷達、發射井蓋＋環境音效）與敵我角色戰術動作（舉槍、蹲掩體、換彈、搬箱、倒地爬行、語音氣泡）一次綁定。
-- [ ] **Phase 10｜原生 GUI 全接線與戰情室沙盤／HUD 收束**：所有 `client/*Screen.java` 直連 Java 封包狀態，完成沙盤、各終端介面、傳送地圖與波次預警 HUD。
+- [ ] **Phase 10｜原生 GUI 全接線與戰情室沙盤／HUD 收束（鎖定「路線 A」雙端同源預覽架構）**：依循 `01_blueprint/DESIGN.md` 規範（0 外部 UI 模組依賴），先以鎖定 Scale 3 (`640×360`)／Scale 2 (`960×540`) 且共用 5 大繪圖原語之 HTML5 `<canvas>` 預覽工作台完成 `<0.1s` 免開機視覺與動畫定案（禁失真 CSS-DOM），搭配 SVG 自動烘焙 `2×/3×` 高 DPI `nine_slice` 戰術切角貼圖、浮點 `preciseBlit`、4 頂點全息漸層／柔光、`PoseStack` 多層字級與 `140ms easeOutCubic` 微動畫升級 `StarfallChiralBaseScreen`（支援 `F3+T` 秒級熱重載與開發期 JBR 21 HotSwap），將全部 29 支 `client/*Screen.java` 與波次／戰術 HUD 直連強型別 Java `CustomPacketPayload` 狀態並通過雙端 `auditScreenBounds()` 與 4090 VQA。
 - [ ] **Phase 11｜科技平衡重塑（壓軸封版）**：以 `config/starfall/balance/*.json` 統一調校 Tier 1–5 科技樹、三資源產出造價比、各單位／武器強度與「80% 基地前哨規模＋20% 天數」四難度曲線。
+
+### 附記：Phase 10 既定遊戲內 UI 架構決策（路線 A ＋ `01_blueprint/DESIGN.md`）
+- **選型原因**：相較 `LDLib2`（需新增 LGPL-3.0 外部依賴、破壞 `StarfallImeGuardClient` 繁中 `EditBox` 偵測、且無免開機預覽）、WebView / `MCEF`（分發體積暴增與顯存／光影風險）與失真 CSS-DOM 預覽，**路線 A** 以 **0 額外 UI 模組依賴**維持 2 秒純 Java `javac --release 21 -proc:none` 編譯、100% 相容 `zh_tw` IME 與 `Iris 1.8.12 (ComplementaryUnbound)` 光影，提供 `<0.1s` 免開機 1:1 視覺預覽，並直接沿用 `01_blueprint/reference_screens/*.java` 全部 29 支既有骨架。
+- **施工紀律**：Phase 6～9 期間嚴禁提前建置預覽台或修改 `core_mod/` GUI 程式碼；進入 **Phase 10** 時，必須先讀取 `01_blueprint/DESIGN.md` 作為唯一設計系統與實作契約。
 
 ## 三、階段封版紀錄 (Phase Seal Log)
 

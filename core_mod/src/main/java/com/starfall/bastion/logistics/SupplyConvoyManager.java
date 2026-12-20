@@ -89,15 +89,26 @@ public final class SupplyConvoyManager {
             "sky_stone_brick", "metal_girder", "industrial_iron_block"
     );
     private static long lastHqDispatchGameTime = -9999L;
+    public record RoadGraphSnapshot(int rev, ConvoyRoadGraph graph, StructureRegistry regSnap) {}
+
     private static volatile int roadGraphRevision = 1;
-    private static volatile int cachedGraphRev = -1;
-    private static volatile ConvoyRoadGraph cachedGraph = null;
+    private static final Object GRAPH_PUBLISH_LOCK = new Object();
+    private static volatile RoadGraphSnapshot cachedGraphSnap = null;
+    private static int graphEpoch = 1;
+    private static boolean asyncGraphInFlight = false;
+    private static final java.util.concurrent.ExecutorService ASYNC_GRAPH_EXEC =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "Starfall-RoadGraphBuilder");
+                t.setDaemon(true);
+                return t;
+            });
     private static int economyTickCounter = 0;
     private static int haltedRetryCounter = 0;
     private static double lastTickMs = 0.0;
 
     static {
         VehicleHooks.registerConvoyPreTickCallback(SupplyConvoyManager::onConvoyVehiclePreBaseTick);
+        ASYNC_GRAPH_EXEC.execute(() -> {});
     }
 
     private SupplyConvoyManager() {}
@@ -181,17 +192,128 @@ public final class SupplyConvoyManager {
         return entity != null && entity.getTags().contains(TAG_CONVOY_CREW);
     }
 
+    public static boolean isRoadGraphCacheReady() {
+        RoadGraphSnapshot s = cachedGraphSnap;
+        return s != null && s.rev() == roadGraphRevision;
+    }
+
+    public static int getCachedRoadGraphRevision() {
+        RoadGraphSnapshot s = cachedGraphSnap;
+        return s != null ? s.rev() : -1;
+    }
+
+    public static StructureRegistry getCachedRoadGraphRegistrySnapshot() {
+        RoadGraphSnapshot s = cachedGraphSnap;
+        return s != null ? s.regSnap() : null;
+    }
+
+    private static StructureRegistry snapshotStructureRegistry(StructureRegistry src) {
+        StructureRegistry snap = new StructureRegistry();
+        if (src != null) {
+            snap.setHqState(src.getHqState());
+            for (StructureRegistry.StructureEntry e : src.all()) {
+                snap.register(e);
+            }
+        }
+        return snap;
+    }
+
+    /**
+     * Non-blocking atomic road-graph snapshot getter for high-frequency tick callers (Warfront AI / vehicles).
+     * Guarantees graph, rev, and regSnap are always published and read atomically via a single immutable record.
+     */
+    public static RoadGraphSnapshot getAvailableOrScheduleAsyncRoadGraphSnapshot(CampaignSavedData data) {
+        int rev = roadGraphRevision;
+        RoadGraphSnapshot cur = cachedGraphSnap;
+        if (cur != null && cur.rev() == rev) {
+            return cur;
+        }
+        if (data != null) {
+            final int epoch;
+            synchronized (GRAPH_PUBLISH_LOCK) {
+                if (asyncGraphInFlight) {
+                    return cachedGraphSnap;
+                }
+                asyncGraphInFlight = true;
+                epoch = graphEpoch;
+            }
+            try {
+                final StructureRegistry regSnap = snapshotStructureRegistry(data.getStructureRegistry());
+                final LogisticsStore logSnap = new LogisticsStore();
+                LogisticsStore.HqLogisticsState srcHq = data.getLogisticsStore().getHq();
+                LogisticsStore.HqLogisticsState dstHq = logSnap.getHq();
+                dstHq.dockBayX = srcHq.dockBayX;
+                dstHq.dockBayY = srcHq.dockBayY;
+                dstHq.dockBayZ = srcHq.dockBayZ;
+                for (LogisticsStore.OutpostLogisticsState op : data.getLogisticsStore().allOutposts()) {
+                    LogisticsStore.OutpostLogisticsState cp = logSnap.getOrCreateOutpost(op.outpostId);
+                    cp.tier = op.tier;
+                    cp.friendly = op.friendly;
+                    cp.bayX = op.bayX;
+                    cp.bayY = op.bayY;
+                    cp.bayZ = op.bayZ;
+                    cp.approachX = op.approachX;
+                    cp.approachZ = op.approachZ;
+                    cp.roadJoinX = op.roadJoinX;
+                    cp.roadJoinZ = op.roadJoinZ;
+                }
+                final Set<String> damagedIds = data.getFieldConstructionStore().collectDamagedStructureIds();
+                ASYNC_GRAPH_EXEC.execute(() -> {
+                    try {
+                        ConvoyRoadGraph built = ConvoyRoadGraph.build(regSnap, null, logSnap);
+                        for (String id : damagedIds) {
+                            built.markStructureIdDamaged(id);
+                        }
+                        synchronized (GRAPH_PUBLISH_LOCK) {
+                            if (graphEpoch == epoch && (cachedGraphSnap == null || cachedGraphSnap.rev() < rev)) {
+                                cachedGraphSnap = new RoadGraphSnapshot(rev, built, regSnap);
+                            }
+                        }
+                    } catch (Throwable t) {
+                        LOGGER.warn("[StarfallConvoy] Async road graph build failed: {}", t.toString());
+                    } finally {
+                        synchronized (GRAPH_PUBLISH_LOCK) {
+                            if (graphEpoch == epoch) {
+                                asyncGraphInFlight = false;
+                            }
+                        }
+                    }
+                });
+            } catch (Throwable t) {
+                synchronized (GRAPH_PUBLISH_LOCK) {
+                    if (graphEpoch == epoch) {
+                        asyncGraphInFlight = false;
+                    }
+                }
+                LOGGER.warn("[StarfallConvoy] Failed scheduling async road graph build: {}", t.toString());
+            }
+        }
+        return cachedGraphSnap;
+    }
+
+    public static ConvoyRoadGraph getAvailableOrScheduleAsyncRoadGraph(CampaignSavedData data) {
+        RoadGraphSnapshot s = getAvailableOrScheduleAsyncRoadGraphSnapshot(data);
+        return s != null ? s.graph() : null;
+    }
+
     public static ConvoyRoadGraph getRoadGraph(CampaignSavedData data) {
         int rev = roadGraphRevision;
-        if (cachedGraph == null || cachedGraphRev != rev) {
-            cachedGraph = ConvoyRoadGraph.build(
-                    data.getStructureRegistry(),
-                    data.getFieldConstructionStore(),
-                    data.getLogisticsStore()
-            );
-            cachedGraphRev = rev;
+        RoadGraphSnapshot cur = cachedGraphSnap;
+        if (cur != null && cur.rev() == rev) {
+            return cur.graph();
         }
-        return cachedGraph;
+        StructureRegistry regSnap = snapshotStructureRegistry(data.getStructureRegistry());
+        ConvoyRoadGraph built = ConvoyRoadGraph.build(
+                data.getStructureRegistry(),
+                data.getFieldConstructionStore(),
+                data.getLogisticsStore()
+        );
+        synchronized (GRAPH_PUBLISH_LOCK) {
+            if (cachedGraphSnap == null || cachedGraphSnap.rev() <= rev) {
+                cachedGraphSnap = new RoadGraphSnapshot(rev, built, regSnap);
+            }
+            return cachedGraphSnap.graph();
+        }
     }
 
     public static void onServerStarted(ServerStartedEvent event) {
@@ -202,8 +324,11 @@ public final class SupplyConvoyManager {
         CONVOY_HQ_DYNAMIC_BLOCKS.clear();
         PENDING_MATERIALIZED_OUTPOSTS.clear();
         lastHqDispatchGameTime = -9999L;
-        cachedGraph = null;
-        cachedGraphRev = -1;
+        synchronized (GRAPH_PUBLISH_LOCK) {
+            graphEpoch++;
+            asyncGraphInFlight = false;
+            cachedGraphSnap = null;
+        }
         economyTickCounter = 0;
         PlayerFleetService.initCallbacks();
         VehicleHooks.registerConvoyPreTickCallback(SupplyConvoyManager::onConvoyVehiclePreBaseTick);
@@ -226,7 +351,11 @@ public final class SupplyConvoyManager {
         CONVOY_HQ_DYNAMIC_BLOCKS.clear();
         PENDING_MATERIALIZED_OUTPOSTS.clear();
         lastHqDispatchGameTime = -9999L;
-        cachedGraph = null;
+        synchronized (GRAPH_PUBLISH_LOCK) {
+            graphEpoch++;
+            asyncGraphInFlight = false;
+            cachedGraphSnap = null;
+        }
     }
 
     public static void onEntityJoinLevel(EntityJoinLevelEvent event) {
@@ -1262,6 +1391,337 @@ public final class SupplyConvoyManager {
         }
     }
 
+    public static boolean isPointOnUnbuiltRoad(StructureRegistry reg, double x, double z) {
+        return isPointOnUnbuiltRoadSegment(reg, x, z);
+    }
+
+    /**
+     * Resolves a safe exterior staging coordinate along the HQ internal road network near a facility slot
+     * (never inside an HQ_SLOT / HQ_BASTION solid building footprint).
+     */
+    public static double[] resolveSafeHqRoadStaging(
+            CampaignSavedData data,
+            StructureRegistry.StructureEntry slotOrNull,
+            double fallbackX,
+            double fallbackY,
+            double fallbackZ
+    ) {
+        return resolveSafeHqRoadStaging(data, slotOrNull, fallbackX, fallbackY, fallbackZ, true);
+    }
+
+    public static double[] resolveSafeHqRoadStaging(
+            CampaignSavedData data,
+            StructureRegistry.StructureEntry slotOrNull,
+            double fallbackX,
+            double fallbackY,
+            double fallbackZ,
+            boolean allowSyncGraphBuild
+    ) {
+        StructureRegistry reg = data != null ? data.getStructureRegistry() : null;
+        double cx = slotOrNull != null ? (slotOrNull.minX() + slotOrNull.maxX()) * 0.5 + 0.5 : fallbackX;
+        double cz = slotOrNull != null ? (slotOrNull.minZ() + slotOrNull.maxZ()) * 0.5 + 0.5 : fallbackZ;
+        double cy = slotOrNull != null ? (slotOrNull.originY() + 1.0) : fallbackY;
+        if (data != null && reg != null) {
+            ConvoyRoadGraph graph = allowSyncGraphBuild ? getRoadGraph(data) : getAvailableOrScheduleAsyncRoadGraph(data);
+            if (graph != null) {
+                String nodeId = graph.findNearestHqNode(cx, cz, 56.0);
+                if (nodeId != null) {
+                    ConvoyRoadGraph.RoadNode rn = graph.nodes().get(nodeId);
+                    if (rn != null) {
+                        return new double[]{rn.x(), rn.y(), rn.z()};
+                    }
+                }
+            }
+            if (slotOrNull != null) {
+                var safe = com.starfall.bastion.companion.CompanionTacticsLogic.computeMerchantSafeAnchor(
+                        slotOrNull, graph != null ? graph.collectHqRoadCells2m() : Set.of(), (int) Math.floor(cy), reg, 0
+                );
+                return new double[]{safe.x() + 0.5, safe.y(), safe.z() + 0.5};
+            }
+        }
+        return new double[]{cx, cy, cz};
+    }
+
+    /**
+     * Plans a road-aligned tactical ground route for Phase 6 squads and vehicles:
+     * - HQ internal road graph -> optimal 4-gate tunnel -> exterior gate-clear point (10m outside)
+     * - Connected ROAD_SEGMENT / MINE_SPUR_ROAD network via Dijkstra
+     * - Densified ~10-12m waypoints + safe final approach skirting solid building/outpost keepouts
+     */
+    public static List<double[]> planGroundTacticalRoute(
+            CampaignSavedData data,
+            double fromX, double fromY, double fromZ,
+            double toX, double toY, double toZ
+    ) {
+        return planGroundTacticalRoute(data, fromX, fromY, fromZ, toX, toY, toZ, true);
+    }
+
+    public static List<double[]> planGroundTacticalRoute(
+            CampaignSavedData data,
+            double fromX, double fromY, double fromZ,
+            double toX, double toY, double toZ,
+            boolean allowSyncGraphBuild
+    ) {
+        if (data == null) {
+            return List.of(new double[]{toX, toY, toZ});
+        }
+        ConvoyRoadGraph graph = allowSyncGraphBuild ? getRoadGraph(data) : getAvailableOrScheduleAsyncRoadGraph(data);
+        if (graph == null) {
+            return List.of();
+        }
+        return planGroundTacticalRouteOnSnapshot(
+                data.getStructureRegistry(), graph, StarfallConfig.get().logistics(),
+                fromX, fromY, fromZ, toX, toY, toZ
+        );
+    }
+
+    /**
+     * Stateless snapshot-safe ground tactical router (safe to call from background worker threads).
+     */
+    public static List<double[]> planGroundTacticalRouteOnSnapshot(
+            StructureRegistry reg,
+            ConvoyRoadGraph graph,
+            LogisticsConfig cfg,
+            double fromX, double fromY, double fromZ,
+            double toX, double toY, double toZ
+    ) {
+        List<double[]> out = new ArrayList<>();
+        if (reg == null || graph == null) {
+            return List.of();
+        }
+        StructureRegistry.HqCompoundState hqs = reg.getHqState();
+
+        boolean startInHq = isInsideHqBounds(reg, fromX, fromZ);
+        boolean endInHq = isInsideHqBounds(reg, toX, toZ);
+        if (startInHq && endInHq && Math.hypot(toX - fromX, toZ - fromZ) <= 22.0) {
+            return List.of(new double[]{toX, toY, toZ});
+        }
+        List<double[]> raw = new ArrayList<>();
+
+        if (startInHq && endInHq) {
+            HqLegPlan leg = planHqInteriorLeg(reg, graph, fromX, fromZ, fromY, toX, toZ, toY, Set.of(), Set.of(), cfg, null);
+            if (leg.reachable() && !leg.waypoints().isEmpty()) {
+                for (double[] p : leg.waypoints()) raw.add(new double[]{p[0], p[1], p[2]});
+            }
+        } else if (!startInHq && !endInHq) {
+            ConvoyRoadGraph.RouteResult rr = graph.findRoute(fromX, fromZ, toX, toZ, Set.of(), cfg, 110.0, null);
+            if (rr.reachable() && !rr.waypoints().isEmpty()) {
+                for (double[] p : rr.waypoints()) raw.add(new double[]{p[0], p[1], p[2]});
+            }
+        } else {
+            List<StructureRegistry.StructureEntry> gates = new ArrayList<>(reg.listByKind(StructureRegistry.StructureKind.HQ_GATE));
+            final double fx = fromX, fz = fromZ, tx = toX, tz = toZ;
+            gates.sort(java.util.Comparator.comparingDouble(g -> {
+                double gx = (g.minX() + g.maxX()) * 0.5 + 0.5;
+                double gz = (g.minZ() + g.maxZ()) * 0.5 + 0.5;
+                return Math.hypot(fx - gx, fz - gz) + Math.hypot(tx - gx, tz - gz);
+            }));
+            double bestTotal = Double.MAX_VALUE;
+            List<double[]> bestRaw = null;
+            int tested = 0;
+            for (StructureRegistry.StructureEntry gate : gates) {
+                if (tested >= 2 && bestRaw != null) break;
+                double gx = (gate.minX() + gate.maxX()) * 0.5 + 0.5;
+                double gz = (gate.minZ() + gate.maxZ()) * 0.5 + 0.5;
+                double gy = gate.originY() + 1.0;
+                if (graph.findNearestNode(gx, gz, 40.0) == null) continue;
+                tested++;
+                double ox = gx - (hqs != null ? hqs.hqX() : gx);
+                double oz = gz - (hqs != null ? hqs.hqZ() : gz);
+                double oLen = Math.hypot(ox, oz);
+                double outX = gx + (oLen > 1e-4 ? (ox / oLen) * 10.0 : 0.0);
+                double outZ = gz + (oLen > 1e-4 ? (oz / oLen) * 10.0 : 10.0);
+
+                ConvoyRoadGraph.RouteResult extRr;
+                HqLegPlan hqLeg;
+                if (startInHq) {
+                    hqLeg = planHqInteriorLeg(reg, graph, fromX, fromZ, fromY, gx, gz, gy, Set.of(), Set.of(), cfg, null);
+                    extRr = graph.findRoute(outX, outZ, toX, toZ, Set.of(), cfg, 110.0, null);
+                } else {
+                    extRr = graph.findRoute(fromX, fromZ, outX, outZ, Set.of(), cfg, 110.0, null);
+                    hqLeg = planHqInteriorLeg(reg, graph, gx, gz, gy, toX, toZ, toY, Set.of(), Set.of(), cfg, null);
+                }
+                if (!hqLeg.reachable() || hqLeg.waypoints().isEmpty()) continue;
+                double extDist = Math.hypot((startInHq ? toX : fromX) - outX, (startInHq ? toZ : fromZ) - outZ);
+                if (!extRr.reachable() && extDist > 35.0) continue;
+                double extCost = extRr.reachable() ? extRr.totalCost() : extDist * 2.4;
+                double total = hqLeg.cost() + extCost;
+                if (total < bestTotal) {
+                    bestTotal = total;
+                    List<double[]> merged = new ArrayList<>();
+                    if (startInHq) {
+                        for (double[] p : hqLeg.waypoints()) merged.add(new double[]{p[0], p[1], p[2]});
+                        merged.add(new double[]{gx, gy, gz});
+                        merged.add(new double[]{outX, gy, outZ});
+                        if (extRr.reachable()) {
+                            for (double[] p : extRr.waypoints()) merged.add(new double[]{p[0], p[1], p[2]});
+                        }
+                    } else {
+                        if (extRr.reachable()) {
+                            for (double[] p : extRr.waypoints()) merged.add(new double[]{p[0], p[1], p[2]});
+                        }
+                        merged.add(new double[]{outX, gy, outZ});
+                        merged.add(new double[]{gx, gy, gz});
+                        for (double[] p : hqLeg.waypoints()) merged.add(new double[]{p[0], p[1], p[2]});
+                    }
+                    bestRaw = merged;
+                }
+            }
+            if (bestRaw != null) raw.addAll(bestRaw);
+        }
+
+        // Return empty when no road-graph route exists so callers hold instead of wall-clipping
+        if (raw.isEmpty()) {
+            return List.of();
+        }
+        double[] last = raw.get(raw.size() - 1);
+        if (Math.hypot(last[0] - toX, last[2] - toZ) > 2.5) {
+            raw.add(new double[]{toX, toY, toZ});
+        }
+
+        // Densify segments to ~11m max step and skirt solid outpost/HQ building keepouts
+        List<int[]> keepouts = new ArrayList<>();
+        for (StructureRegistry.StructureEntry e : reg.all()) {
+            if (e.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY
+                    || e.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY) {
+                keepouts.add(OutpostLogisticsLogic.innerFortressKeepoutBox(e));
+            } else if (e.kind() == StructureRegistry.StructureKind.HQ_SLOT
+                    || e.kind() == StructureRegistry.StructureKind.HQ_BASTION) {
+                keepouts.add(new int[]{e.minX() - 1, e.minZ() - 1, e.maxX() + 1, e.maxZ() + 1});
+            }
+        }
+
+        double[] cursor = new double[]{fromX, fromY, fromZ};
+        for (int i = 0; i < raw.size(); i++) {
+            double[] cur = raw.get(i);
+            double dist = Math.hypot(cur[0] - cursor[0], cur[2] - cursor[2]);
+            if (dist < 1.5) continue;
+            if (!appendKeepoutSafeSegment(out, cursor, cur, keepouts, 11.0, 0)) {
+                return List.of();
+            }
+            cursor = cur;
+        }
+        if (out.isEmpty()) {
+            return Math.hypot(toX - fromX, toZ - fromZ) <= 1.5 ? List.of(new double[]{toX, toY, toZ}) : List.of();
+        }
+        return out;
+    }
+
+    private static boolean pointInsideAnyKeepout(double x, double z, List<int[]> keepouts) {
+        if (keepouts == null) return false;
+        for (int[] k : keepouts) {
+            if (k.length >= 4 && x >= k[0] && x <= k[2] && z >= k[1] && z <= k[3]) return true;
+        }
+        return false;
+    }
+
+    private static boolean segmentHitsAnyOtherKeepout(double ax, double az, double bx, double bz, List<int[]> keepouts) {
+        if (keepouts == null || keepouts.isEmpty()) return false;
+        for (int[] box : keepouts) {
+            if (box.length < 4) continue;
+            boolean startInside = ax >= box[0] && ax <= box[2] && az >= box[1] && az <= box[3];
+            boolean endInside = bx >= box[0] && bx <= box[2] && bz >= box[1] && bz <= box[3];
+            if (startInside || endInside) continue;
+            if (ConvoyRoadGraph.segmentHitsAnyKeepout(ax, az, bx, bz, List.of(box))) return true;
+        }
+        return false;
+    }
+
+    private static boolean appendKeepoutSafeSegment(
+            List<double[]> out, double[] prev, double[] cur, List<int[]> keepouts, double maxStep, int depth
+    ) {
+        if (keepouts != null && !keepouts.isEmpty()) {
+            int[] blockingBox = null;
+            for (int[] box : keepouts) {
+                if (box.length < 4) continue;
+                boolean startInside = prev[0] >= box[0] && prev[0] <= box[2] && prev[2] >= box[1] && prev[2] <= box[3];
+                boolean endInside = cur[0] >= box[0] && cur[0] <= box[2] && cur[2] >= box[1] && cur[2] <= box[3];
+                if (startInside || endInside) continue;
+                if (ConvoyRoadGraph.segmentHitsAnyKeepout(prev[0], prev[2], cur[0], cur[2], List.of(box))) {
+                    blockingBox = box;
+                    break;
+                }
+            }
+            if (blockingBox != null) {
+                if (depth >= 2) {
+                    return false;
+                }
+                int[] box = blockingBox;
+                double pad = 3.0;
+                double[][] corners = new double[][]{
+                        {box[0] - pad, 0.5 * (prev[1] + cur[1]), box[1] - pad},
+                        {box[2] + pad, 0.5 * (prev[1] + cur[1]), box[1] - pad},
+                        {box[0] - pad, 0.5 * (prev[1] + cur[1]), box[3] + pad},
+                        {box[2] + pad, 0.5 * (prev[1] + cur[1]), box[3] + pad}
+                };
+                double[] bestCorner = null;
+                double bestLen = Double.MAX_VALUE;
+                for (double[] c : corners) {
+                    if (pointInsideAnyKeepout(c[0], c[2], keepouts)) continue;
+                    if (segmentHitsAnyOtherKeepout(prev[0], prev[2], c[0], c[2], keepouts)) continue;
+                    if (segmentHitsAnyOtherKeepout(c[0], c[2], cur[0], cur[2], keepouts)) continue;
+                    double l = Math.hypot(c[0] - prev[0], c[2] - prev[2]) + Math.hypot(cur[0] - c[0], cur[2] - c[2]);
+                    if (l < bestLen) {
+                        bestLen = l;
+                        bestCorner = c;
+                    }
+                }
+                if (bestCorner != null) {
+                    return appendKeepoutSafeSegment(out, prev, bestCorner, keepouts, maxStep, depth + 1)
+                            && appendKeepoutSafeSegment(out, bestCorner, cur, keepouts, maxStep, depth + 1);
+                }
+                // Opposite-side crossing: route via the shorter all-keepout-clear 2-corner perimeter chain
+                double[][] chainA = new double[][]{corners[0], corners[1]};
+                double[][] chainB = new double[][]{corners[2], corners[3]};
+                double[][] chainC = new double[][]{corners[0], corners[2]};
+                double[][] chainD = new double[][]{corners[1], corners[3]};
+                double[][][] chains = new double[][][]{chainA, chainB, chainC, chainD};
+                double[] bestC1 = null;
+                double[] bestC2 = null;
+                double bestChain = Double.MAX_VALUE;
+                for (double[][] ch : chains) {
+                    double[] a = ch[0], b = ch[1];
+                    for (int flip = 0; flip < 2; flip++) {
+                        double[] p1 = flip == 0 ? a : b;
+                        double[] p2 = flip == 0 ? b : a;
+                        if (pointInsideAnyKeepout(p1[0], p1[2], keepouts) || pointInsideAnyKeepout(p2[0], p2[2], keepouts)) continue;
+                        if (segmentHitsAnyOtherKeepout(prev[0], prev[2], p1[0], p1[2], keepouts)) continue;
+                        if (segmentHitsAnyOtherKeepout(p1[0], p1[2], p2[0], p2[2], keepouts)) continue;
+                        if (segmentHitsAnyOtherKeepout(p2[0], p2[2], cur[0], cur[2], keepouts)) continue;
+                        double l = Math.hypot(p1[0] - prev[0], p1[2] - prev[2])
+                                + Math.hypot(p2[0] - p1[0], p2[2] - p1[2])
+                                + Math.hypot(cur[0] - p2[0], cur[2] - p2[2]);
+                        if (l < bestChain) {
+                            bestChain = l;
+                            bestC1 = p1;
+                            bestC2 = p2;
+                        }
+                    }
+                }
+                if (bestC1 != null) {
+                    return appendKeepoutSafeSegment(out, prev, bestC1, keepouts, maxStep, depth + 1)
+                            && appendKeepoutSafeSegment(out, bestC1, bestC2, keepouts, maxStep, depth + 1)
+                            && appendKeepoutSafeSegment(out, bestC2, cur, keepouts, maxStep, depth + 1);
+                }
+                return false;
+            }
+        }
+        appendDensifiedSegment(out, prev, cur, maxStep);
+        return true;
+    }
+
+    private static void appendDensifiedSegment(List<double[]> out, double[] from, double[] to, double maxStep) {
+        double dx = to[0] - from[0];
+        double dy = to[1] - from[1];
+        double dz = to[2] - from[2];
+        double dist = Math.hypot(dx, dz);
+        int steps = Math.max(1, (int) Math.ceil(dist / maxStep));
+        for (int s = 1; s <= steps; s++) {
+            double t = (double) s / (double) steps;
+            out.add(new double[]{from[0] + dx * t, from[1] + dy * t, from[2] + dz * t});
+        }
+    }
+
     private static boolean isPointOnUnbuiltRoadSegment(StructureRegistry reg, double x, double z) {
         if (reg == null) return false;
         int ix = net.minecraft.util.Mth.floor(x);
@@ -1269,8 +1729,28 @@ public final class SupplyConvoyManager {
         for (StructureRegistry.StructureEntry e : reg.all()) {
             if (e.kind() != StructureRegistry.StructureKind.ROAD_SEGMENT) continue;
             if (e.buildState() == StructureRegistry.BuildState.COMPLETED && e.materialized()) continue;
-            if (ix >= e.minX() - 2 && ix <= e.maxX() + 2 && iz >= e.minZ() - 2 && iz <= e.maxZ() + 2) {
-                return true;
+            if (ix < e.minX() - 2 || ix > e.maxX() + 2 || iz < e.minZ() - 2 || iz > e.maxZ() + 2) continue;
+            List<int[]> pts = e.roadCenterline();
+            if (pts == null || pts.isEmpty()) return true;
+            double halfW = Math.max(2.5, e.roadWidth() * 0.5 + 2.0);
+            double maxD2 = halfW * halfW;
+            for (int i = 0; i < pts.size(); i++) {
+                int[] a = pts.get(i);
+                if (a.length < 3) continue;
+                if (i + 1 < pts.size()) {
+                    int[] b = pts.get(i + 1);
+                    if (b.length >= 3) {
+                        double dx = b[0] - a[0];
+                        double dz = b[2] - a[2];
+                        double len2 = dx * dx + dz * dz;
+                        double t = len2 < 1e-4 ? 0.0 : Math.max(0.0, Math.min(1.0, ((x - a[0]) * dx + (z - a[2]) * dz) / len2));
+                        double px = a[0] + dx * t;
+                        double pz = a[2] + dz * t;
+                        if ((x - px) * (x - px) + (z - pz) * (z - pz) <= maxD2) return true;
+                        continue;
+                    }
+                }
+                if ((x - a[0]) * (x - a[0]) + (z - a[2]) * (z - a[2]) <= maxD2) return true;
             }
         }
         return false;

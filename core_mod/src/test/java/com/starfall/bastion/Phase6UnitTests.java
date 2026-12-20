@@ -166,6 +166,32 @@ public final class Phase6UnitTests {
         copied.setFriendlyOrder(WarfrontStore.FriendlyGlobalOrder.RALLY);
         check(loaded.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.ASSAULT, "copyFrom deep isolated");
 
+        // 11. RC2: default HOLD_OUTPOSTS, legacy save upgrade vs explicitOrderSet, garrison tiers & frontline pair
+        WarfrontStore freshWs = new WarfrontStore();
+        check(freshWs.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS, "default order HOLD_OUTPOSTS");
+        freshWs.setFriendlyOrder(WarfrontStore.FriendlyGlobalOrder.DEFEND_HQ);
+        freshWs.setExplicitOrderSet(false);
+        WarfrontStore upgradedWs = new WarfrontStore();
+        upgradedWs.loadCompressedBytes(freshWs.toCompressedBytes());
+        check(upgradedWs.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS, "legacy DEFEND_HQ auto-upgrades to HOLD_OUTPOSTS");
+
+        freshWs.setExplicitOrderSet(true);
+        WarfrontStore explicitWs = new WarfrontStore();
+        explicitWs.loadCompressedBytes(freshWs.toCompressedBytes());
+        check(explicitWs.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.DEFEND_HQ && explicitWs.isExplicitOrderSet(), "explicit DEFEND_HQ preserved");
+
+        check(WarfrontDirectorLogic.selectGarrisonRolesForTier(1).size() == 3, "T1 garrison 3");
+        check(WarfrontDirectorLogic.selectGarrisonRolesForTier(4).size() == 5, "T4 garrison 5");
+        check(WarfrontDirectorLogic.selectGarrisonRolesForTier(5).contains("mortar"), "T5 garrison has mortar");
+
+        WarfrontStore.OutpostWarState opFState = new WarfrontStore.OutpostWarState("op_f0", WarfrontStore.Faction.FRIENDLY, 1, 40);
+        opFState.graceUntilGameTime = 999999L; // Even under grace period, frontline pair must still resolve!
+        ws.putOutpost(opFState);
+        WarfrontStore.OutpostWarState opEState = new WarfrontStore.OutpostWarState("op_e0", WarfrontStore.Faction.ENEMY, 2, 40);
+        ws.putOutpost(opEState);
+        var fp = WarfrontDirectorLogic.pickActiveFrontlinePair(adj, reg, ws, 0, 0);
+        check("op_f0".equals(fp.friendlyOutpostId()) && "op_e0".equals(fp.enemyOutpostId()), "frontline pair resolves despite grace");
+
         System.out.println("[Phase6UnitTests] PASS " + passed + "/" + passed + " checks");
     }
 

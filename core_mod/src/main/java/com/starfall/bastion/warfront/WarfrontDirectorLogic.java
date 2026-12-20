@@ -47,6 +47,8 @@ public final class WarfrontDirectorLogic {
 
     public record ContractValidation(boolean ok, String reason, WarfrontConfig.ContractDef def) {}
 
+    public record FrontlinePair(String friendlyOutpostId, String enemyOutpostId) {}
+
     private static final Set<String> PROTECTED_NAMESPACES = Set.of(
             "ae2",
             "celestech",
@@ -308,6 +310,92 @@ public final class WarfrontDirectorLogic {
             }
         }
         return best;
+    }
+
+    public static List<String> selectGarrisonRolesForTier(int outpostTier) {
+        int t = Math.max(1, Math.min(5, outpostTier));
+        return switch (t) {
+            case 1 -> List.of("rifleman", "rifleman", "heavy");
+            case 2 -> List.of("rifleman", "rifleman", "heavy", "marksman");
+            case 3 -> List.of("rifleman", "heavy", "marksman", "at");
+            case 4 -> List.of("heavy", "heavy", "marksman", "at", "breacher");
+            default -> List.of("heavy", "heavy", "marksman", "at", "breacher", "mortar");
+        };
+    }
+
+    /**
+     * Picks the active opposing frontline outpost pair for visible tug-of-war clashes.
+     * Prefers highest laneHeat (tie-broken by closest to HQ) across border outposts,
+     * falling back to the closest friendly/enemy pair even during post-capture grace.
+     */
+    public static FrontlinePair pickActiveFrontlinePair(
+            AdjacencyResult adj,
+            StructureRegistry reg,
+            WarfrontStore store,
+            int hqX,
+            int hqZ
+    ) {
+        if (reg == null) return new FrontlinePair("", "");
+        String bestFriendly = null;
+        String bestEnemy = null;
+        double bestScore = -Double.MAX_VALUE;
+
+        if (adj != null && !adj.borderFriendly().isEmpty()) {
+            for (String fId : adj.borderFriendly()) {
+                StructureRegistry.StructureEntry fe = reg.get(fId);
+                if (fe == null) continue;
+                WarfrontStore.OutpostWarState st = store != null ? store.getOutpost(fId) : null;
+                double heat = st != null ? st.laneHeat : 0.0;
+                double fcx = (fe.minX() + fe.maxX()) * 0.5;
+                double fcz = (fe.minZ() + fe.maxZ()) * 0.5;
+                double dHq = Math.hypot(fcx - hqX, fcz - hqZ);
+                for (String nb : adj.neighbors().getOrDefault(fId, Set.of())) {
+                    if (!adj.borderEnemy().contains(nb)) continue;
+                    StructureRegistry.StructureEntry ee = reg.get(nb);
+                    if (ee == null) continue;
+                    double ecx = (ee.minX() + ee.maxX()) * 0.5;
+                    double ecz = (ee.minZ() + ee.maxZ()) * 0.5;
+                    double sep = Math.hypot(ecx - fcx, ecz - fcz);
+                    double score = heat * 4.0 - dHq * 0.02 - sep * 0.01;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestFriendly = fId;
+                        bestEnemy = nb;
+                    }
+                }
+            }
+        }
+        if (bestFriendly != null && bestEnemy != null) {
+            return new FrontlinePair(bestFriendly, bestEnemy);
+        }
+
+        // Geometric fallback if graph has no direct border edge (e.g. disconnected island / all captured)
+        List<StructureRegistry.StructureEntry> friendlies = new ArrayList<>();
+        List<StructureRegistry.StructureEntry> enemies = new ArrayList<>();
+        for (StructureRegistry.StructureEntry e : reg.all()) {
+            if (e.kind() != StructureRegistry.StructureKind.OUTPOST_FRIENDLY
+                    && e.kind() != StructureRegistry.StructureKind.OUTPOST_ENEMY) continue;
+            if (effectiveOwner(e, store) == WarfrontStore.Faction.FRIENDLY) friendlies.add(e);
+            else enemies.add(e);
+        }
+        double bestDist = Double.MAX_VALUE;
+        for (StructureRegistry.StructureEntry fe : friendlies) {
+            double fcx = (fe.minX() + fe.maxX()) * 0.5;
+            double fcz = (fe.minZ() + fe.maxZ()) * 0.5;
+            for (StructureRegistry.StructureEntry ee : enemies) {
+                double ecx = (ee.minX() + ee.maxX()) * 0.5;
+                double ecz = (ee.minZ() + ee.maxZ()) * 0.5;
+                double d = Math.hypot(ecx - fcx, ecz - fcz);
+                if (d < bestDist) {
+                    bestDist = d;
+                    bestFriendly = fe.id();
+                    bestEnemy = ee.id();
+                }
+            }
+        }
+        if (bestFriendly == null && !friendlies.isEmpty()) bestFriendly = friendlies.get(0).id();
+        if (bestEnemy == null && !enemies.isEmpty()) bestEnemy = enemies.get(0).id();
+        return new FrontlinePair(bestFriendly == null ? "" : bestFriendly, bestEnemy == null ? "" : bestEnemy);
     }
 
     /**

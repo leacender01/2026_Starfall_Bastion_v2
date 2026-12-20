@@ -44,6 +44,11 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
             VehicleEntity.class, EntityDataSerializers.BOOLEAN
     );
 
+    @Unique
+    private static final EntityDataAccessor<Boolean> STARFALL_WARFRONT_CTRL = SynchedEntityData.defineId(
+            VehicleEntity.class, EntityDataSerializers.BOOLEAN
+    );
+
     @Shadow
     protected abstract int getInterpolationSteps();
 
@@ -77,9 +82,27 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
         self.getEntityData().set(STARFALL_CONVOY_CTRL, controlled);
     }
 
+    @Override
+    public boolean starfall$isWarfrontControlled() {
+        VehicleEntity self = (VehicleEntity) (Object) this;
+        return self.getEntityData().get(STARFALL_WARFRONT_CTRL);
+    }
+
+    @Override
+    public void starfall$setWarfrontControlled(boolean controlled) {
+        VehicleEntity self = (VehicleEntity) (Object) this;
+        self.getEntityData().set(STARFALL_WARFRONT_CTRL, controlled);
+    }
+
+    @Unique
+    private boolean starfall$isAnyKinematicControlled() {
+        return this.starfall$isConvoyControlled() || this.starfall$isWarfrontControlled();
+    }
+
     @Inject(method = "defineSynchedData", at = @At("TAIL"))
     private void starfall$defineConvoyControlFlag(SynchedEntityData.Builder builder, CallbackInfo ci) {
         builder.define(STARFALL_CONVOY_CTRL, false);
+        builder.define(STARFALL_WARFRONT_CTRL, false);
     }
 
     @Unique
@@ -98,9 +121,13 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
     private void starfall$preBaseTickConvoyStep(CallbackInfo ci) {
         this.starfall$kinPinActive = false;
         VehicleEntity self = (VehicleEntity) (Object) this;
-        if (!self.level().isClientSide && this.starfall$isConvoyControlled()) {
-            VehicleHooks.onConvoyPreBaseTick(self);
-            if (self.isAlive() && this.starfall$isConvoyControlled()) {
+        if (!self.level().isClientSide && this.starfall$isAnyKinematicControlled()) {
+            if (this.starfall$isConvoyControlled()) {
+                VehicleHooks.onConvoyPreBaseTick(self);
+            } else if (this.starfall$isWarfrontControlled()) {
+                VehicleHooks.onWarfrontPreBaseTick(self);
+            }
+            if (self.isAlive() && this.starfall$isAnyKinematicControlled()) {
                 this.starfall$kinPinX = self.getX();
                 this.starfall$kinPinY = self.getY();
                 this.starfall$kinPinZ = self.getZ();
@@ -114,7 +141,7 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
         if (!this.starfall$kinPinActive) return;
         this.starfall$kinPinActive = false;
         VehicleEntity self = (VehicleEntity) (Object) this;
-        if (!self.level().isClientSide && self.isAlive() && this.starfall$isConvoyControlled()) {
+        if (!self.level().isClientSide && self.isAlive() && this.starfall$isAnyKinematicControlled()) {
             if (Math.abs(self.getX() - this.starfall$kinPinX) > 1e-4
                     || Math.abs(self.getY() - this.starfall$kinPinY) > 1e-4
                     || Math.abs(self.getZ() - this.starfall$kinPinZ) > 1e-4) {
@@ -127,7 +154,7 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
 
     @Inject(method = "travel", at = @At("HEAD"), cancellable = true)
     private void starfall$skipTravelForKinematicConvoy(CallbackInfo ci) {
-        if (this.starfall$isConvoyControlled()) {
+        if (this.starfall$isAnyKinematicControlled()) {
             ci.cancel();
         }
     }
@@ -140,7 +167,7 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
             )
     )
     private double starfall$zeroGravityForKinematicConvoy(DefaultVehicleData data) {
-        return this.starfall$isConvoyControlled() ? 0.0 : data.getGravity();
+        return this.starfall$isAnyKinematicControlled() ? 0.0 : data.getGravity();
     }
 
     @Redirect(
@@ -151,7 +178,7 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
             )
     )
     private void starfall$skipMoveForKinematicConvoy(VehicleEntity self, MoverType type, Vec3 motion) {
-        if (!this.starfall$isConvoyControlled()) {
+        if (!this.starfall$isAnyKinematicControlled()) {
             self.move(type, motion);
         }
     }
@@ -164,14 +191,14 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
             )
     )
     private void starfall$skipCollideBlocksForKinematicConvoy(VehicleEntity self) {
-        if (!this.starfall$isConvoyControlled()) {
+        if (!this.starfall$isAnyKinematicControlled()) {
             self.collideBlocks();
         }
     }
 
     @Inject(method = "terrainCompact", at = @At("HEAD"), cancellable = true)
     private void starfall$skipTerrainCompactForKinematicConvoy(List<Vec3> positions, CallbackInfo ci) {
-        if (this.starfall$isConvoyControlled()) {
+        if (this.starfall$isAnyKinematicControlled()) {
             ci.cancel();
         }
     }
@@ -179,7 +206,7 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
     @Inject(method = "handleClientSync", at = @At("HEAD"), cancellable = true)
     private void starfall$matchedClientSyncForConvoy(CallbackInfo ci) {
         VehicleEntity self = (VehicleEntity) (Object) this;
-        if (self.level().isClientSide && this.starfall$isConvoyControlled()) {
+        if (self.level().isClientSide && this.starfall$isAnyKinematicControlled()) {
             int steps = this.getInterpolationSteps();
             if (steps <= 0) {
                 ci.cancel();
@@ -204,7 +231,7 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
     private void starfall$crispLerpForKinematicConvoy(
             double x, double y, double z, float yRot, float xRot, int steps, CallbackInfo ci
     ) {
-        if (this.starfall$isConvoyControlled()) {
+        if (this.starfall$isAnyKinematicControlled()) {
             this.setInterpolationSteps(3);
         }
     }
@@ -253,7 +280,7 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
 
     @Inject(method = "afterShoot", at = @At("TAIL"))
     private void starfall$refundConvoyAmmoAfterShoot(GunData data, Vec3 target, CallbackInfo ci) {
-        if (this.starfall$isConvoyControlled() && data != null && !data.useBackpackAmmo()) {
+        if (this.starfall$isAnyKinematicControlled() && data != null && !data.useBackpackAmmo()) {
             Integer costObj = data.get(GunProp.AMMO_COST_PER_SHOOT);
             int cost = costObj != null ? Math.max(1, costObj) : 1;
             data.ammo.add(cost);
@@ -267,6 +294,10 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
         if (player == null) return;
         // Client-side carry guard: prevent client visual driver-kick or boarding desync while player holds a heavy crate
         if (player.level().isClientSide && VehicleHooks.isPlayerCarryingCrateClient(player.getId())) {
+            cir.setReturnValue(InteractionResult.CONSUME);
+            return;
+        }
+        if (this.starfall$isWarfrontControlled()) {
             cir.setReturnValue(InteractionResult.CONSUME);
             return;
         }
@@ -318,7 +349,7 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
 
     @Inject(method = "openMenu", at = @At("HEAD"), cancellable = true)
     private void starfall$blockConvoyVehicleMenu(Player player, CallbackInfo ci) {
-        if (this.starfall$isConvoyControlled()) {
+        if (this.starfall$isAnyKinematicControlled()) {
             ci.cancel();
         }
     }
@@ -366,6 +397,10 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
 
     @Inject(method = "canAddPassenger", at = @At("HEAD"), cancellable = true)
     private void starfall$enforceConvoySeat2OnlyForPlayers(Entity passenger, CallbackInfoReturnable<Boolean> cir) {
+        if (this.starfall$isWarfrontControlled() && passenger instanceof Player) {
+            cir.setReturnValue(false);
+            return;
+        }
         if (!this.starfall$isConvoyControlled() || VehicleHooks.isConvoyCrew(passenger)) {
             return;
         }

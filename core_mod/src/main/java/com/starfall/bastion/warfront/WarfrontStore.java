@@ -61,6 +61,8 @@ public final class WarfrontStore {
         public boolean isBloodMoonUnit = false;
         public boolean isSpearhead = false;
         public boolean isHvtCommander = false;
+        public boolean isGarrison = false;
+        public float headingYaw = 0.0f;
         public boolean alive = true;
         public int createdDay = 1;
         public int mortarWarningTicks = 0;
@@ -101,6 +103,8 @@ public final class WarfrontStore {
             c.isBloodMoonUnit = this.isBloodMoonUnit;
             c.isSpearhead = this.isSpearhead;
             c.isHvtCommander = this.isHvtCommander;
+            c.isGarrison = this.isGarrison;
+            c.headingYaw = this.headingYaw;
             c.alive = this.alive;
             c.createdDay = this.createdDay;
             c.mortarWarningTicks = this.mortarWarningTicks;
@@ -119,6 +123,7 @@ public final class WarfrontStore {
         public int tier = 1;
         public double contestProgress = 0.0; // +100 friendly captured, -100 enemy captured
         public long graceUntilGameTime = 0L;
+        public long garrisonCooldownUntilGameTime = 0L;
         public double laneHeat = 0.0; // 0..100
         public boolean disabled = false;
         public double integrityRatio = 1.0;
@@ -140,6 +145,7 @@ public final class WarfrontStore {
             c.originalOwner = originalOwner != null ? originalOwner : Faction.ENEMY;
             c.contestProgress = contestProgress;
             c.graceUntilGameTime = graceUntilGameTime;
+            c.garrisonCooldownUntilGameTime = garrisonCooldownUntilGameTime;
             c.laneHeat = laneHeat;
             c.disabled = disabled;
             c.integrityRatio = integrityRatio;
@@ -270,12 +276,14 @@ public final class WarfrontStore {
     private static final class SerializedPayload {
         int nextUnitSeq = 1;
         int nextSquadSeq = 1;
-        FriendlyGlobalOrder friendlyOrder = FriendlyGlobalOrder.DEFEND_HQ;
+        FriendlyGlobalOrder friendlyOrder = FriendlyGlobalOrder.HOLD_OUTPOSTS;
+        boolean explicitOrderSet = false;
         String assaultTargetOutpostId = "";
         int friendlyWaveCycleIndex = 0;
         int friendlyWaveCooldownTicks = 0;
         double spearheadChargeRatio = 0.0;
         int nightSurgeCooldownTicks = 0;
+        int daytimeSkirmishCooldownTicks = 0;
         Map<String, SquadUnitRecord> units = new LinkedHashMap<>();
         Map<String, OutpostWarState> outposts = new LinkedHashMap<>();
         Map<String, StructureIntegrityRecord> hqIntegrities = new LinkedHashMap<>();
@@ -288,12 +296,14 @@ public final class WarfrontStore {
 
     private int nextUnitSeq = 1;
     private int nextSquadSeq = 1;
-    private FriendlyGlobalOrder friendlyOrder = FriendlyGlobalOrder.DEFEND_HQ;
+    private FriendlyGlobalOrder friendlyOrder = FriendlyGlobalOrder.HOLD_OUTPOSTS;
+    private boolean explicitOrderSet = false;
     private String assaultTargetOutpostId = "";
     private int friendlyWaveCycleIndex = 0;
     private int friendlyWaveCooldownTicks = 0;
     private double spearheadChargeRatio = 0.0;
     private int nightSurgeCooldownTicks = 0;
+    private int daytimeSkirmishCooldownTicks = 0;
     private final Map<String, SquadUnitRecord> units = new LinkedHashMap<>();
     private final Map<String, OutpostWarState> outposts = new LinkedHashMap<>();
     private final Map<String, StructureIntegrityRecord> hqIntegrities = new LinkedHashMap<>();
@@ -312,7 +322,9 @@ public final class WarfrontStore {
     }
 
     public FriendlyGlobalOrder getFriendlyOrder() { return friendlyOrder; }
-    public void setFriendlyOrder(FriendlyGlobalOrder order) { this.friendlyOrder = order == null ? FriendlyGlobalOrder.DEFEND_HQ : order; }
+    public void setFriendlyOrder(FriendlyGlobalOrder order) { this.friendlyOrder = order == null ? FriendlyGlobalOrder.HOLD_OUTPOSTS : order; }
+    public boolean isExplicitOrderSet() { return explicitOrderSet; }
+    public void setExplicitOrderSet(boolean explicit) { this.explicitOrderSet = explicit; }
     public String getAssaultTargetOutpostId() { return assaultTargetOutpostId; }
     public void setAssaultTargetOutpostId(String id) { this.assaultTargetOutpostId = id == null ? "" : id; }
     public int getFriendlyWaveCycleIndex() { return friendlyWaveCycleIndex; }
@@ -323,6 +335,8 @@ public final class WarfrontStore {
     public void setSpearheadChargeRatio(double ratio) { this.spearheadChargeRatio = Math.max(0.0, Math.min(1.0, ratio)); }
     public int getNightSurgeCooldownTicks() { return nightSurgeCooldownTicks; }
     public void setNightSurgeCooldownTicks(int ticks) { this.nightSurgeCooldownTicks = Math.max(0, ticks); }
+    public int getDaytimeSkirmishCooldownTicks() { return daytimeSkirmishCooldownTicks; }
+    public void setDaytimeSkirmishCooldownTicks(int ticks) { this.daytimeSkirmishCooldownTicks = Math.max(0, ticks); }
 
     public WeatherState getWeather() { return weather; }
     public ContractState getContract() { return contract; }
@@ -361,6 +375,15 @@ public final class WarfrontStore {
         int n = 0;
         for (SquadUnitRecord u : units.values()) {
             if (u.alive && u.faction == Faction.ENEMY && !u.isVehicle && !u.isContractTarget) n++;
+        }
+        return n;
+    }
+
+    public int countAliveGarrisonForOutpost(String outpostId) {
+        if (outpostId == null || outpostId.isBlank()) return 0;
+        int n = 0;
+        for (SquadUnitRecord u : units.values()) {
+            if (u.alive && u.faction == Faction.ENEMY && u.isGarrison && outpostId.equals(u.laneKey)) n++;
         }
         return n;
     }
@@ -419,24 +442,28 @@ public final class WarfrontStore {
         if (other == null) {
             nextUnitSeq = 1;
             nextSquadSeq = 1;
-            friendlyOrder = FriendlyGlobalOrder.DEFEND_HQ;
+            friendlyOrder = FriendlyGlobalOrder.HOLD_OUTPOSTS;
+            explicitOrderSet = false;
             assaultTargetOutpostId = "";
             friendlyWaveCycleIndex = 0;
             friendlyWaveCooldownTicks = 0;
             spearheadChargeRatio = 0.0;
             nightSurgeCooldownTicks = 0;
+            daytimeSkirmishCooldownTicks = 0;
             weather = new WeatherState();
             contract = new ContractState();
             return;
         }
         this.nextUnitSeq = Math.max(1, other.nextUnitSeq);
         this.nextSquadSeq = Math.max(1, other.nextSquadSeq);
-        this.friendlyOrder = other.friendlyOrder != null ? other.friendlyOrder : FriendlyGlobalOrder.DEFEND_HQ;
+        this.friendlyOrder = other.friendlyOrder != null ? other.friendlyOrder : FriendlyGlobalOrder.HOLD_OUTPOSTS;
+        this.explicitOrderSet = other.explicitOrderSet;
         this.assaultTargetOutpostId = other.assaultTargetOutpostId != null ? other.assaultTargetOutpostId : "";
         this.friendlyWaveCycleIndex = Math.floorMod(other.friendlyWaveCycleIndex, 3);
         this.friendlyWaveCooldownTicks = Math.max(0, other.friendlyWaveCooldownTicks);
         this.spearheadChargeRatio = Math.max(0.0, Math.min(1.0, other.spearheadChargeRatio));
         this.nightSurgeCooldownTicks = Math.max(0, other.nightSurgeCooldownTicks);
+        this.daytimeSkirmishCooldownTicks = Math.max(0, other.daytimeSkirmishCooldownTicks);
         for (SquadUnitRecord u : other.units.values()) units.put(u.id, u.copy());
         for (OutpostWarState o : other.outposts.values()) outposts.put(o.outpostId, o.copy());
         for (StructureIntegrityRecord h : other.hqIntegrities.values()) hqIntegrities.put(h.structureId, h.copy());
@@ -450,11 +477,13 @@ public final class WarfrontStore {
         p.nextUnitSeq = Math.max(1, nextUnitSeq);
         p.nextSquadSeq = Math.max(1, nextSquadSeq);
         p.friendlyOrder = friendlyOrder;
+        p.explicitOrderSet = explicitOrderSet;
         p.assaultTargetOutpostId = assaultTargetOutpostId;
         p.friendlyWaveCycleIndex = friendlyWaveCycleIndex;
         p.friendlyWaveCooldownTicks = friendlyWaveCooldownTicks;
         p.spearheadChargeRatio = spearheadChargeRatio;
         p.nightSurgeCooldownTicks = nightSurgeCooldownTicks;
+        p.daytimeSkirmishCooldownTicks = daytimeSkirmishCooldownTicks;
         p.units.putAll(units);
         p.outposts.putAll(outposts);
         p.hqIntegrities.putAll(hqIntegrities);
@@ -479,12 +508,14 @@ public final class WarfrontStore {
         pendingDiscardUuids.clear();
         nextUnitSeq = 1;
         nextSquadSeq = 1;
-        friendlyOrder = FriendlyGlobalOrder.DEFEND_HQ;
+        friendlyOrder = FriendlyGlobalOrder.HOLD_OUTPOSTS;
+        explicitOrderSet = false;
         assaultTargetOutpostId = "";
         friendlyWaveCycleIndex = 0;
         friendlyWaveCooldownTicks = 0;
         spearheadChargeRatio = 0.0;
         nightSurgeCooldownTicks = 0;
+        daytimeSkirmishCooldownTicks = 0;
         weather = new WeatherState();
         contract = new ContractState();
         if (raw == null || raw.length == 0) return;
@@ -494,12 +525,18 @@ public final class WarfrontStore {
             if (p == null) return;
             nextUnitSeq = Math.max(1, p.nextUnitSeq);
             nextSquadSeq = Math.max(1, p.nextSquadSeq);
-            friendlyOrder = p.friendlyOrder != null ? p.friendlyOrder : FriendlyGlobalOrder.DEFEND_HQ;
+            explicitOrderSet = p.explicitOrderSet;
+            friendlyOrder = p.friendlyOrder != null ? p.friendlyOrder : FriendlyGlobalOrder.HOLD_OUTPOSTS;
+            if (!explicitOrderSet && friendlyOrder == FriendlyGlobalOrder.DEFEND_HQ) {
+                // Upgrade legacy RC1 saves to active frontline posture automatically
+                friendlyOrder = FriendlyGlobalOrder.HOLD_OUTPOSTS;
+            }
             assaultTargetOutpostId = p.assaultTargetOutpostId != null ? p.assaultTargetOutpostId : "";
             friendlyWaveCycleIndex = Math.floorMod(p.friendlyWaveCycleIndex, 3);
             friendlyWaveCooldownTicks = Math.max(0, p.friendlyWaveCooldownTicks);
             spearheadChargeRatio = Math.max(0.0, Math.min(1.0, p.spearheadChargeRatio));
             nightSurgeCooldownTicks = Math.max(0, p.nightSurgeCooldownTicks);
+            daytimeSkirmishCooldownTicks = Math.max(0, p.daytimeSkirmishCooldownTicks);
             if (p.units != null) {
                 for (Map.Entry<String, SquadUnitRecord> e : p.units.entrySet()) {
                     if (e.getValue() != null) {

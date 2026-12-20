@@ -2429,7 +2429,7 @@ public final class StarfallCommands {
         WarfrontConfig cfg = StarfallConfig.get().warfront();
         var threat = WarfrontDirectorLogic.computeThreatScore(data.getStructureRegistry(), ws, data.getDayNumber(), cfg);
         src.sendSuccess(() -> Component.literal(String.format(
-                "§b[戰區兵營小隊] §f姿態=%s%s | 友軍步兵=%d/%d 裝甲=%d/%d | 敵軍步兵=%d/%d 載具=%d/%d | 矛頭充能=%.0f%% | 威脅=%.2f (T%d)",
+                "§b[戰區兵營小隊] §f姿態=%s%s | 友軍步兵=%d/%d 裝甲=%d/%d | 敵軍步兵=%d/%d 載具=%d/%d | 矛頭充能=%.0f%% | 威脅=%.2f (T%d) | 交火熱點=%s",
                 ws.getFriendlyOrder().name(),
                 ws.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.ASSAULT ? "->" + ws.getAssaultTargetOutpostId() : "",
                 ws.countAliveFriendlySquadInfantry(), cfg.maxActiveFriendlySquadUnits(),
@@ -2437,7 +2437,8 @@ public final class StarfallCommands {
                 ws.countAliveEnemyRegularUnits(), cfg.maxActiveEnemyUnits(),
                 ws.countAliveUnits(WarfrontStore.Faction.ENEMY, true), cfg.maxActiveEnemyVehicles(),
                 ws.getSpearheadChargeRatio() * 100.0,
-                threat.score(), threat.threatTier()
+                threat.score(), threat.threatTier(),
+                com.starfall.bastion.warfront.WarfrontSquadAiService.getLastFlashpointSummary()
         )), false);
         return 1;
     }
@@ -2508,13 +2509,15 @@ public final class StarfallCommands {
         CampaignSavedData data = CampaignSavedData.get(ow);
         WarfrontStore ws = data.getWarfrontStore();
         OutpostContestAndContractService.syncOutpostsFromRegistry(data);
-        src.sendSuccess(() -> Component.literal("§6[戰線前哨拉鋸與熱區狀態] 共 " + ws.allOutposts().size() + " 座："), false);
+        src.sendSuccess(() -> Component.literal("§6[戰線前哨拉鋸與熱區狀態] 共 " + ws.allOutposts().size() + " 座 | 交火熱點="
+                + com.starfall.bastion.warfront.WarfrontSquadAiService.getLastFlashpointSummary() + "："), false);
         for (WarfrontStore.OutpostWarState st : ws.allOutposts()) {
+            int gar = ws.countAliveGarrisonForOutpost(st.outpostId);
             src.sendSuccess(() -> Component.literal(String.format(
-                    "§7- %s | %s T%d | 熱區=%.0f | 完整度=%.0f%%%s | 佔領=%.0f%%",
+                    "§7- %s | %s T%d | 駐軍=%d | 熱區=%.0f | 完整度=%.0f%%%s | 佔領=%.0f%%",
                     st.outpostId,
                     st.owner == WarfrontStore.Faction.FRIENDLY ? "§a友方" : "§c敵方",
-                    st.tier, st.laneHeat, st.integrityRatio * 100.0,
+                    st.tier, gar, st.laneHeat, st.integrityRatio * 100.0,
                     st.disabled ? " §4[失能]" : "",
                     st.contestProgress
             )), false);

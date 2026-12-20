@@ -10,8 +10,10 @@ import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.core.CoreCampaignManager;
 import com.starfall.bastion.defense.DefenseManager;
 import com.starfall.bastion.defense.PowerGridLogic;
+import com.starfall.bastion.logistics.ConvoyVehicleAccess;
 import com.starfall.bastion.logistics.LogisticsStore;
 import com.starfall.bastion.logistics.OutpostLogisticsLogic;
+import com.starfall.bastion.logistics.SupplyConvoyManager;
 import com.starfall.bastion.state.CampaignPhase;
 import com.starfall.bastion.state.CampaignSavedData;
 import com.starfall.bastion.state.DifficultyId;
@@ -150,6 +152,7 @@ public final class Phase6WorldSelftest {
 
             if (r.step == 2) {
                 runCoreChecks(srv, ow, data, r);
+                WarfrontSquadAiService.resetMaxTickStats();
                 r.step = 3;
                 r.waitTicks = 0;
                 return;
@@ -163,7 +166,9 @@ public final class Phase6WorldSelftest {
                     List<Double> sorted = new ArrayList<>(r.tickSamplesMs);
                     sorted.sort(Double::compareTo);
                     double p95 = sorted.get(Math.min(sorted.size() - 1, (int) Math.floor(sorted.size() * 0.95)));
-                    r.check("warfront_tick_budget_p95", p95 < 3.0, String.format(Locale.ROOT, "p95=%.3fms samples=%d", p95, sorted.size()));
+                    r.check("warfront_tick_budget_p95", p95 < 3.0,
+                            String.format(Locale.ROOT, "p95=%.3fms samples=%d | %s",
+                                    p95, sorted.size(), WarfrontSquadAiService.getLastTickBreakdown()));
 
                     if ("plains_part1".equals(r.stage)) {
                         // Persist known marker state for plains_part2_restart cold-restart verification
@@ -210,6 +215,60 @@ public final class Phase6WorldSelftest {
                     hq.x() + 14, hq.y() + 1, hq.z() + 14, "hq", "probe_lane", false, false);
             r.check("squads_and_spearhead", fSpawn >= 4 && spRes.ok() && eSpawn >= 3,
                     "fSpawn=" + fSpawn + " sp=" + spRes.ok() + " eSpawn=" + eSpawn);
+
+            // RC2: verify dedicated warfront kinematic flag & road-graph tactical routing
+            String fvId = WarfrontSquadAiService.spawnFriendlySpearheadVehicle(ow, data, "superbwarfare:lav_150",
+                    hq.x() + 4, hq.y() + 1, hq.z() + 4, "hq");
+            WarfrontStore.SquadUnitRecord fvRec = fvId != null ? ws.getUnit(fvId) : null;
+            Entity fvEnt = fvRec != null ? WarfrontSquadAiService.findEntity(ow, fvRec.entityUuid) : null;
+            boolean kinIsoOk = fvEnt instanceof ConvoyVehicleAccess acc
+                    && acc.starfall$isWarfrontControlled()
+                    && !acc.starfall$isConvoyControlled();
+            double[] stage = SupplyConvoyManager.resolveSafeHqRoadStaging(data,
+                    data.getStructureRegistry().findBySlot("airpad_radar"), hq.x(), hq.y() + 1, hq.z());
+            String anyEnemyOp = data.getWarfrontStore().allOutposts().stream()
+                    .filter(o -> o.owner == WarfrontStore.Faction.ENEMY).map(o -> o.outpostId).findFirst().orElse("");
+            boolean routeOk = true;
+            int wpCount = 0;
+            if (!anyEnemyOp.isEmpty()) {
+                var eOp = data.getStructureRegistry().get(anyEnemyOp);
+                double ecx = (eOp.minX() + eOp.maxX()) * 0.5;
+                double ecz = (eOp.minZ() + eOp.maxZ()) * 0.5;
+                List<double[]> route = SupplyConvoyManager.planGroundTacticalRoute(data, stage[0], stage[1], stage[2], ecx, eOp.originY() + 1, ecz);
+                wpCount = route.size();
+                routeOk = wpCount >= 2;
+            }
+            r.check("warfront_vehicle_kinematics_and_route", kinIsoOk && routeOk,
+                    "kinIso=" + kinIsoOk + " wps=" + wpCount + " op=" + anyEnemyOp);
+
+            // RC2: verify standing enemy outpost garrison blocks uncontested capture while alive
+            boolean garOk = false;
+            int garCount = 0;
+            if (!anyEnemyOp.isEmpty()) {
+                var st = ws.getOutpost(anyEnemyOp);
+                var eOp = data.getStructureRegistry().get(anyEnemyOp);
+                double ecx = (eOp.minX() + eOp.maxX()) * 0.5;
+                double ecz = (eOp.minZ() + eOp.maxZ()) * 0.5;
+                int gn = WarfrontSquadAiService.spawnEnemySquad(ow, data,
+                        WarfrontDirectorLogic.selectGarrisonRolesForTier(st.tier),
+                        ecx, eOp.originY() + 1, ecz, anyEnemyOp, anyEnemyOp, false, false, true);
+                garCount = ws.countAliveGarrisonForOutpost(anyEnemyOp);
+                double prevProg = st.contestProgress;
+                WarfrontDirectorLogic.stepOutpostContest(st, 1, garCount, true, ow.getGameTime(), 20 * 20, StarfallConfig.get().warfront());
+                garOk = gn > 0 && garCount > 0 && st.owner == WarfrontStore.Faction.ENEMY && st.contestProgress == prevProg;
+                // Clean up test garrison
+                for (WarfrontStore.SquadUnitRecord u : ws.allUnitsSnapshot()) {
+                    if (u.isGarrison && anyEnemyOp.equals(u.laneKey)) {
+                        WarfrontSquadAiService.discardUnitEntity(ow, ws, u);
+                        ws.removeUnit(u.id);
+                    }
+                }
+            }
+            if (fvRec != null) {
+                WarfrontSquadAiService.discardUnitEntity(ow, ws, fvRec);
+                ws.removeUnit(fvRec.id);
+            }
+            r.check("enemy_outpost_garrison", garOk, "op=" + anyEnemyOp + " gar=" + garCount);
         } catch (Throwable t) {
             r.check("squads_and_spearhead", false, t.toString());
         }

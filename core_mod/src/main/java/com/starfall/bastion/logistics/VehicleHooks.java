@@ -27,6 +27,7 @@ import java.util.function.IntPredicate;
 public final class VehicleHooks {
     private static volatile Consumer<Entity> vehicleDestroyCallback = null;
     private static volatile Consumer<Entity> convoyPreTickCallback = null;
+    private static volatile Consumer<Entity> warfrontPreTickCallback = null;
     private static volatile IntPredicate clientCarryingCheck = id -> false;
 
     private VehicleHooks() {}
@@ -81,9 +82,24 @@ public final class VehicleHooks {
         convoyPreTickCallback = cb;
     }
 
+    public static void registerWarfrontPreTickCallback(Consumer<Entity> cb) {
+        warfrontPreTickCallback = cb;
+    }
+
     public static void onConvoyPreBaseTick(Entity vehicle) {
         if (vehicle == null) return;
         Consumer<Entity> cb = convoyPreTickCallback;
+        if (cb != null) {
+            try {
+                cb.accept(vehicle);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    public static void onWarfrontPreBaseTick(Entity vehicle) {
+        if (vehicle == null) return;
+        Consumer<Entity> cb = warfrontPreTickCallback;
         if (cb != null) {
             try {
                 cb.accept(vehicle);

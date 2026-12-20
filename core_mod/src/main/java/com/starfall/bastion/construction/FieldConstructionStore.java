@@ -368,6 +368,17 @@ public final class FieldConstructionStore {
         return damagedGhosts.size();
     }
 
+    public synchronized java.util.Set<String> collectDamagedStructureIds() {
+        if (damagedGhosts.isEmpty()) return java.util.Set.of();
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (DamagedGhostRecord g : damagedGhosts.values()) {
+            if (g.structureId() != null && !g.structureId().isBlank()) {
+                out.add(g.structureId());
+            }
+        }
+        return java.util.Set.copyOf(out);
+    }
+
     public synchronized List<DamagedGhostRecord> findGhostsNear(int cx, int cy, int cz, int radius, int limit) {
         int rSq = radius * radius;
         List<DamagedGhostRecord> out = new ArrayList<>();

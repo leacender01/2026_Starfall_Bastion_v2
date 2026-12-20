@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7.0-rc2 (Phase 6 測試版更新)
+- **戰車與敵我地面載具巡路重做**：導入獨立 `STARFALL_WARFRONT_CTRL` 運動學接管（與 Phase 3 補給車隊 `STARFALL_CONVOY_CTRL` 完全隔離，嚴禁玩家劫車且防止敵方載具穿透友軍護盾）；全面接軌 `ConvoyRoadGraph` 城內道路 → 四門隧道 → 野外公路 → 哨站外環純追蹤行駛，補齊精確 Liang-Barsky keepout 全盒角點繞行、無路 fail-closed 駐停防穿牆、`8.5m` 防疊車距、`26m` 交火駐停與快艇開放水域邊界保護。
+- **友軍與敵軍步兵巡路重做**：修正出兵點避開屋頂與建築實心禁區、`STEP_HEIGHT = 1.25`、共用公路網航點雙列編隊推進；路網與路線規劃全數下放背景執行緒（含原子快照發布、epoch 防競態與 `10s` 無路負快取），並實裝嚴格 FIFO 等待最久優先之每 Tick `PathNavigation`／索敵分流節流（支援 `aiTickSliceStride 1..6` 熱重載，零飢餓且實測 `p95 < 3.0ms/tick`）與 24-tick 淨空防卡。
+- **全天候戰線拉鋸戰與前哨常駐守軍**：友軍預設指令升級為 `HOLD_OUTPOSTS`（自動升級 RC1 舊存檔預設值，手動指令保留）、`T0` 兵營常備 `2` 隊 `8` 人／`45s` 波次；敵方 `T1–T5` 前哨外環常駐 `3–6` 名守軍（嚴格避開 `49x49`／`>=54m` 堡壘禁區，全滅 `180s` 冷卻防空城白嫖）；新增白天 `50s` 前線巡邏交火、夜晚縱深增援備援推進、視距外公路遭遇戰扣血與無線電熱點播報；`/starfall squad status` 與 `/starfall outpost status` 顯示即時交火熱點座標與守軍人數。
+- 備註：此版本為多人連線實測用 **RC2 測試版**（`MASTER_WORKORDER.md` 尚未正式勾選 `[x] Phase 6`），待試玩確認後再正式封版 `v0.7.0-phase6`。
+
 ## v0.7.0-rc1 (Phase 6 測試版)
 - 完成 **純現代軍工戰術敵軍體系與舊怪物模組精簡**（`suppressHostileMonsters: true` 永久鎖定；自 `mod_list.json` 移除 `mutant-monsters`、`enhanced-ai`、`insanelib` 3 個雙端怪物模組，總模組數 `113 -> 110`；保留 `enhanced-celestials` 血月天象視覺）。
 - 完成 **友軍兵營常備戰術小隊與裝甲先鋒矛頭**（`WarfrontSquadAiService`、`WarfrontDirectorLogic`、`config/starfall/warfront.json`）：獨立於 Phase 5 個人隨從池，自動輪替 3 波步兵小隊（上限 16 人、視距外虛擬化），支援全隊指揮指令（`DEFEND_HQ` / `HOLD_OUTPOSTS` / `ASSAULT` / `RALLY`）與 `airpad_radar` 充能裝甲矛頭（`LAV-150` / `BMP-2`＋護衛步兵），並整合 `barracks_officer` 選單。

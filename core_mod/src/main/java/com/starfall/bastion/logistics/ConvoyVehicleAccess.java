@@ -8,4 +8,8 @@ public interface ConvoyVehicleAccess {
     boolean starfall$isConvoyControlled();
 
     void starfall$setConvoyControlled(boolean controlled);
+
+    boolean starfall$isWarfrontControlled();
+
+    void starfall$setWarfrontControlled(boolean controlled);
 }

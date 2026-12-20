@@ -274,7 +274,7 @@ public final class WarfrontConfig {
 
     public static WarfrontConfig defaults() {
         Map<Integer, Integer> sqCap = new LinkedHashMap<>();
-        sqCap.put(0, 1); sqCap.put(1, 2); sqCap.put(2, 2);
+        sqCap.put(0, 2); sqCap.put(1, 2); sqCap.put(2, 3);
         sqCap.put(3, 3); sqCap.put(4, 4); sqCap.put(5, 4);
 
         Map<String, Integer> bm = new LinkedHashMap<>();
@@ -308,7 +308,7 @@ public final class WarfrontConfig {
         return new WarfrontConfig(
                 16, 2, 24, 4, 2, 128.0, 152.0,
                 0.8, 0.2, 20,
-                sqCap, 75, 240, 90, 2,
+                sqCap, 45, 240, 90, 2,
                 12.0, 8.0, 35.0, 70.0,
                 1.65, 0.35,
                 15, 25, 300, 24.0,

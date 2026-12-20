@@ -8,6 +8,8 @@ import com.starfall.bastion.companion.CompanionAiService;
 import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.core.CoreCampaignManager;
 import com.starfall.bastion.defense.MffsAllyFilter;
+import com.starfall.bastion.logistics.ConvoyVehicleAccess;
+import com.starfall.bastion.logistics.SupplyConvoyManager;
 import com.starfall.bastion.state.CampaignPhase;
 import com.starfall.bastion.state.CampaignSavedData;
 import com.starfall.bastion.state.SiteAnchor;
@@ -57,6 +59,7 @@ public final class WarfrontManager {
 
     public static void onServerStarted(ServerStartedEvent event) {
         tickCounter = 0;
+        WarfrontSquadAiService.registerCallbacks();
         WarfrontSquadAiService.resetRuntime();
         WeatherAndBloodMoonService.resetRuntime();
         OutpostContestAndContractService.resetRuntime();
@@ -139,6 +142,13 @@ public final class WarfrontManager {
         }
         rec.entityUuid = e.getUUID().toString();
         rec.virtualized = false;
+        if (rec.isVehicle) {
+            e.setNoGravity(true);
+            if (e instanceof ConvoyVehicleAccess acc) {
+                acc.starfall$setWarfrontControlled(true);
+            }
+            WarfrontSquadAiService.registerVehicleBinding(e.getUUID(), rec.id);
+        }
         if (rec.faction == WarfrontStore.Faction.FRIENDLY) CompanionAiService.assignAllyTeam(ow, e);
         else WarfrontSquadAiService.assignEnemyTeam(ow, e);
     }
@@ -245,8 +255,15 @@ public final class WarfrontManager {
         if (rec == null) return;
 
         rec.alive = false;
+        WarfrontSquadAiService.cleanupUnitCaches(uid, rec.entityUuid);
         ws.removeUnit(uid);
         if (rec.faction == WarfrontStore.Faction.ENEMY) {
+            if (rec.isGarrison && !rec.laneKey.isBlank() && ws.countAliveGarrisonForOutpost(rec.laneKey) == 0) {
+                WarfrontStore.OutpostWarState op = ws.getOutpost(rec.laneKey);
+                if (op != null) {
+                    op.garrisonCooldownUntilGameTime = ow.getGameTime() + 20L * 180L; // 3-min respawn cooldown
+                }
+            }
             WarfrontConfig.EnemyRoleDef rDef = StarfallConfig.get().warfront().enemyRole(rec.roleId);
             var diff = StarfallConfig.get().core().difficulties().get(data.getDifficulty().id());
             double credMult = diff != null ? diff.creditDropMult() : 1.0;
@@ -340,6 +357,7 @@ public final class WarfrontManager {
         WarfrontStore.SquadUnitRecord rec = ws.getUnit(uid);
         if (rec != null && rec.alive) {
             rec.alive = false;
+            WarfrontSquadAiService.cleanupUnitCaches(uid, rec.entityUuid);
             ws.removeUnit(uid);
             if (rec.faction == WarfrontStore.Faction.ENEMY) {
                 var diff = StarfallConfig.get().core().difficulties().get(data.getDifficulty().id());
@@ -381,9 +399,14 @@ public final class WarfrontManager {
             ws.setAssaultTargetOutpostId(targetOutpostId);
         }
         ws.setFriendlyOrder(ord);
+        ws.setExplicitOrderSet(true);
+        WarfrontSquadAiService.invalidateAllRoutes();
+        String nextTarget = ord == WarfrontStore.FriendlyGlobalOrder.ASSAULT
+                ? ws.getAssaultTargetOutpostId()
+                : WarfrontSquadAiService.resolveFriendlyOrderTargetId(data, ws);
         for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
             if (u.faction == WarfrontStore.Faction.FRIENDLY) {
-                u.targetOutpostId = ord == WarfrontStore.FriendlyGlobalOrder.ASSAULT ? ws.getAssaultTargetOutpostId() : "hq";
+                u.targetOutpostId = nextTarget;
             }
         }
         data.setDirty();
@@ -413,9 +436,10 @@ public final class WarfrontManager {
             return new CoreCampaignManager.ActionResult(false, "友軍裝甲矛頭／兵營編制已達上限，請待現有單位戰損後再釋放（充能保留 100%）。");
         }
 
-        double sx = airpad != null ? (airpad.minX() + airpad.maxX()) * 0.5 : hq.x();
-        double sy = airpad != null ? airpad.originY() + 1.0 : hq.y() + 1.0;
-        double sz = airpad != null ? (airpad.minZ() + airpad.maxZ()) * 0.5 : hq.z();
+        double[] stage = SupplyConvoyManager.resolveSafeHqRoadStaging(data, airpad, hq.x() + 0.5, hq.y() + 1.0, hq.z() + 0.5, false);
+        double sx = stage[0];
+        double sy = stage[1];
+        double sz = stage[2];
         String goal = (targetOutpostId != null && !targetOutpostId.isBlank()) ? targetOutpostId : ws.getAssaultTargetOutpostId();
         if (goal == null || goal.isBlank()) goal = "hq";
 
