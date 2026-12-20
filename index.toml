@@ -54,7 +54,7 @@ hash = "8e583ac5bffa5f59fca9e4671b190cdb45858a6505f22e0e9c7d67a712b7fde4"
 
 [[files]]
 file = "config/starfall_build_meta.json"
-hash = "c4bf79bd357bba5e7b49470e3ed6c6101c1f45a2f2128fdd8df5d8b00009c80a"
+hash = "5b4dfe4becb739c82acf8912d46ee1c3b5c2a383f7f56102dc94caadc28c060e"
 
 [[files]]
 file = "config/superbwarfare-server.toml"
@@ -161,6 +161,10 @@ hash = "5a9bf0b1b15d3462193f4c80d92b423b49f31a64c6e785b16e3eabf57df3a388"
 [[files]]
 file = "config/starfall/spawns.json"
 hash = "6ef64495ba04fc0ac3672f38c9bb23545acf91f9937161308be1fa24495cab4c"
+
+[[files]]
+file = "config/starfall/warfront.json"
+hash = "32827b0c40d68578dc9ba2df28a74c3f98cdd5416d3956aca6453620172615a4"
 
 [[files]]
 file = "config/starfall/blueprints/manifest.json"
@@ -1439,11 +1443,6 @@ hash = "6ba99453861fa1446af46422813df8c7d979a7c4aed3487ed76e4ebd59c38c55"
 metafile = true
 
 [[files]]
-file = "mods/enhanced-ai.pw.toml"
-hash = "22c3cf7e2dbf19fbbc7ed88b3bc562779bdd07ededcaaa6a51fb563eb83e6fe7"
-metafile = true
-
-[[files]]
 file = "mods/enhanced-celestials.pw.toml"
 hash = "5b82d34a9c19317437e81da74b8013bd068b7b124bae5b7cc2986ed15e57b958"
 metafile = true
@@ -1526,11 +1525,6 @@ metafile = true
 [[files]]
 file = "mods/improved-mobs.pw.toml"
 hash = "dd9dd64d5a57fb403dcadf30f397fb7a09a280250e8a15df3dabf3e4a5cd57d6"
-metafile = true
-
-[[files]]
-file = "mods/insanelib.pw.toml"
-hash = "819f3bd2de6fbafbca00b9e714024269c5e4ad7e79f319856851bed8ed94004e"
 metafile = true
 
 [[files]]
@@ -1649,11 +1643,6 @@ hash = "8f90fe0e4fcdc8503648a8d7fe955d3e5ebed6508b69c38d2f04f83dfb3e6c6f"
 metafile = true
 
 [[files]]
-file = "mods/mutant-monsters.pw.toml"
-hash = "31e30f1da2d3c9fc1b74c4ff2759bb300e9c0e2d5cea7398a9622de31bce1404"
-metafile = true
-
-[[files]]
 file = "mods/neat.pw.toml"
 hash = "2e19cbea2161d34e287951f99188fd86a1d7477253dd67cd3d39683eb0f2954d"
 metafile = true
@@ -1750,7 +1739,7 @@ metafile = true
 
 [[files]]
 file = "mods/starfall-bastion.pw.toml"
-hash = "5a6a9e5455b4e7c5acbabb089a3bcea83f8a6d1d633f06b710ab9429fe5889c8"
+hash = "de4b3e5c0faa43169e2e0d28e942809c5ed72e883709d469668e28a0744d358c"
 metafile = true
 
 [[files]]

@@ -1,8 +1,0 @@
-name = "InsaneLib"
-filename = "insanelib-2.5.3.1.jar"
-side = "both"
-
-[download]
-url = "https://edge.forgecdn.net/files/9548/12/insanelib-2.5.3.1.jar"
-hash-format = "sha1"
-hash = "e37c8d80d6be8f90bf18ba58301261f6ff6efeae"
