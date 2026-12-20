@@ -54,7 +54,7 @@ hash = "8e583ac5bffa5f59fca9e4671b190cdb45858a6505f22e0e9c7d67a712b7fde4"
 
 [[files]]
 file = "config/starfall_build_meta.json"
-hash = "e917b0080d585b69cde4360bf3f0233137a5b05edadeb06044578e579b465744"
+hash = "c4bf79bd357bba5e7b49470e3ed6c6101c1f45a2f2128fdd8df5d8b00009c80a"
 
 [[files]]
 file = "config/superbwarfare-server.toml"
@@ -127,6 +127,10 @@ file = "config/starfall/buildings.json"
 hash = "ad132f98a75b952daa85a50f4550e64624f3825a780d417f8a5d9e3ab27d99d7"
 
 [[files]]
+file = "config/starfall/companions.json"
+hash = "536db753d54d381e2d261d1327911993bdaa6a3c2425a63dc97f4570a3181d9d"
+
+[[files]]
 file = "config/starfall/construction.json"
 hash = "7f22dfb467c8202095cd4f0b671db74540d6e5ebbfc564690bfca2419145c9e6"
 
@@ -145,6 +149,10 @@ hash = "80b8d23ff8f29c3dafc3d1efaabdb9556ed895ed4932381316f6f67579f7ae3d"
 [[files]]
 file = "config/starfall/loot.json"
 hash = "9f97864ecd17c6b59afe7abc1dad666603547a6ae0ccd316f48da98e878dadfa"
+
+[[files]]
+file = "config/starfall/merchants.json"
+hash = "363a0de74f391da1f5ff24c360260f77db5d4d50a6ca5fc5e0ef33b086bc46b9"
 
 [[files]]
 file = "config/starfall/recipe_filters.json"
@@ -1742,7 +1750,7 @@ metafile = true
 
 [[files]]
 file = "mods/starfall-bastion.pw.toml"
-hash = "cb744756f5970e9548ad8d7fbdd7ec3e4eecd3525c3133d550eb45f824bae4d9"
+hash = "5a6a9e5455b4e7c5acbabb089a3bcea83f8a6d1d633f06b710ab9429fe5889c8"
 metafile = true
 
 [[files]]
