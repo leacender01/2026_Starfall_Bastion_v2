@@ -10,14 +10,14 @@
   "daysWeight": 0.2,
   "daysScaleCap": 20,
   "friendlySquadCapByBarracksTier": {
-    "0": 1,
+    "0": 2,
     "1": 2,
-    "2": 2,
+    "2": 3,
     "3": 3,
     "4": 4,
     "5": 4
   },
-  "friendlyWaveIntervalSeconds": 75,
+  "friendlyWaveIntervalSeconds": 45,
   "spearheadChargeSeconds": 240,
   "spearheadBoostCreditsCost": 90,
   "spearheadBoostAlloyCost": 2,
