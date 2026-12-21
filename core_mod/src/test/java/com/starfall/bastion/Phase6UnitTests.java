@@ -241,6 +241,27 @@ public final class Phase6UnitTests {
         }
         check(minPairDist >= 2.5, "2D formation slot min pairwise dist >= 2.5m (got " + minPairDist + ")");
 
+        // RC4: Lookahead waypoint skip anti-starvation (advances past wpIdx when near wpIdx+1 / wpIdx+2 or past segment plane)
+        List<double[]> wpRoute = List.of(
+                new double[]{0.0, 64.0, 0.0},
+                new double[]{0.0, 64.0, 10.0},
+                new double[]{0.0, 64.0, 20.0},
+                new double[]{0.0, 64.0, 30.0},
+                new double[]{0.0, 64.0, 40.0}
+        );
+        // Unit cut corner directly to wpIdx+2 (z=20)
+        int advCut = WarfrontDirectorLogic.advanceWaypointIndexLookahead(wpRoute, 0, 1.5, 20.0, 5.0);
+        check(advCut == 3, "lookahead advances past wpIdx+2 when reached (got " + advCut + ")");
+        // Unit passed segment plane of wpIdx+1 (z=12.5, laterally 6.0m outside reachDist=5.0m)
+        int advPlane = WarfrontDirectorLogic.advanceWaypointIndexLookahead(wpRoute, 0, 6.0, 12.5, 5.0);
+        check(advPlane == 2, "lookahead advances past segment-passed wpIdx+1 (got " + advPlane + ")");
+        // Unit still far before wpIdx (z=-8.0, > reachDist=5.0m) stays at wpIdx=0
+        int stay = WarfrontDirectorLogic.advanceWaypointIndexLookahead(wpRoute, 0, 0.0, -8.0, 5.0);
+        check(stay == 0, "lookahead holds wpIdx=0 when still approaching (got " + stay + ")");
+        // Unit near final waypoint clamps cleanly at last index
+        int endClamp = WarfrontDirectorLogic.advanceWaypointIndexLookahead(wpRoute, 3, 0.5, 39.5, 5.0);
+        check(endClamp == 4, "lookahead clamps at final waypoint index (got " + endClamp + ")");
+
         System.out.println("[Phase6UnitTests] PASS " + passed + "/" + passed + " checks");
     }
 

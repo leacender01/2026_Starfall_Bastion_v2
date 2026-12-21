@@ -711,4 +711,43 @@ public final class WarfrontDirectorLogic {
         }
         return new ContractValidation(true, "ok", def);
     }
+
+    /**
+     * Pure-Java lookahead waypoint advancement that avoids carrotIdx corner-cut starvation.
+     * Checks k in [currentWpIdx .. min(size-1, currentWpIdx+2)] and advances past the furthest reached
+     * or segment-passed waypoint within the local window.
+     */
+    public static int advanceWaypointIndexLookahead(
+            List<double[]> route,
+            int currentWpIdx,
+            double x,
+            double z,
+            double reachDist
+    ) {
+        if (route == null || route.isEmpty()) return 0;
+        int last = route.size() - 1;
+        int wpIdx = Math.max(0, Math.min(last, currentWpIdx));
+        int maxLook = Math.min(last, wpIdx + 2);
+        for (int k = maxLook; k >= wpIdx; k--) {
+            double[] wk = route.get(k);
+            double dist = Math.hypot(wk[0] - x, wk[2] - z);
+            if (dist <= reachDist) {
+                return Math.min(last, k + 1);
+            }
+            if (k > 0 && dist <= reachDist * 2.0) {
+                double[] prev = route.get(k - 1);
+                double sx = wk[0] - prev[0];
+                double sz = wk[2] - prev[2];
+                double segLenSq = sx * sx + sz * sz;
+                if (segLenSq > 1e-3) {
+                    double px = x - wk[0];
+                    double pz = z - wk[2];
+                    if (sx * px + sz * pz >= 0.0) {
+                        return Math.min(last, k + 1);
+                    }
+                }
+            }
+        }
+        return wpIdx;
+    }
 }

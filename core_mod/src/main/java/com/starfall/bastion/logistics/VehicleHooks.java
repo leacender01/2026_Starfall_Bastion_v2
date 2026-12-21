@@ -170,6 +170,10 @@ public final class VehicleHooks {
         for (int i = 0; i < raw.size(); i++) {
             Entity e = raw.get(i);
             if (e == null) continue;
+            if (e instanceof ConvoyVehicleAccess acc
+                    && (acc.starfall$isConvoyControlled() || acc.starfall$isWarfrontControlled())) {
+                continue;
+            }
             if (e instanceof Player p) {
                 MinecraftServer srv = p.getServer();
                 if (srv == null || !srv.isPvpAllowed()) {

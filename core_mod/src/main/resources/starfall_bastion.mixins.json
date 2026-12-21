@@ -6,6 +6,7 @@
   "mixins": [
     "ChunkMapUnloadLivelockMixin",
     "CreateObbNullGuardMixin",
+    "FcpWallGuardMixin",
     "MffsProjectorLightDeadlockMixin",
     "MffsInterdictionThreadGuardMixin",
     "MffsForceFieldBlockImplMixin",

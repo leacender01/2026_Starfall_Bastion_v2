@@ -116,9 +116,9 @@ public final class OutpostContestAndContractService {
         for (WarfrontStore.OutpostWarState st : ws.allOutposts()) {
             StructureRegistry.StructureEntry e = data.getStructureRegistry().get(st.outpostId);
             if (e == null) continue;
-            double cx = (e.minX() + e.maxX()) * 0.5;
+            double cx = (e.minX() + e.maxX()) * 0.5 + 0.5;
             double cy = e.originY() + 2.0;
-            double cz = (e.minZ() + e.maxZ()) * 0.5;
+            double cz = (e.minZ() + e.maxZ()) * 0.5 + 0.5;
 
             boolean playerNear = false;
             int friendlyCount = 0;
@@ -135,8 +135,12 @@ public final class OutpostContestAndContractService {
             BlockPos centerBp = BlockPos.containing(cx, cy, cz);
             if (ow.isLoaded(centerBp)) {
                 AABB box = new AABB(cx - rad, cy - 10, cz - rad, cx + rad, cy + 16, cz + rad);
+                double rad2 = rad * rad;
                 for (Entity ent : ow.getEntities((Entity) null, box, Entity::isAlive)) {
                     if (ent instanceof ServerPlayer) continue;
+                    double dx = ent.getX() - cx;
+                    double dz = ent.getZ() - cz;
+                    if (dx * dx + dz * dz > rad2) continue;
                     if (ent.getTags().contains(WarfrontSquadAiService.TAG_WF_FRIENDLY)
                             || CompanionAiService.isCompanionEntity(ent)) {
                         friendlyCount++;

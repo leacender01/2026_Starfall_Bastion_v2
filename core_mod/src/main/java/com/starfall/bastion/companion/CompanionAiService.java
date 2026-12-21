@@ -1069,7 +1069,23 @@ public final class CompanionAiService {
             double sz = shooter.getZ();
 
             double dxRaw = target.getX() - sx;
-            double dyRaw = (target.getY() + target.getBbHeight() * 0.55) - sy;
+            double aimY = target.getY() + target.getBbHeight() * 0.78;
+            net.minecraft.world.phys.Vec3 fromV = new Vec3(sx, sy, sz);
+            net.minecraft.world.phys.Vec3 highV = new Vec3(target.getX(), aimY, target.getZ());
+            if (ow.clip(new net.minecraft.world.level.ClipContext(
+                    fromV, highV, net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE, shooter
+            )).getType() != net.minecraft.world.phys.HitResult.Type.MISS) {
+                double midY = target.getY() + target.getBbHeight() * 0.50;
+                net.minecraft.world.phys.Vec3 midV = new Vec3(target.getX(), midY, target.getZ());
+                if (ow.clip(new net.minecraft.world.level.ClipContext(
+                        fromV, midV, net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                        net.minecraft.world.level.ClipContext.Fluid.NONE, shooter
+                )).getType() == net.minecraft.world.phys.HitResult.Type.MISS) {
+                    aimY = midY;
+                }
+            }
+            double dyRaw = aimY - sy;
             double dzRaw = target.getZ() - sz;
 
             double rawDist = Math.sqrt(dxRaw * dxRaw + dyRaw * dyRaw + dzRaw * dzRaw);
@@ -1255,6 +1271,7 @@ public final class CompanionAiService {
 
     public static boolean isHostileTarget(Entity e) {
         if (e == null || isFriendlyEntity(e)) return false;
+        if (e.getTags().contains("starfall_warfront_driver")) return false;
         return MffsAllyFilter.isExplicitEnemy(e);
     }
 

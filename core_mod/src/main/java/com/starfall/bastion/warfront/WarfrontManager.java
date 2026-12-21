@@ -398,7 +398,16 @@ public final class WarfrontManager {
         WarfrontStore ws = data.getWarfrontStore();
         WarfrontStore.SquadUnitRecord rec = ws.getUnit(uid);
         if (rec != null && rec.alive) {
-            if (rec.isShuttleApc) {
+            boolean hasRiders = rec.isShuttleApc;
+            if (!hasRiders) {
+                for (WarfrontStore.SquadUnitRecord rider : ws.allUnits()) {
+                    if (rider.alive && rec.id.equals(rider.ridingVehicleId)) {
+                        hasRiders = true;
+                        break;
+                    }
+                }
+            }
+            if (hasRiders) {
                 WarfrontSquadAiService.dismountShuttlePassengers(ow, data, rec, true);
             }
             discardMountedDrivers(e);
@@ -507,6 +516,9 @@ public final class WarfrontManager {
             vehId = WarfrontSquadAiService.spawnFriendlySpearheadVehicle(ow, data, spec.vehicleEntityId(), sx, sy, sz, goal);
         }
         int spawnedEscort = WarfrontSquadAiService.spawnFriendlySquad(ow, data, spec.escortRoles(), sx + 3, sy, sz + 3, goal, true);
+        if (vehId != null && spawnedEscort > 0) {
+            WarfrontSquadAiService.mountSpearheadEscortsIntoVehicle(ow, data, vehId, goal);
+        }
         if (vehId == null && spawnedEscort == 0) {
             return new CoreCampaignManager.ActionResult(false, "矛頭單位生成失敗（編制已滿或區塊未載入），已保留 100% 充能。");
         }

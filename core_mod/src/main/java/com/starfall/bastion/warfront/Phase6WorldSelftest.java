@@ -75,6 +75,11 @@ public final class Phase6WorldSelftest {
         String dmgAllyId = "";
         float dmgEnemyStartHp = 0.0f;
         float dmgAllyStartHp = 0.0f;
+        String sbFriendlyId = "";
+        String sbEnemyId = "";
+        float sbEnemyStartHp = 0.0f;
+        float sbFriendlyStartHp = 0.0f;
+        int sbGx = 0, sbGy = 0, sbGz = 0;
 
         ActiveRun(CommandSourceStack src, String stage, TerrainMode mode) {
             this.src = src;
@@ -179,6 +184,34 @@ public final class Phase6WorldSelftest {
                 }
                 if (eDeadOrHurt || r.waitTicks >= 35) {
                     finishGunfireTest(ow, data, r, eDeadOrHurt);
+                    setupSandbagLosCombatTest(ow, data, r);
+                    r.step = 26;
+                    r.waitTicks = 0;
+                }
+                return;
+            }
+
+            if (r.step == 26) {
+                r.waitTicks++;
+                var ws = data.getWarfrontStore();
+                WarfrontStore.SquadUnitRecord fe = ws.getUnit(r.sbFriendlyId);
+                WarfrontStore.SquadUnitRecord ee = ws.getUnit(r.sbEnemyId);
+                boolean eHurt = (ee == null) || !ee.alive;
+                if (!eHurt) {
+                    Entity ent = WarfrontSquadAiService.findEntity(ow, ee.entityUuid);
+                    if (ent instanceof net.minecraft.world.entity.LivingEntity le && le.getHealth() < r.sbEnemyStartHp - 0.5f) {
+                        eHurt = true;
+                    }
+                }
+                boolean fHurt = (fe == null) || !fe.alive;
+                if (!fHurt) {
+                    Entity ent = WarfrontSquadAiService.findEntity(ow, fe.entityUuid);
+                    if (ent instanceof net.minecraft.world.entity.LivingEntity le && le.getHealth() < r.sbFriendlyStartHp - 0.5f) {
+                        fHurt = true;
+                    }
+                }
+                if (eHurt || fHurt || r.waitTicks >= 80) {
+                    finishSandbagLosCombatTest(ow, data, r, eHurt || fHurt, eHurt, fHurt);
                     WarfrontSquadAiService.resetMaxTickStats();
                     r.step = 3;
                     r.waitTicks = 0;
@@ -461,6 +494,313 @@ public final class Phase6WorldSelftest {
         } catch (Throwable t) {
             r.check("hvt_contract_gates", false, t.toString());
         }
+
+        // 8. RC4: Long-range (>=950m) shuttle retains passengers past 2400t and dismounts within contestRadius <= 24.0m
+        try {
+            SiteAnchor hq = data.getHqAnchor();
+            WarfrontStore ws = data.getWarfrontStore();
+            StructureRegistry reg = data.getStructureRegistry();
+            String tmpOpId = "rc4_probe_long_op";
+            int tx = hq.x() + 1000;
+            int ty = hq.y();
+            int tz = hq.z();
+            double distToTarget = Math.hypot(tx - hq.x(), tz - hq.z());
+            StructureRegistry.StructureEntry tmpOp = new StructureRegistry.StructureEntry(
+                    tmpOpId, StructureRegistry.StructureKind.OUTPOST_FRIENDLY, "outposts/friendly_universal_t2",
+                    "", 2, 2, tx - 17, ty - 1, tz - 17, 0, tx - 17, ty - 1, tz - 17, tx + 17, ty + 12, tz + 17,
+                    tx - 17, tz - 17, tx + 17, tz + 17,
+                    StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED, 10, 10, true, 1, List.of(), 0
+            );
+            reg.register(tmpOp);
+            String apcId = null;
+            List<WarfrontStore.SquadUnitRecord> pax = new ArrayList<>();
+            try {
+                apcId = WarfrontSquadAiService.spawnShuttleWithSquad(ow, data, WarfrontStore.Faction.FRIENDLY,
+                        WarfrontSquadAiService.pickFriendlyShuttleEntityId(0),
+                        List.of("rifleman", "heavy", "medic", "at"),
+                        hq.x() + 8.0, hq.y() + 1.0, hq.z() + 8.0, "hq", tmpOpId, "", false);
+                WarfrontStore.SquadUnitRecord apc = apcId != null ? ws.getUnit(apcId) : null;
+                boolean vehTypeOk = apc != null && ("fcp:fmtv".equals(apc.entityType) || "fcp:hmmwv_cargo".equals(apc.entityType));
+                if (apc != null) {
+                    // Advance shuttle past old 2400t cap while still far from dropPos -> MUST NOT dump passengers!
+                    apc.shuttleAgeTicks = 2500;
+                    apc.x = hq.x() + 500.0;
+                    apc.z = hq.z();
+                    int stride = Math.max(1, StarfallConfig.get().warfront().aiTickSliceStride());
+                    for (int k = 0; k < stride; k++) {
+                        WarfrontSquadAiService.tick(srv, ow, data, 100 + k, false);
+                    }
+                }
+                boolean retainedPast2400 = apc != null && !apc.shuttleReturning;
+                int stillRiding = 0;
+                if (apc != null) {
+                    for (WarfrontStore.SquadUnitRecord u : ws.allUnitsSnapshot()) {
+                        if (apc.id.equals(u.ridingVehicleId) && u.alive) stillRiding++;
+                    }
+                    // Place shuttle at exterior drop point (19.5m from center) and dismount
+                    apc.x = tx - 19.5;
+                    apc.y = ty + 1.0;
+                    apc.z = tz;
+                    apc.headingYaw = -90.0f;
+                    int dm = WarfrontSquadAiService.dismountShuttlePassengers(ow, data, apc, false);
+                    double maxR = 0.0;
+                    for (WarfrontStore.SquadUnitRecord u : ws.allUnitsSnapshot()) {
+                        if (u.squadId.equals(apc.squadId) && !u.isVehicle) {
+                            pax.add(u);
+                            double rFromOp = Math.hypot(u.x - (tx + 0.5), u.z - (tz + 0.5));
+                            if (rFromOp > maxR) maxR = rFromOp;
+                        }
+                    }
+                    boolean insideContest = dm == 4 && pax.size() == 4 && maxR <= StarfallConfig.get().warfront().contestRadius();
+                    r.check("rc4_long_range_shuttle_full_route_dismount",
+                            distToTarget >= 950.0 && vehTypeOk && retainedPast2400 && stillRiding == 4 && insideContest,
+                            String.format(Locale.ROOT, "dist=%.0fm veh=%s retained2500=%s riding=%d dm=%d maxR=%.2fm",
+                                    distToTarget, apc.entityType, retainedPast2400, stillRiding, dm, maxR));
+                } else {
+                    r.check("rc4_long_range_shuttle_full_route_dismount", false, "shuttle spawn returned null");
+                }
+            } finally {
+                if (apcId != null) {
+                    WarfrontStore.SquadUnitRecord apc = ws.getUnit(apcId);
+                    if (apc != null) {
+                        WarfrontSquadAiService.discardUnitEntity(ow, ws, apc);
+                        ws.removeUnit(apc.id);
+                    }
+                }
+                for (WarfrontStore.SquadUnitRecord p : pax) {
+                    WarfrontSquadAiService.discardUnitEntity(ow, ws, p);
+                    ws.removeUnit(p.id);
+                }
+                reg.remove(tmpOpId);
+            }
+        } catch (Throwable t) {
+            r.check("rc4_long_range_shuttle_full_route_dismount", false, t.toString());
+        }
+
+        // 9. RC4: Multi-tick head-on right-hand passing (opposite world-space X offsets, speed > 0, zero deadlock)
+        try {
+            var logCfg = StarfallConfig.get().logistics();
+            var pathS = com.starfall.bastion.logistics.ConvoySplinePath.fromWaypoints(List.of(
+                    new double[]{0.0, 64.0, 0.0, 1.0}, new double[]{0.0, 64.0, 80.0, 1.0}), logCfg);
+            var pathN = com.starfall.bastion.logistics.ConvoySplinePath.fromWaypoints(List.of(
+                    new double[]{0.0, 64.0, 80.0, 1.0}, new double[]{0.0, 64.0, 0.0, 1.0}), logCfg);
+            LogisticsStore.ConvoyMissionRecord mS = new LogisticsStore.ConvoyMissionRecord("rc4_s");
+            mS.x = 0.0; mS.z = 12.0; mS.headingYaw = 0.0; mS.splineS = 12.0; mS.currentSpeed = 0.30;
+            LogisticsStore.ConvoyMissionRecord mN = new LogisticsStore.ConvoyMissionRecord("rc4_n");
+            mN.x = 0.0; mN.z = 68.0; mN.headingYaw = 180.0; mN.splineS = 12.0; mN.currentSpeed = 0.30;
+            double latS = 0.0;
+            double latN = 0.0;
+            double minCmdSpd = Double.MAX_VALUE;
+            double crossGap = 0.0;
+            double crossXS = 0.0;
+            double crossXN = 0.0;
+            boolean crossed = false;
+            for (int t = 0; t < 180; t++) {
+                var agS = new com.starfall.bastion.logistics.ConvoyKinematicsLogic.TrafficAgent("vS", mS.x, mS.z, mS.headingYaw, mS.currentSpeed, false);
+                var agN = new com.starfall.bastion.logistics.ConvoyKinematicsLogic.TrafficAgent("vN", mN.x, mN.z, mN.headingYaw, mN.currentSpeed, false);
+                var adjS = com.starfall.bastion.logistics.ConvoyKinematicsLogic.evaluateTrafficInteraction(
+                        "vS", mS.x, mS.z, mS.headingYaw, 0.45, 1, false, false, mS.splineS, 80.0 - mS.splineS, List.of(agS, agN));
+                var adjN = com.starfall.bastion.logistics.ConvoyKinematicsLogic.evaluateTrafficInteraction(
+                        "vN", mN.x, mN.z, mN.headingYaw, 0.45, 1, false, false, mN.splineS, 80.0 - mN.splineS, List.of(agS, agN));
+                minCmdSpd = Math.min(minCmdSpd, Math.min(adjS.maxSpeed(), adjN.maxSpeed()));
+                latS = com.starfall.bastion.logistics.ConvoyKinematicsLogic.rampLateralOffset(latS, adjS.targetLateralOffsetD(), 0.08);
+                latN = com.starfall.bastion.logistics.ConvoyKinematicsLogic.rampLateralOffset(latN, adjN.targetLateralOffsetD(), 0.08);
+                com.starfall.bastion.logistics.ConvoyKinematicsLogic.stepRppSplineTick(mS, pathS, adjS.maxSpeed(), latS, false, logCfg);
+                com.starfall.bastion.logistics.ConvoyKinematicsLogic.stepRppSplineTick(mN, pathN, adjN.maxSpeed(), latN, false, logCfg);
+                if (!crossed && mS.z >= mN.z) {
+                    crossed = true;
+                    crossXS = mS.x;
+                    crossXN = mN.x;
+                    crossGap = Math.abs(mS.x - mN.x);
+                }
+            }
+            boolean oppSign = crossed && crossXS < -0.9 && crossXN > 0.9 && crossGap >= 2.0;
+            boolean noDeadlock = minCmdSpd > 0.0 && mS.z > 55.0 && mN.z < 25.0;
+            r.check("rc4_head_on_right_hand_passing", oppSign && noDeadlock,
+                    String.format(Locale.ROOT, "crossed=%s crossXS=%.2f crossXN=%.2f gap=%.2f minSpd=%.2f endZS=%.1f endZN=%.1f",
+                            crossed, crossXS, crossXN, crossGap, minCmdSpd, mS.z, mN.z));
+        } catch (Throwable t) {
+            r.check("rc4_head_on_right_hand_passing", false, t.toString());
+        }
+
+        // 10. HIGH-1 & HIGH-2: Non-kinematic player vehicle cannot push (supportEntities/preventStacking)
+        //     or damage (crushEntities / VehicleHooks.filterCrushTargets) a kinematic warfront vehicle.
+        try {
+            SiteAnchor hq = data.getHqAnchor();
+            WarfrontStore ws = data.getWarfrontStore();
+            double bx = hq.x() + 12.5;
+            double by = hq.y() + 1.0;
+            double bz = hq.z() + 12.5;
+            var kinType = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(
+                    net.minecraft.resources.ResourceLocation.parse("superbwarfare:sodayo_pick_up_hmg")).orElse(null);
+            if (kinType == null) {
+                r.check("high1_2_kinematic_collision_crush_guard", false, "missing vehicle type superbwarfare:sodayo_pick_up_hmg");
+            } else {
+                Entity kinEnt = kinType.create(ow);
+                Entity ramEnt = kinType.create(ow);
+                try {
+                    boolean kinOk = kinEnt instanceof com.atsuishio.superbwarfare.entity.vehicle.base.VehicleEntity
+                            && kinEnt instanceof ConvoyVehicleAccess
+                            && ramEnt instanceof com.atsuishio.superbwarfare.entity.vehicle.base.VehicleEntity;
+                    if (!kinOk) {
+                        r.check("high1_2_kinematic_collision_crush_guard", false, "created entities not VehicleEntity");
+                    } else {
+                        var kinVe = (com.atsuishio.superbwarfare.entity.vehicle.base.VehicleEntity) kinEnt;
+                        var ramVe = (com.atsuishio.superbwarfare.entity.vehicle.base.VehicleEntity) ramEnt;
+                        ((ConvoyVehicleAccess) kinVe).starfall$setWarfrontControlled(true);
+                        kinVe.setPos(bx, by, bz);
+                        ramVe.setPos(bx - 1.0, by, bz);
+                        ow.addFreshEntity(kinVe);
+                        ow.addFreshEntity(ramVe);
+                        double startX = kinVe.getX();
+                        double startY = kinVe.getY();
+                        double startZ = kinVe.getZ();
+                        float startHp = kinVe.getHealth();
+                        ramVe.setDeltaMovement(0.55, 0.0, 0.0);
+                        ramVe.preventStacking();
+                        ramVe.supportEntities();
+                        ramVe.crushEntities();
+                        double moved = Math.sqrt(Math.pow(kinVe.getX() - startX, 2)
+                                + Math.pow(kinVe.getY() - startY, 2)
+                                + Math.pow(kinVe.getZ() - startZ, 2));
+                        float hpDrop = startHp - kinVe.getHealth();
+                        List<Entity> filt = com.starfall.bastion.logistics.VehicleHooks.filterCrushTargets(ramVe, List.of(kinVe, ramVe));
+                        boolean filterOk = !filt.contains(kinVe) && filt.contains(ramVe);
+                        boolean ok = moved < 1e-4 && hpDrop < 1e-4 && filterOk;
+                        r.check("high1_2_kinematic_collision_crush_guard", ok,
+                                String.format(Locale.ROOT, "moved=%.5f hpDrop=%.3f filterExcludesKin=%s filterKeepsNormal=%s",
+                                        moved, hpDrop, !filt.contains(kinVe), filt.contains(ramVe)));
+                    }
+                } finally {
+                    if (kinEnt != null) kinEnt.discard();
+                    if (ramEnt != null) ramEnt.discard();
+                }
+            }
+        } catch (Throwable t) {
+            r.check("high1_2_kinematic_collision_crush_guard", false, t.toString());
+        }
+
+        // 11. HIGH-4a: 45-deg diagonal outpost corner dismount keeps all 4 passengers outside r=17.5m,
+        //     within 22.5m (< contestRadius=24.0m), AND properly separated (minSep >= 2.0m).
+        try {
+            SiteAnchor hq = data.getHqAnchor();
+            WarfrontStore ws = data.getWarfrontStore();
+            StructureRegistry reg = data.getStructureRegistry();
+            String tmpOpId = "high4_diag_op";
+            int tx = hq.x() + 200;
+            int ty = hq.y();
+            int tz = hq.z() + 200;
+            StructureRegistry.StructureEntry tmpOp = new StructureRegistry.StructureEntry(
+                    tmpOpId, StructureRegistry.StructureKind.OUTPOST_FRIENDLY, "outposts/friendly_universal_t2",
+                    "", 2, 2, tx - 24, ty - 1, tz - 24, 0, tx - 24, ty - 1, tz - 24, tx + 24, ty + 14, tz + 24,
+                    tx - 24, tz - 24, tx + 24, tz + 24,
+                    StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED, 10, 10, true, 1, List.of(), 0
+            );
+            reg.register(tmpOp);
+            WarfrontStore.SquadUnitRecord apc = new WarfrontStore.SquadUnitRecord("high4_apc");
+            List<WarfrontStore.SquadUnitRecord> pax = new ArrayList<>();
+            try {
+                double ocx = tx + 0.5;
+                double ocz = tz + 0.5;
+                apc.alive = true;
+                apc.isVehicle = true;
+                apc.isShuttleApc = true;
+                apc.virtualized = true;
+                apc.squadId = "high4_diag_sq";
+                apc.faction = WarfrontStore.Faction.FRIENDLY;
+                apc.targetOutpostId = tmpOpId;
+                apc.originStopId = "hq";
+                apc.headingYaw = -135.0f;
+                // 45-deg diagonal corner at r = 27.58m (inside <= 36.0m nearOutpostDrop zone)
+                apc.x = ocx + 19.5;
+                apc.y = ty + 1.0;
+                apc.z = ocz + 19.5;
+                ws.putUnit(apc);
+                for (int s = 0; s < 4; s++) {
+                    WarfrontStore.SquadUnitRecord p = new WarfrontStore.SquadUnitRecord("high4_p" + s);
+                    p.alive = true;
+                    p.virtualized = true;
+                    p.squadId = apc.squadId;
+                    p.faction = WarfrontStore.Faction.FRIENDLY;
+                    p.slotIndex = s;
+                    p.ridingVehicleId = apc.id;
+                    p.x = apc.x; p.y = apc.y; p.z = apc.z;
+                    ws.putUnit(p);
+                    pax.add(p);
+                }
+                int dm = WarfrontSquadAiService.dismountShuttlePassengers(ow, data, apc, false);
+                double minR = Double.MAX_VALUE;
+                double maxR = 0.0;
+                double minSep = Double.MAX_VALUE;
+                for (int i = 0; i < pax.size(); i++) {
+                    double ri = Math.hypot(pax.get(i).x - ocx, pax.get(i).z - ocz);
+                    minR = Math.min(minR, ri);
+                    maxR = Math.max(maxR, ri);
+                    for (int j = i + 1; j < pax.size(); j++) {
+                        double d = Math.hypot(pax.get(i).x - pax.get(j).x, pax.get(i).z - pax.get(j).z);
+                        minSep = Math.min(minSep, d);
+                    }
+                }
+                boolean ok = dm == 4 && minR >= 18.5 && maxR <= 22.5 && minSep >= 2.0;
+                r.check("high4_diagonal_dismount_spacing", ok,
+                        String.format(Locale.ROOT, "dm=%d minR=%.2fm maxR=%.2fm minSep=%.2fm", dm, minR, maxR, minSep));
+            } finally {
+                ws.removeUnit(apc.id);
+                for (WarfrontStore.SquadUnitRecord p : pax) ws.removeUnit(p.id);
+                reg.remove(tmpOpId);
+            }
+        } catch (Throwable t) {
+            r.check("high4_diagonal_dismount_spacing", false, t.toString());
+        }
+
+        // 12. HIGH-4b: Loaded OutpostContestAndContractService uses exact circular contestRadius=24.0m
+        //     around the (+0.5, +0.5) center (excludes AABB corner at +23,+23; counts +22.5,0).
+        try {
+            SiteAnchor hq = data.getHqAnchor();
+            WarfrontStore ws = data.getWarfrontStore();
+            StructureRegistry reg = data.getStructureRegistry();
+            String tmpOpId = "high4_circle_op";
+            int tx = hq.x();
+            int ty = hq.y() + 40;
+            int tz = hq.z();
+            double ocx = tx + 0.5;
+            double ocz = tz + 0.5;
+            StructureRegistry.StructureEntry tmpOp = new StructureRegistry.StructureEntry(
+                    tmpOpId, StructureRegistry.StructureKind.OUTPOST_ENEMY, "outposts/enemy_universal_t1",
+                    "", 1, 1, tx - 24, ty - 1, tz - 24, 0, tx - 24, ty - 1, tz - 24, tx + 24, ty + 14, tz + 24,
+                    tx - 24, tz - 24, tx + 24, tz + 24,
+                    StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED, 10, 10, true, 1, List.of(), 0
+            );
+            WarfrontStore.OutpostWarState st = new WarfrontStore.OutpostWarState(tmpOpId, WarfrontStore.Faction.ENEMY, 1, 40);
+            st.contestProgress = 0.0;
+            ws.putOutpost(st);
+            reg.register(tmpOp);
+            net.minecraft.world.entity.decoration.ArmorStand dummy = null;
+            try {
+                // Force-load entity chunk at center if needed and confirm loaded
+                ow.getChunk(tx >> 4, tz >> 4);
+                dummy = new net.minecraft.world.entity.decoration.ArmorStand(ow, ocx + 23.0, ty + 2.0, ocz + 23.0);
+                dummy.addTag(WarfrontSquadAiService.TAG_WF_FRIENDLY);
+                ow.addFreshEntity(dummy);
+                OutpostContestAndContractService.tick(srv, ow, data, 20);
+                double cornerProg = st.contestProgress;
+
+                dummy.teleportTo(ocx + 22.5, ty + 2.0, ocz);
+                OutpostContestAndContractService.tick(srv, ow, data, 20);
+                double insideProg = st.contestProgress;
+
+                boolean loaded = ow.isLoaded(BlockPos.containing(ocx, ty + 2.0, ocz));
+                boolean ok = loaded && cornerProg == 0.0 && insideProg > 0.0;
+                r.check("high4_contest_circle_vs_aabb_corner", ok,
+                        String.format(Locale.ROOT, "loaded=%s cornerProg=%.3f insideProg=%.3f", loaded, cornerProg, insideProg));
+            } finally {
+                if (dummy != null) dummy.discard();
+                reg.remove(tmpOpId);
+                ws.removeOutpost(tmpOpId);
+            }
+        } catch (Throwable t) {
+            r.check("high4_contest_circle_vs_aabb_corner", false, t.toString());
+        }
     }
 
     private static void runRestartCheck(MinecraftServer srv, ServerLevel ow, CampaignSavedData data, ActiveRun r) {
@@ -605,6 +945,82 @@ public final class Phase6WorldSelftest {
             for (int z = gz - 5; z <= gz + 5; z++) {
                 ow.setBlock(new net.minecraft.core.BlockPos(x, gy - 1, z),
                         net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+            }
+        }
+    }
+
+    private static void setupSandbagLosCombatTest(ServerLevel ow, CampaignSavedData data, ActiveRun r) {
+        try {
+            SiteAnchor hq = data.getHqAnchor();
+            WarfrontStore ws = data.getWarfrontStore();
+            r.sbGx = hq.x() + 8;
+            r.sbGy = hq.y() + 24;
+            r.sbGz = hq.z();
+            for (int x = r.sbGx - 4; x <= r.sbGx + 14; x++) {
+                for (int z = r.sbGz - 4; z <= r.sbGz + 4; z++) {
+                    ow.setBlock(new BlockPos(x, r.sbGy - 1, z), Blocks.STONE.defaultBlockState(), 2);
+                    for (int y = r.sbGy; y <= r.sbGy + 3; y++) {
+                        ow.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                    }
+                }
+            }
+            // Place a 1-block-high (1.0m) sandbag wall between opposing soldiers at x = sbGx + 4
+            for (int z = r.sbGz - 3; z <= r.sbGz + 3; z++) {
+                ow.setBlock(new BlockPos(r.sbGx + 4, r.sbGy, z), Blocks.SANDSTONE.defaultBlockState(), 2);
+            }
+            java.util.Set<String> before = new java.util.HashSet<>();
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) before.add(u.id);
+            WarfrontSquadAiService.spawnFriendlySquad(ow, data, List.of("rifleman"), r.sbGx, r.sbGy, r.sbGz, "hq", false);
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
+                if (!before.contains(u.id)) r.sbFriendlyId = u.id;
+            }
+            before.clear();
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) before.add(u.id);
+            WarfrontSquadAiService.spawnEnemySquad(ow, data, List.of("rifleman"), r.sbGx + 8, r.sbGy, r.sbGz, "hq", "sandbag_test", false, false, false);
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
+                if (!before.contains(u.id)) r.sbEnemyId = u.id;
+            }
+            WarfrontStore.SquadUnitRecord fRec = ws.getUnit(r.sbFriendlyId);
+            WarfrontStore.SquadUnitRecord eRec = ws.getUnit(r.sbEnemyId);
+            if (fRec != null) {
+                fRec.isBloodMoonUnit = true;
+                Entity fe = WarfrontSquadAiService.findEntity(ow, fRec.entityUuid);
+                if (fe != null) fe.teleportTo(r.sbGx + 0.5, r.sbGy, r.sbGz + 0.5);
+                if (fe instanceof net.minecraft.world.entity.LivingEntity le) r.sbFriendlyStartHp = le.getHealth();
+            }
+            if (eRec != null) {
+                eRec.isBloodMoonUnit = true;
+                Entity ee = WarfrontSquadAiService.findEntity(ow, eRec.entityUuid);
+                if (ee != null) ee.teleportTo(r.sbGx + 8.5, r.sbGy, r.sbGz + 0.5);
+                if (ee instanceof net.minecraft.world.entity.LivingEntity le) r.sbEnemyStartHp = le.getHealth();
+            }
+        } catch (Throwable t) {
+            r.check("rc4_sandbag_low_wall_los_and_gunfire", false, "setup err: " + t);
+        }
+    }
+
+    private static void finishSandbagLosCombatTest(
+            ServerLevel ow, CampaignSavedData data, ActiveRun r, boolean anyDamage, boolean eHurt, boolean fHurt
+    ) {
+        WarfrontStore ws = data.getWarfrontStore();
+        WarfrontStore.SquadUnitRecord fRec = ws.getUnit(r.sbFriendlyId);
+        WarfrontStore.SquadUnitRecord eRec = ws.getUnit(r.sbEnemyId);
+        float fEnd = fRec != null && WarfrontSquadAiService.findEntity(ow, fRec.entityUuid) instanceof net.minecraft.world.entity.LivingEntity fl ? fl.getHealth() : 0.0f;
+        float eEnd = eRec != null && WarfrontSquadAiService.findEntity(ow, eRec.entityUuid) instanceof net.minecraft.world.entity.LivingEntity el ? el.getHealth() : 0.0f;
+        r.check("rc4_sandbag_low_wall_los_and_gunfire", anyDamage,
+                String.format(Locale.ROOT, "ticks=%d fHp=%.1f->%.1f(hurt=%s) eHp=%.1f->%.1f(hurt=%s)",
+                        r.waitTicks, r.sbFriendlyStartHp, fEnd, fHurt, r.sbEnemyStartHp, eEnd, eHurt));
+        for (String id : List.of(r.sbFriendlyId, r.sbEnemyId)) {
+            WarfrontStore.SquadUnitRecord u = ws.getUnit(id);
+            if (u != null) {
+                WarfrontSquadAiService.discardUnitEntity(ow, ws, u);
+                ws.removeUnit(id);
+            }
+        }
+        for (int x = r.sbGx - 4; x <= r.sbGx + 14; x++) {
+            for (int z = r.sbGz - 4; z <= r.sbGz + 4; z++) {
+                ow.setBlock(new BlockPos(x, r.sbGy - 1, z), Blocks.AIR.defaultBlockState(), 2);
+                ow.setBlock(new BlockPos(x, r.sbGy, z), Blocks.AIR.defaultBlockState(), 2);
             }
         }
     }

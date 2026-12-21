@@ -2,6 +2,7 @@ package com.starfall.bastion.mixin;
 
 import com.atsuishio.superbwarfare.entity.vehicle.base.VehicleEntity;
 import com.atsuishio.superbwarfare.entity.vehicle.utils.VehicleMotionUtils;
+import com.starfall.bastion.logistics.ConvoyVehicleAccess;
 import com.starfall.bastion.logistics.VehicleHooks;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -52,5 +53,51 @@ public abstract class VehicleMotionUtilsMixin {
     @Inject(method = "crushEntities", at = @At("RETURN"))
     private static void starfall$exitCrush(VehicleEntity vehicle, CallbackInfo ci) {
         STARFALL_CRUSH_VEHICLE.remove();
+    }
+
+    @Unique
+    private static <T extends Entity> List<T> filterOutKinematicVehicles(List<T> raw) {
+        if (raw == null || raw.isEmpty()) return raw;
+        List<T> filtered = new java.util.ArrayList<>(raw.size());
+        for (T ent : raw) {
+            if (ent instanceof ConvoyVehicleAccess acc
+                    && (acc.starfall$isConvoyControlled() || acc.starfall$isWarfrontControlled())) {
+                continue;
+            }
+            filtered.add(ent);
+        }
+        return filtered;
+    }
+
+    @Redirect(
+            method = "preventStacking",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/level/Level;getEntities(Lnet/minecraft/world/level/entity/EntityTypeTest;Lnet/minecraft/world/phys/AABB;Ljava/util/function/Predicate;)Ljava/util/List;"
+            )
+    )
+    private static <T extends Entity> List<T> starfall$skipKinematicPreventStackingTargets(
+            Level level,
+            EntityTypeTest<Entity, T> typeTest,
+            AABB box,
+            Predicate<? super T> predicate
+    ) {
+        return filterOutKinematicVehicles(level.getEntities(typeTest, box, predicate));
+    }
+
+    @Redirect(
+            method = "supportEntities",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/level/Level;getEntities(Lnet/minecraft/world/level/entity/EntityTypeTest;Lnet/minecraft/world/phys/AABB;Ljava/util/function/Predicate;)Ljava/util/List;"
+            )
+    )
+    private static <T extends Entity> List<T> starfall$skipKinematicSupportEntitiesTargets(
+            Level level,
+            EntityTypeTest<Entity, T> typeTest,
+            AABB box,
+            Predicate<? super T> predicate
+    ) {
+        return filterOutKinematicVehicles(level.getEntities(typeTest, box, predicate));
     }
 }

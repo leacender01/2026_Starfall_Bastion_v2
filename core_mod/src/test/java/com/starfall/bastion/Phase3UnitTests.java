@@ -68,6 +68,7 @@ public final class Phase3UnitTests {
         testHqAStarPrefersPavedHqRoads();
         testOutpostRoadRimFlushPinning();
         testGentleHqTerracingAndPersistedHqRoadGraph();
+        testRightHandNormalParityAndBidirectionalTraffic();
         System.out.println("[PASS] Phase3UnitTests: " + passed + " assertions passed.");
     }
 
@@ -1089,5 +1090,71 @@ public final class Phase3UnitTests {
             check(closestHq != null && ConvoyRoadGraph.isHqInternalEdgeKey(closestHq.edgeKey()),
                     "findClosestHqEdge resolves persisted HQ internal edge");
         }
+    }
+
+    private static void testRightHandNormalParityAndBidirectionalTraffic() {
+        LogisticsConfig cfg = LogisticsConfig.defaults();
+        // Straight road heading +Z (yaw = 0 deg -> MC fwd = (0, 1), MC right = (-1, 0))
+        ConvoySplinePath southRoad = ConvoySplinePath.fromWaypoints(List.of(
+                new double[]{0.0, 64.0, 0.0, 1.0},
+                new double[]{0.0, 64.0, 60.0, 1.0}
+        ), cfg);
+        check(Math.abs(southRoad.sampleAtS(30.0).corridorHalfWidth() - 2.25) < 1e-6,
+                "tier >= 1 corridorHalfWidth widened to 2.25");
+        ConvoySplinePath hqRoad = ConvoySplinePath.fromWaypoints(List.of(
+                new double[]{0.0, 64.0, 0.0, 0.0},
+                new double[]{0.0, 64.0, 30.0, 0.0}
+        ), cfg);
+        check(Math.abs(hqRoad.sampleAtS(15.0).corridorHalfWidth() - 1.30) < 1e-6,
+                "tier 0 corridorHalfWidth widened to 1.30");
+
+        // projectLocal: right side of +Z heading is x = -1.2 -> signedD must be +1.2
+        ConvoySplinePath.Projection pRight = southRoad.projectLocal(-1.2, 20.0, -1.0, 0.0, 0.0, 0.0);
+        check(Math.abs(pRight.d() - 1.2) < 1e-3,
+                "projectLocal right-hand normal (+Z heading, -X offset -> d=+1.2, got " + pRight.d() + ")");
+
+        // stepRppSplineTick: lateralOffsetD = +1.30 on +Z road shifts lookX strictly to -1.30
+        LogisticsStore.ConvoyMissionRecord mS = new LogisticsStore.ConvoyMissionRecord("rh_s");
+        mS.x = 0.0; mS.z = 20.0; mS.headingYaw = 0.0; mS.splineS = 20.0;
+        var stepS = ConvoyKinematicsLogic.stepRppSplineTick(mS, southRoad, 0.30, 1.30, false, cfg);
+        check(Math.abs(stepS.lookX() - (-1.30)) < 1e-3,
+                "stepRppSplineTick +1.30 on +Z shifts lookX to -1.30 (got " + stepS.lookX() + ")");
+
+        // Straight road heading -Z (yaw = 180 deg -> MC fwd = (0, -1), MC right = (+1, 0))
+        ConvoySplinePath northRoad = ConvoySplinePath.fromWaypoints(List.of(
+                new double[]{0.0, 64.0, 60.0, 1.0},
+                new double[]{0.0, 64.0, 0.0, 1.0}
+        ), cfg);
+        ConvoySplinePath.Projection pRightN = northRoad.projectLocal(1.2, 40.0, -1.0, 180.0, 0.0, 0.0);
+        check(Math.abs(pRightN.d() - 1.2) < 1e-3,
+                "projectLocal right-hand normal (-Z heading, +X offset -> d=+1.2, got " + pRightN.d() + ")");
+        LogisticsStore.ConvoyMissionRecord mN = new LogisticsStore.ConvoyMissionRecord("rh_n");
+        mN.x = 0.0; mN.z = 40.0; mN.headingYaw = 180.0; mN.splineS = 20.0;
+        var stepN = ConvoyKinematicsLogic.stepRppSplineTick(mN, northRoad, 0.30, 1.30, false, cfg);
+        check(Math.abs(stepN.lookX() - 1.30) < 1e-3,
+                "stepRppSplineTick +1.30 on -Z shifts lookX to +1.30 (got " + stepN.lookX() + ")");
+
+        // Bidirectional head-on passing on wide road: both shift right (+1.30m) and keep speed > 0 (<= 0.32)
+        var aS = new ConvoyKinematicsLogic.TrafficAgent("vS", 0.0, 20.0, 0.0, 0.40, false);
+        var aN = new ConvoyKinematicsLogic.TrafficAgent("vN", 0.0, 40.0, 180.0, 0.40, false);
+        var adjS = ConvoyKinematicsLogic.evaluateTrafficInteraction("vS", 0.0, 20.0, 0.0, 0.45, 1, false, false, 20.0, 40.0, List.of(aS, aN));
+        var adjN = ConvoyKinematicsLogic.evaluateTrafficInteraction("vN", 0.0, 40.0, 180.0, 0.45, 1, false, false, 20.0, 40.0, List.of(aS, aN));
+        check(adjS.passingOncoming() && adjS.targetLateralOffsetD() >= 1.29 && adjS.maxSpeed() > 0.0 && adjS.maxSpeed() <= 0.32,
+                "head-on southbound shifts right +1.30m and keeps moving <= 0.32");
+        check(adjN.passingOncoming() && adjN.targetLateralOffsetD() >= 1.29 && adjN.maxSpeed() > 0.0 && adjN.maxSpeed() <= 0.32,
+                "head-on northbound shifts right +1.30m and keeps moving <= 0.32");
+
+        // Narrow 5m span: approaching vehicle yields at entrance if oncoming vehicle is already inside narrow span
+        var inNarrow = new ConvoyKinematicsLogic.TrafficAgent("nIn", 0.0, 35.0, 180.0, 0.25, true);
+        var waitAdj = ConvoyKinematicsLogic.evaluateTrafficInteraction("nWait", 0.0, 20.0, 0.0, 0.40, 1, false, false, 20.0, 40.0, List.of(inNarrow));
+        check(waitAdj.maxSpeed() == 0.0 && waitAdj.yielding(), "vehicle outside narrow span yields to oncoming inside span");
+
+        // Same-direction car-following: < 6.5m stops, 6.5..12.0m tapers speed
+        var leadClose = new ConvoyKinematicsLogic.TrafficAgent("lead", 0.0, 25.5, 0.0, 0.20, false);
+        var folClose = ConvoyKinematicsLogic.evaluateTrafficInteraction("fol", 0.0, 20.0, 0.0, 0.45, 1, false, false, 20.0, 40.0, List.of(leadClose));
+        check(folClose.maxSpeed() == 0.0 && folClose.yielding(), "car-following stops at dist < 6.5m");
+        var leadMid = new ConvoyKinematicsLogic.TrafficAgent("lead2", 0.0, 29.0, 0.0, 0.20, false);
+        var folMid = ConvoyKinematicsLogic.evaluateTrafficInteraction("fol2", 0.0, 20.0, 0.0, 0.45, 1, false, false, 20.0, 40.0, List.of(leadMid));
+        check(folMid.maxSpeed() > 0.0 && folMid.maxSpeed() < 0.45, "car-following tapers speed between 6.5m and 12.0m");
     }
 }

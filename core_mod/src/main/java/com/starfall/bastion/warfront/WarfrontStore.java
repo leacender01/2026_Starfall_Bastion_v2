@@ -427,6 +427,7 @@ public final class WarfrontStore {
     }
 
     public OutpostWarState getOutpost(String id) { return id == null ? null : outposts.get(id); }
+    public OutpostWarState removeOutpost(String id) { return id == null ? null : outposts.remove(id); }
     public Collection<OutpostWarState> allOutposts() { return Collections.unmodifiableCollection(outposts.values()); }
 
     public boolean isOutpostDisabled(String id) {

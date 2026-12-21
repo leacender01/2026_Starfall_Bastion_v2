@@ -117,7 +117,14 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
     @Unique
     private double starfall$kinPinZ;
 
-    @Inject(method = "baseTick", at = @At("HEAD"))
+    @Inject(
+            method = "baseTick",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/entity/Entity;baseTick()V",
+                    shift = At.Shift.AFTER
+            )
+    )
     private void starfall$preBaseTickConvoyStep(CallbackInfo ci) {
         this.starfall$kinPinActive = false;
         VehicleEntity self = (VehicleEntity) (Object) this;
@@ -133,6 +140,20 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
                 this.starfall$kinPinZ = self.getZ();
                 this.starfall$kinPinActive = true;
             }
+        }
+    }
+
+    @Inject(method = "preventStacking", at = @At("HEAD"), cancellable = true)
+    private void starfall$skipPreventStackingForKinematic(CallbackInfo ci) {
+        if (this.starfall$isAnyKinematicControlled()) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "supportEntities", at = @At("HEAD"), cancellable = true)
+    private void starfall$skipSupportEntitiesForKinematic(CallbackInfo ci) {
+        if (this.starfall$isAnyKinematicControlled()) {
+            ci.cancel();
         }
     }
 
@@ -209,6 +230,8 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
         if (self.level().isClientSide && this.starfall$isAnyKinematicControlled()) {
             int steps = this.getInterpolationSteps();
             if (steps <= 0) {
+                self.setDeltaMovement(0.0, 0.0, 0.0);
+                self.setOnGround(true);
                 ci.cancel();
                 return;
             }
@@ -222,6 +245,8 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
             self.setYRot(self.getYRot() + factor * dYaw);
             self.setXRot(self.getXRot() + factor * dPitch);
             self.setPos(nx, ny, nz);
+            self.setDeltaMovement(0.0, 0.0, 0.0);
+            self.setOnGround(true);
             this.setInterpolationSteps(steps - 1);
             ci.cancel();
         }

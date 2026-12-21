@@ -79,6 +79,9 @@ public final class MffsAllyFilter {
     public static boolean isExplicitEnemy(Entity e) {
         if (e == null) return false;
         Set<String> tags = e.getTags();
+        if (tags != null && tags.contains("starfall_warfront_driver")) {
+            return false;
+        }
         if (tags != null && (tags.contains("starfall_hostile")
                 || tags.contains("starfall_enemy")
                 || tags.contains("starfall_enemy_proj")

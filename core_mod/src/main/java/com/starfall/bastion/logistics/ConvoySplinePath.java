@@ -61,14 +61,14 @@ public final class ConvoySplinePath {
 
     public Sample sampleAtIndex(int idx) {
         if (lut.length == 0) {
-            return new Sample(0.0, 0.0, 64.0, 0.0, 0.0, 0.0, 1, 1.8, 0.25);
+            return new Sample(0.0, 0.0, 64.0, 0.0, 0.0, 0.0, 1, 2.25, 0.25);
         }
         return lut[Math.max(0, Math.min(lut.length - 1, idx))];
     }
 
     public Sample sampleAtS(double s) {
         if (lut.length == 0) {
-            return new Sample(0.0, 0.0, 64.0, 0.0, 0.0, 0.0, 1, 1.8, 0.25);
+            return new Sample(0.0, 0.0, 64.0, 0.0, 0.0, 0.0, 1, 2.25, 0.25);
         }
         if (lut.length == 1 || s <= 0.0) {
             return lut[0];
@@ -170,8 +170,8 @@ public final class ConvoySplinePath {
 
         Sample sm = lut[bestIdx];
         double tRad = Math.toRadians(sm.tangentYawDeg());
-        double rightX = Math.cos(tRad);
-        double rightZ = Math.sin(tRad);
+        double rightX = -Math.cos(tRad);
+        double rightZ = -Math.sin(tRad);
         double signedD = (x - sm.x()) * rightX + (z - sm.z()) * rightZ;
         return new Projection(sm.s(), signedD, sm, bestDistSq);
     }
@@ -206,7 +206,7 @@ public final class ConvoySplinePath {
         if (dedup.size() < 2) {
             double[] p = dedup.get(0);
             int tier = (int) Math.round(p[3]);
-            double cw = tier == 0 ? 0.95 : 1.8;
+            double cw = tier == 0 ? 1.30 : 2.25;
             double vBase = baseSpeedForTier(cfg, tier);
             return new ConvoySplinePath(new Sample[]{
                     new Sample(0.0, p[0], p[1], p[2], 0.0, 0.0, tier, cw, Math.min(vBase, TERMINAL_SPEED))
@@ -252,7 +252,7 @@ public final class ConvoySplinePath {
             double[] b = dense.get(dense.size() - 1);
             double yaw = ConvoyKinematicsLogic.wrapDeg(Math.toDegrees(Math.atan2(-(b[0] - a[0]), b[2] - a[2])));
             int tier = (int) Math.round(a[3]);
-            double cw = tier == 0 ? 0.95 : 1.8;
+            double cw = tier == 0 ? 1.30 : 2.25;
             return new ConvoySplinePath(new Sample[]{
                     new Sample(0.0, a[0], a[1], a[2], yaw, 0.0, tier, cw, TERMINAL_SPEED)
             }, 0.0);
@@ -358,7 +358,7 @@ public final class ConvoySplinePath {
 
         Sample[] out = new Sample[count];
         for (int i = 0; i < count; i++) {
-            double cw = (sTier[i] == 0) ? 0.95 : 1.8;
+            double cw = (sTier[i] == 0) ? 1.30 : 2.25;
             out[i] = new Sample(ss[i], sx[i], sy[i], sz[i], yawArr[i], curvArr[i], sTier[i], cw, vMax[i]);
         }
         return new ConvoySplinePath(out, totalLen);

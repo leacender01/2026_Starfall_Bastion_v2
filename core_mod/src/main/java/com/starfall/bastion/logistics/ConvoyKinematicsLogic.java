@@ -33,7 +33,125 @@ public final class ConvoyKinematicsLogic {
             double lookZ
     ) {}
 
+    public record TrafficAgent(
+            String id,
+            double x,
+            double z,
+            double headingYaw,
+            double speed,
+            boolean isNarrowSpan
+    ) {}
+
+    public record TrafficAdjustment(
+            double targetLateralOffsetD,
+            double maxSpeed,
+            boolean yielding,
+            boolean passingOncoming
+    ) {}
+
+    public static final double BASELINE_RIGHT_LANE_BIAS = 0.65;
+    public static final double ONCOMING_PASS_OFFSET_WIDE = 1.30;
+    public static final double ONCOMING_PASS_OFFSET_HQ_MAIN = 1.15;
+    public static final double ONCOMING_PASS_MAX_SPEED = 0.32;
+    public static final double ONCOMING_DETECT_AHEAD = 28.0;
+    public static final double ONCOMING_DETECT_BEHIND = 6.0;
+    public static final double ONCOMING_LATERAL_BAND = 6.5;
+    public static final double FOLLOW_STOP_DIST = 6.5;
+    public static final double FOLLOW_SLOW_DIST = 12.0;
+    public static final double FOLLOW_LANE_BAND = 1.8;
+
     private ConvoyKinematicsLogic() {}
+
+    public static double rampLateralOffset(double current, double target, double maxStepPerTick) {
+        double delta = target - current;
+        if (Math.abs(delta) <= maxStepPerTick) return target;
+        return current + Math.copySign(maxStepPerTick, delta);
+    }
+
+    /**
+     * Unified bidirectional right-hand lane passing and same-direction car-following logic
+     * shared by both Phase 3 supply convoys and Phase 6 warfront ground vehicles.
+     * Uses Minecraft right-hand normal (-cos(yaw), -sin(yaw)) where lateralOffsetD > 0 is right side.
+     */
+    public static TrafficAdjustment evaluateTrafficInteraction(
+            String selfId,
+            double selfX,
+            double selfZ,
+            double selfYawDeg,
+            double baseDesiredSpeed,
+            int roadTier,
+            boolean inHq,
+            boolean selfNarrowSpan,
+            double distFromStart,
+            double distToEnd,
+            java.util.List<TrafficAgent> others
+    ) {
+        double endTaper = Math.max(0.0, Math.min(1.0, Math.min(distFromStart, distToEnd) / 10.0));
+        double targetLat = (!selfNarrowSpan && (roadTier >= 1 || inHq)) ? (BASELINE_RIGHT_LANE_BIAS * endTaper) : 0.0;
+        double maxSpeed = baseDesiredSpeed;
+        boolean yielding = false;
+        boolean passingOncoming = false;
+
+        double hRad = Math.toRadians(selfYawDeg);
+        double fx = -Math.sin(hRad);
+        double fz = Math.cos(hRad);
+        double rx = -Math.cos(hRad);
+        double rz = -Math.sin(hRad);
+
+        if (others != null) {
+            for (TrafficAgent other : others) {
+                if (other == null || (selfId != null && selfId.equals(other.id()))) continue;
+                double ox = other.x() - selfX;
+                double oz = other.z() - selfZ;
+                double dist = Math.hypot(ox, oz);
+                if (dist < 0.05 || dist > ONCOMING_DETECT_AHEAD + 4.0) continue;
+
+                double along = ox * fx + oz * fz;
+                double latDiff = Math.abs(ox * rx + oz * rz);
+                double oRad = Math.toRadians(other.headingYaw());
+                double ofx = -Math.sin(oRad);
+                double ofz = Math.cos(oRad);
+                double sameDir = fx * ofx + fz * ofz;
+
+                if (sameDir < -0.25) {
+                    // Oncoming vehicle: right-hand pass (never brake to 0.0 on wide roads!)
+                    if (along >= -ONCOMING_DETECT_BEHIND && along <= ONCOMING_DETECT_AHEAD && latDiff < ONCOMING_LATERAL_BAND) {
+                        passingOncoming = true;
+                        if (selfNarrowSpan || other.isNarrowSpan()) {
+                            if (!selfNarrowSpan && other.isNarrowSpan() && along > 1.0) {
+                                // Yield briefly at entrance while oncoming vehicle clears narrow 5m span
+                                maxSpeed = 0.0;
+                                yielding = true;
+                                targetLat = Math.max(targetLat, 0.85 * endTaper);
+                            } else {
+                                // Already inside narrow span: pass cleanly with slight right bias, no deadlock
+                                targetLat = Math.max(targetLat, 0.80 * endTaper);
+                                maxSpeed = Math.min(maxSpeed, 0.24);
+                            }
+                        } else {
+                            double passOffset = inHq ? ONCOMING_PASS_OFFSET_HQ_MAIN : ONCOMING_PASS_OFFSET_WIDE;
+                            targetLat = Math.max(targetLat, passOffset * Math.max(0.35, endTaper));
+                            maxSpeed = Math.min(maxSpeed, ONCOMING_PASS_MAX_SPEED);
+                        }
+                    }
+                } else if (sameDir >= 0.25 && along > 0.5 && latDiff < FOLLOW_LANE_BAND) {
+                    // Same-direction car-following speed matching
+                    if (dist < FOLLOW_STOP_DIST) {
+                        maxSpeed = 0.0;
+                        yielding = true;
+                    } else if (dist < FOLLOW_SLOW_DIST) {
+                        double frac = (dist - FOLLOW_STOP_DIST) / (FOLLOW_SLOW_DIST - FOLLOW_STOP_DIST);
+                        double followCap = Math.max(0.08, other.speed() + frac * Math.max(0.08, baseDesiredSpeed - other.speed()));
+                        if (followCap < maxSpeed) {
+                            maxSpeed = followCap;
+                            yielding = followCap < baseDesiredSpeed * 0.75;
+                        }
+                    }
+                }
+            }
+        }
+        return new TrafficAdjustment(targetLat, Math.max(0.0, maxSpeed), yielding, passingOncoming);
+    }
 
     public static TurnbackAction chooseTurnbackAction(double distSinceJunctionMeters, LogisticsConfig cfg) {
         double threshold = cfg != null ? cfg.convoyReverseThresholdMeters() : 28.0;
@@ -98,8 +216,8 @@ public final class ConvoyKinematicsLogic {
         ConvoySplinePath.Sample tgt = path.sampleAtS(targetS);
         double dClamped = Math.max(-tgt.corridorHalfWidth(), Math.min(tgt.corridorHalfWidth(), lateralOffsetD));
         double tRad = Math.toRadians(tgt.tangentYawDeg());
-        double lookX = tgt.x() + Math.cos(tRad) * dClamped;
-        double lookZ = tgt.z() + Math.sin(tRad) * dClamped;
+        double lookX = tgt.x() - Math.cos(tRad) * dClamped;
+        double lookZ = tgt.z() - Math.sin(tRad) * dClamped;
 
         double dx = lookX - m.x;
         double dz = lookZ - m.z;

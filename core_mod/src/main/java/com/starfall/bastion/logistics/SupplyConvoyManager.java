@@ -81,6 +81,15 @@ public final class SupplyConvoyManager {
     private static final Map<String, ConvoySplinePath> CONVOY_SPLINE_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, ConvoyManeuverPlanner.ManeuverPlan> CONVOY_MANEUVER_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, Map<Long, Long>> CONVOY_HQ_DYNAMIC_BLOCKS = new ConcurrentHashMap<>();
+    private static final Map<String, Double> CONVOY_LATERAL_OFFSET = new ConcurrentHashMap<>();
+    private static final int OBSTRUCTION_DEBOUNCE_TICKS = 8;
+    private static final double MAX_LATERAL_STEP_PER_TICK = 0.08;
+
+    private enum ObstructionResult {
+        CLEAR,
+        DEBOUNCING,
+        BLOCKED
+    }
     private static final Set<String> PENDING_MATERIALIZED_OUTPOSTS = ConcurrentHashMap.newKeySet();
     private static final long HQ_DISPATCH_COOLDOWN_TICKS = 160L; // 8s stagger between departures
     private static final Set<String> ROAD_SURFACE_PATHS = Set.of(
@@ -117,6 +126,7 @@ public final class SupplyConvoyManager {
         if (convoyId != null) {
             CONVOY_SPLINE_CACHE.remove(convoyId);
             CONVOY_MANEUVER_CACHE.remove(convoyId);
+            CONVOY_LATERAL_OFFSET.remove(convoyId);
         }
     }
 
@@ -322,6 +332,7 @@ public final class SupplyConvoyManager {
         CONVOY_SPLINE_CACHE.clear();
         CONVOY_MANEUVER_CACHE.clear();
         CONVOY_HQ_DYNAMIC_BLOCKS.clear();
+        CONVOY_LATERAL_OFFSET.clear();
         PENDING_MATERIALIZED_OUTPOSTS.clear();
         lastHqDispatchGameTime = -9999L;
         synchronized (GRAPH_PUBLISH_LOCK) {
@@ -349,6 +360,7 @@ public final class SupplyConvoyManager {
         CONVOY_SPLINE_CACHE.clear();
         CONVOY_MANEUVER_CACHE.clear();
         CONVOY_HQ_DYNAMIC_BLOCKS.clear();
+        CONVOY_LATERAL_OFFSET.clear();
         PENDING_MATERIALIZED_OUTPOSTS.clear();
         lastHqDispatchGameTime = -9999L;
         synchronized (GRAPH_PUBLISH_LOCK) {
@@ -1311,7 +1323,8 @@ public final class SupplyConvoyManager {
         boolean onUnbuiltRoad = isPointOnUnbuiltRoadSegment(data.getStructureRegistry(), m.x, m.z);
 
         // Check corridor-aware debounced physical wall/pit/entity blockers ahead
-        if (checkPhysicalObstructionAhead(ow, data, m, veh, spline, curSample, cfg)) {
+        ObstructionResult obsRes = checkPhysicalObstructionAhead(ow, data, m, veh, spline, curSample, cfg);
+        if (obsRes == ObstructionResult.BLOCKED) {
             m.currentSpeed = Math.max(0.0, m.currentSpeed - ConvoyKinematicsLogic.BRAKE_PER_TICK);
             if (!onUnbuiltRoad) {
                 m.y = stepSmoothSupportY(ow, m.x, m.z, m.headingYaw, m.y);
@@ -1320,11 +1333,28 @@ public final class SupplyConvoyManager {
             return;
         }
 
-        double desiredSpeed = isInsideHqBounds(data.getStructureRegistry(), m.x, m.z)
-                ? cfg.convoyHqSpeed()
-                : curSample.maxSpeed();
+        boolean inHqNow = isInsideHqBounds(data.getStructureRegistry(), m.x, m.z);
+        double desiredSpeed = inHqNow ? cfg.convoyHqSpeed() : curSample.maxSpeed();
+        if (obsRes == ObstructionResult.DEBOUNCING) {
+            // Keep steering smoothly through curves while debouncing transient curb/obstacle hits
+            desiredSpeed *= 0.5;
+        }
 
-        // Convoy-to-convoy anti-stacking & longitudinal spacing (lower convoyId holds priority)
+        // Unified bidirectional right-hand passing & same-direction car-following across ALL ground kinematic vehicles
+        boolean selfNarrow = isPointOnNarrowRoadSpan(data.getStructureRegistry(), m.x, m.z);
+        List<ConvoyKinematicsLogic.TrafficAgent> agents = collectGroundTrafficAgents(data);
+        double distFromStart = Math.max(0.0, m.splineS);
+        double distToEnd = Math.max(0.0, spline.totalLength() - m.splineS);
+        ConvoyKinematicsLogic.TrafficAdjustment traffic = ConvoyKinematicsLogic.evaluateTrafficInteraction(
+                "convoy:" + m.convoyId, m.x, m.z, m.headingYaw, desiredSpeed,
+                curSample.roadTier(), inHqNow, selfNarrow, distFromStart, distToEnd, agents
+        );
+        desiredSpeed = traffic.maxSpeed();
+        double prevLat = CONVOY_LATERAL_OFFSET.getOrDefault(m.convoyId, 0.0);
+        double nextLat = ConvoyKinematicsLogic.rampLateralOffset(prevLat, traffic.targetLateralOffsetD(), MAX_LATERAL_STEP_PER_TICK);
+        CONVOY_LATERAL_OFFSET.put(m.convoyId, nextLat);
+
+        // Preserve bay-queue spacing and non-oncoming close anti-stacking tie-breaker
         double hRad = Math.toRadians(m.headingYaw);
         double hFx = -Math.sin(hRad);
         double hFz = Math.cos(hRad);
@@ -1333,29 +1363,18 @@ public final class SupplyConvoyManager {
             double ox = other.x - m.x;
             double oz = other.z - m.z;
             double dist = Math.hypot(ox, oz);
-            if (dist < 3.8 && m.convoyId.compareTo(other.convoyId) > 0) {
+            double ohRad = Math.toRadians(other.headingYaw);
+            double sameDir = hFx * (-Math.sin(ohRad)) + hFz * Math.cos(ohRad);
+            if (!traffic.passingOncoming() && sameDir >= -0.20 && dist < 3.8 && m.convoyId.compareTo(other.convoyId) > 0) {
                 desiredSpeed = 0.0;
                 continue;
             }
             if (m.returnLeg && other.returnLeg && other.state == LogisticsStore.ConvoyFsmState.QUEUED_BAY && dist < 7.5) {
                 desiredSpeed = 0.0;
-                continue;
-            }
-            if (dist > 0.1 && dist < 10.5) {
-                double along = ox * hFx + oz * hFz;
-                double ohRad = Math.toRadians(other.headingYaw);
-                double sameDir = hFx * (-Math.sin(ohRad)) + hFz * Math.cos(ohRad);
-                if (along > 0.5 && sameDir > 0.5) {
-                    if (dist < 6.5) {
-                        desiredSpeed = 0.0;
-                    } else {
-                        desiredSpeed = Math.min(desiredSpeed, Math.max(0.08, (dist - 6.5) * 0.06));
-                    }
-                }
             }
         }
 
-        ConvoyKinematicsLogic.RppStepResult rpp = ConvoyKinematicsLogic.stepRppSplineTick(m, spline, desiredSpeed, 0.0, false, cfg);
+        ConvoyKinematicsLogic.RppStepResult rpp = ConvoyKinematicsLogic.stepRppSplineTick(m, spline, desiredSpeed, nextLat, false, cfg);
         if (rpp.distanceMoved() > 0.01) {
             m.turnbackResetDist += rpp.distanceMoved();
             if (m.turnbackResetDist >= 10.0) {
@@ -1759,7 +1778,68 @@ public final class SupplyConvoyManager {
         return false;
     }
 
-    private static boolean checkPhysicalObstructionAhead(
+    public static boolean isPointOnNarrowRoadSpan(StructureRegistry reg, double x, double z) {
+        if (reg == null) return false;
+        int ix = net.minecraft.util.Mth.floor(x);
+        int iz = net.minecraft.util.Mth.floor(z);
+        for (StructureRegistry.StructureEntry e : reg.all()) {
+            if (e.kind() != StructureRegistry.StructureKind.ROAD_SEGMENT
+                    && e.kind() != StructureRegistry.StructureKind.MINE_SPUR_ROAD) {
+                continue;
+            }
+            int w = e.roadWidth();
+            boolean isNarrow = (e.kind() == StructureRegistry.StructureKind.MINE_SPUR_ROAD) || (w > 0 && w <= 5);
+            if (!isNarrow) continue;
+            if (ix < e.minX() - 3 || ix > e.maxX() + 3 || iz < e.minZ() - 3 || iz > e.maxZ() + 3) continue;
+            List<int[]> pts = e.roadCenterline();
+            if (pts == null || pts.isEmpty()) return true;
+            double halfW = Math.max(2.5, (w > 0 ? w : 5) * 0.5 + 1.5);
+            double maxD2 = halfW * halfW;
+            for (int i = 0; i < pts.size(); i++) {
+                int[] a = pts.get(i);
+                if (a.length < 3) continue;
+                if (i + 1 < pts.size()) {
+                    int[] b = pts.get(i + 1);
+                    if (b.length >= 3) {
+                        double dx = b[0] - a[0];
+                        double dz = b[2] - a[2];
+                        double len2 = dx * dx + dz * dz;
+                        double t = len2 < 1e-4 ? 0.0 : Math.max(0.0, Math.min(1.0, ((x - a[0]) * dx + (z - a[2]) * dz) / len2));
+                        double px = a[0] + dx * t;
+                        double pz = a[2] + dz * t;
+                        if ((x - px) * (x - px) + (z - pz) * (z - pz) <= maxD2) return true;
+                        continue;
+                    }
+                }
+                if ((x - a[0]) * (x - a[0]) + (z - a[2]) * (z - a[2]) <= maxD2) return true;
+            }
+        }
+        return false;
+    }
+
+    public static List<ConvoyKinematicsLogic.TrafficAgent> collectGroundTrafficAgents(CampaignSavedData data) {
+        if (data == null) return List.of();
+        StructureRegistry reg = data.getStructureRegistry();
+        List<ConvoyKinematicsLogic.TrafficAgent> out = new ArrayList<>();
+        for (LogisticsStore.ConvoyMissionRecord c : data.getLogisticsStore().allConvoys()) {
+            if (c.virtualMode || c.state == LogisticsStore.ConvoyFsmState.IDLE_HQ) continue;
+            out.add(new ConvoyKinematicsLogic.TrafficAgent(
+                    "convoy:" + c.convoyId, c.x, c.z, c.headingYaw, Math.abs(c.currentSpeed),
+                    isPointOnNarrowRoadSpan(reg, c.x, c.z)
+            ));
+        }
+        for (var u : data.getWarfrontStore().allUnits()) {
+            if (!u.alive || !u.isVehicle || u.isAirborne || u.isNaval || u.virtualized) continue;
+            double spd = com.starfall.bastion.warfront.WarfrontSquadAiService.getGroundVehicleSpeed(u.id);
+            out.add(new ConvoyKinematicsLogic.TrafficAgent(
+                    "wf:" + u.id, u.x, u.z, u.headingYaw, Math.abs(spd),
+                    isPointOnNarrowRoadSpan(reg, u.x, u.z)
+            ));
+        }
+        return out;
+    }
+
+    private static ObstructionResult checkPhysicalObstructionAhead(
             ServerLevel ow,
             CampaignSavedData data,
             LogisticsStore.ConvoyMissionRecord m,
@@ -1776,10 +1856,14 @@ public final class SupplyConvoyManager {
         double ax = m.x + fwdX * 3.2;
         double az = m.z + fwdZ * 3.2;
 
-        // 1. Check unattended player vehicle blocker on road
+        // 1. Check unattended player vehicle blocker on road (ignore kinematic convoy/warfront vehicles!)
         AABB box = new AABB(ax - 1.6, m.y - 1.0, az - 1.6, ax + 1.6, m.y + 2.5, az + 1.6);
         for (Entity other : ow.getEntities(veh, box)) {
             if (other == veh || veh.hasPassenger(other) || other.getVehicle() == veh || isConvoyCrew(other) || other instanceof ItemEntity) continue;
+            if (other instanceof ConvoyVehicleAccess acc
+                    && (acc.starfall$isConvoyControlled() || acc.starfall$isWarfrontControlled())) {
+                continue;
+            }
             if (PlayerFleetService.isPlayerFleetVehicleCandidate(other)) {
                 m.blockedTicks++;
                 veh.setDeltaMovement(0.0, 0.0, 0.0);
@@ -1788,11 +1872,11 @@ public final class SupplyConvoyManager {
                     PlayerFleetService.autoTowRoadBlocker(ow, data, other, rec, "阻塞補給車隊通行");
                     m.blockedTicks = 0;
                 }
-                return true;
+                return ObstructionResult.BLOCKED;
             }
             if (other instanceof Player) {
                 veh.setDeltaMovement(0.0, 0.0, 0.0);
-                return true;
+                return ObstructionResult.BLOCKED;
             }
         }
 
@@ -1850,9 +1934,9 @@ public final class SupplyConvoyManager {
 
         if (!Double.isNaN(hitX)) {
             m.blockedTicks++;
-            if (m.blockedTicks < 8) {
-                // Debounce >= 8 ticks before blacklisting an edge or entering turnback!
-                return true;
+            if (m.blockedTicks < OBSTRUCTION_DEBOUNCE_TICKS) {
+                // Debounce >= 8 ticks while allowing caller to keep steering smoothly at tapered speed
+                return ObstructionResult.DEBOUNCING;
             }
             m.blockedTicks = 0;
             if (inHq) {
@@ -1879,7 +1963,7 @@ public final class SupplyConvoyManager {
                 } else {
                     replanActiveMission(data, m, cfg);
                 }
-                return true;
+                return ObstructionResult.BLOCKED;
             }
             ConvoyRoadGraph.RoadEdge curEdge = getRoadGraph(data).findClosestEdge(hitX, hitZ, 12.0);
             if (curEdge != null) {
@@ -1895,17 +1979,17 @@ public final class SupplyConvoyManager {
                 LOGGER.warn("[StarfallConvoy] {} halted in place (no detour, turnbacks={}): {}",
                         m.convoyId, m.consecutiveTurnbacks, m.blockedReason);
                 data.setDirty();
-                return true;
+                return ObstructionResult.BLOCKED;
             }
             m.consecutiveTurnbacks++;
             m.turnbackResetDist = 0.0;
             CONVOY_LAST_OBSTACLE_XZ.put(m.convoyId, new double[]{hitX, hitZ});
             triggerTurnbackOrDetour(ow, data, m, cfg, hitDeepPit ? "前方道路斷裂損毀" : "前方道路出現牆體／障礙物");
-            return true;
+            return ObstructionResult.BLOCKED;
         }
 
         m.blockedTicks = 0;
-        return false;
+        return ObstructionResult.CLEAR;
     }
 
     private static boolean hasAlternateDetourRoute(
@@ -3093,6 +3177,7 @@ public final class SupplyConvoyManager {
         CONVOY_SPLINE_CACHE.clear();
         CONVOY_MANEUVER_CACHE.clear();
         CONVOY_HQ_DYNAMIC_BLOCKS.clear();
+        CONVOY_LATERAL_OFFSET.clear();
         PENDING_MATERIALIZED_OUTPOSTS.clear();
         lastHqDispatchGameTime = -9999L;
         bumpRoadGraphRevision();
@@ -3171,10 +3256,10 @@ public final class SupplyConvoyManager {
             double fwdZ = Math.cos(rad);
             double rx = -fwdZ;
             double rz = fwdX;
-            double flY = scanColumnSupportY(ow, net.minecraft.util.Mth.floor(m.x + fwdX * 1.15 - rx * 0.95), net.minecraft.util.Mth.floor(m.z + fwdZ * 1.15 - rz * 0.95), m.y);
-            double frY = scanColumnSupportY(ow, net.minecraft.util.Mth.floor(m.x + fwdX * 1.15 + rx * 0.95), net.minecraft.util.Mth.floor(m.z + fwdZ * 1.15 + rz * 0.95), m.y);
-            double rlY = scanColumnSupportY(ow, net.minecraft.util.Mth.floor(m.x - fwdX * 1.15 - rx * 0.95), net.minecraft.util.Mth.floor(m.z - fwdZ * 1.15 - rz * 0.95), m.y);
-            double rrY = scanColumnSupportY(ow, net.minecraft.util.Mth.floor(m.x - fwdX * 1.15 + rx * 0.95), net.minecraft.util.Mth.floor(m.z - fwdZ * 1.15 + rz * 0.95), m.y);
+            double flY = scanColumnSupportY(ow, net.minecraft.util.Mth.floor(m.x + fwdX * 1.15 - rx * 0.70), net.minecraft.util.Mth.floor(m.z + fwdZ * 1.15 - rz * 0.70), m.y);
+            double frY = scanColumnSupportY(ow, net.minecraft.util.Mth.floor(m.x + fwdX * 1.15 + rx * 0.70), net.minecraft.util.Mth.floor(m.z + fwdZ * 1.15 + rz * 0.70), m.y);
+            double rlY = scanColumnSupportY(ow, net.minecraft.util.Mth.floor(m.x - fwdX * 1.15 - rx * 0.70), net.minecraft.util.Mth.floor(m.z - fwdZ * 1.15 - rz * 0.70), m.y);
+            double rrY = scanColumnSupportY(ow, net.minecraft.util.Mth.floor(m.x - fwdX * 1.15 + rx * 0.70), net.minecraft.util.Mth.floor(m.z - fwdZ * 1.15 + rz * 0.70), m.y);
             double frontY = 0.5 * (flY + frY);
             double rearY = 0.5 * (rlY + rrY);
             // Only tilt on gentle continuous ramps (never wheelie on ledges/curbs!) + correct SuperbWarfare pitch sign
@@ -3217,9 +3302,12 @@ public final class SupplyConvoyManager {
 
     public static double stepSmoothSupportY(ServerLevel ow, double x, double z, double headingYaw, double curY) {
         double target = resolveVehicleSupportY(ow, x, z, headingYaw, curY);
-        if (target >= curY) {
-            // Climb up immediately to avoid clipping into ramps/floors
+        if (Math.abs(target - curY) > 2.5) {
             return target;
+        }
+        if (target > curY) {
+            // Smooth climb <= 0.16 blocks/tick (< 0.20 so FCP VehicleGroundContactMixin.fcp$easeStep never triggers)
+            return curY + Math.min(0.16, target - curY);
         }
         return Math.max(target, curY - 0.35);
     }
@@ -3232,10 +3320,10 @@ public final class SupplyConvoyManager {
         double rz = fx;
         double[][] samples = {
                 {x, z},
-                {x + fx * 1.15 - rx * 0.95, z + fz * 1.15 - rz * 0.95},
-                {x + fx * 1.15 + rx * 0.95, z + fz * 1.15 + rz * 0.95},
-                {x - fx * 1.15 - rx * 0.95, z - fz * 1.15 - rz * 0.95},
-                {x - fx * 1.15 + rx * 0.95, z - fz * 1.15 + rz * 0.95}
+                {x + fx * 1.15 - rx * 0.70, z + fz * 1.15 - rz * 0.70},
+                {x + fx * 1.15 + rx * 0.70, z + fz * 1.15 + rz * 0.70},
+                {x - fx * 1.15 - rx * 0.70, z - fz * 1.15 - rz * 0.70},
+                {x - fx * 1.15 + rx * 0.70, z - fz * 1.15 + rz * 0.70}
         };
         double best = Double.NaN;
         for (double[] s : samples) {
