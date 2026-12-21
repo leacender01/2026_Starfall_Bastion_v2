@@ -54,7 +54,7 @@ hash = "8e583ac5bffa5f59fca9e4671b190cdb45858a6505f22e0e9c7d67a712b7fde4"
 
 [[files]]
 file = "config/starfall_build_meta.json"
-hash = "660a5dbcab563dffd1b1665837df59d3fb012b8e90340bca2b0a44f89582ce06"
+hash = "72edb6bbca6c12e646758ea4b1b1fa61d4c617ec8885e5eec730db28846a1d14"
 
 [[files]]
 file = "config/superbwarfare-server.toml"
@@ -91,24 +91,12 @@ file = "config/easy_npc/security.cfg"
 hash = "e47e5b62e6623a7da5ace26e434345e7ee3ee01701024dcc8cffc61958ad2b94"
 
 [[files]]
-file = "config/enhancedai/server.toml"
-hash = "4bed3aac197bfc5e2f9576cc5dc4b4be757abb19a9983d84dd8ddb0573f8a7c9"
-
-[[files]]
 file = "config/fancymenu/factory_watermark.txt"
 hash = "76f52947278b7fbc14666fedef649e69208a0be92383b7527754d1a72b94b2bd"
 
 [[files]]
 file = "config/fancymenu/customization/starfall_title_layout.txt"
 hash = "081eb4ca57fa955012069e8520807e063521d27b4aea1b79ec95cac1081f9610"
-
-[[files]]
-file = "config/improvedmobs/client.toml"
-hash = "adcb4ba292cc3c155955b655ee771a77d910495aea0905f1a45b2dfc3fe12f86"
-
-[[files]]
-file = "config/improvedmobs/common.toml"
-hash = "f4dc75975d48fd84c840183e15d31284a319c59ceb387b86d8dee00a4f822cf7"
 
 [[files]]
 file = "config/servercore/config.yml"
@@ -152,7 +140,7 @@ hash = "9f97864ecd17c6b59afe7abc1dad666603547a6ae0ccd316f48da98e878dadfa"
 
 [[files]]
 file = "config/starfall/merchants.json"
-hash = "363a0de74f391da1f5ff24c360260f77db5d4d50a6ca5fc5e0ef33b086bc46b9"
+hash = "c58ed96d7be0e25badba23e774ba4e6931fce687873f5efb062881c518d0209b"
 
 [[files]]
 file = "config/starfall/recipe_filters.json"
@@ -1243,14 +1231,6 @@ file = "config/starfall/blueprints/nbt/roadforts/roadside_mg_nest.nbt"
 hash = "787f3e8207897334b6f2931e36b8af20fe6aa541b85cfcac4475afa15ba6f972"
 
 [[files]]
-file = "config/zombieawareness/Features.toml"
-hash = "a0af51313643ec43c60b0eb222353235225739f3312ca9ad32e1387dfcb0435f"
-
-[[files]]
-file = "config/zombieawareness/General.toml"
-hash = "1a412263fd214787226aa036245e259795fb40dc49f4d14d04ec710ca918ef4b"
-
-[[files]]
 file = "defaultconfigs/createbigcannons-server.toml"
 hash = "97bf0707e1e38e7aa9be1b0f8d52d707a711b8a336813de6af0253b260162626"
 
@@ -1285,11 +1265,6 @@ metafile = true
 [[files]]
 file = "mods/ambientsounds.pw.toml"
 hash = "0c5f0bcdc0bf32e2d81c9fabe8645a73cdb58bd0d54764d605bde09c25b5383b"
-metafile = true
-
-[[files]]
-file = "mods/appleskin.pw.toml"
-hash = "e057e81006a8710e67e30bd83a06b3fb4340590394fe54e6269e3a5a48c46f76"
 metafile = true
 
 [[files]]
@@ -1370,11 +1345,6 @@ metafile = true
 [[files]]
 file = "mods/corgilib.pw.toml"
 hash = "cc9a1f944094cbb7725f3881ba20d1f01773043cd9422fbe5f732c68a01406ac"
-metafile = true
-
-[[files]]
-file = "mods/coroutil.pw.toml"
-hash = "d9518e8a5225251456202b6e161f36eb584791e23d9cffdc5436beed18837032"
 metafile = true
 
 [[files]]
@@ -1520,11 +1490,6 @@ metafile = true
 [[files]]
 file = "mods/immediatelyfast.pw.toml"
 hash = "d9833d26e9dcd87f67ffb5c7c9edb8a98e21fb1919bf30f695e386e5fe5598ca"
-metafile = true
-
-[[files]]
-file = "mods/improved-mobs.pw.toml"
-hash = "dd9dd64d5a57fb403dcadf30f397fb7a09a280250e8a15df3dabf3e4a5cd57d6"
 metafile = true
 
 [[files]]
@@ -1739,7 +1704,7 @@ metafile = true
 
 [[files]]
 file = "mods/starfall-bastion.pw.toml"
-hash = "163b1dbf5c8dcee8a1a3a7c6ed84a00e4197d4aa10b2e9d9b8d8bc908a8f6bae"
+hash = "b391da5b2a54465b7d4693cceef7363fe3f633de1331096a26aa80ea2092d930"
 metafile = true
 
 [[files]]
@@ -1760,16 +1725,6 @@ metafile = true
 [[files]]
 file = "mods/tacz-x-guns-lights-addon.pw.toml"
 hash = "41ced78a0e6ddce2621ce1c9fb4466937cc16c6573c2553c2b2ed643bc645a40"
-metafile = true
-
-[[files]]
-file = "mods/tenshilib.pw.toml"
-hash = "f87b23ebc510747b92ae8fa865a698d7dc131eb07c6ed75d7e4d89855b0f371d"
-metafile = true
-
-[[files]]
-file = "mods/the-undead-revamped.pw.toml"
-hash = "bb14ef05137223c6dc9e204120a041469b490d0c30441402b0619d2972b23443"
 metafile = true
 
 [[files]]
@@ -1805,11 +1760,6 @@ metafile = true
 [[files]]
 file = "mods/yeetus-experimentus.pw.toml"
 hash = "c60ded269d6b2c683347c85d40f8be781e8f51c70db52a7eed5599ab4599bb78"
-metafile = true
-
-[[files]]
-file = "mods/zombie-awareness.pw.toml"
-hash = "2496217cf05aca7c50d9b8541c1ec003a27f46cc170690786ec22d8f9264d09e"
 metafile = true
 
 [[files]]
@@ -1882,10 +1832,6 @@ file = "resourcepacks/Factory_TW_Lang/assets/easy_npc_example/lang/zh_tw.json"
 hash = "4fd5f3b54579b5949c72ad186ba297ae23782d82975951a80189b138da3e1897"
 
 [[files]]
-file = "resourcepacks/Factory_TW_Lang/assets/enhancedai/lang/zh_tw.json"
-hash = "87b8f46ca0312c1308e34e8270ce7efec649fcf4da957134f59fb0abc2b652b8"
-
-[[files]]
 file = "resourcepacks/Factory_TW_Lang/assets/enhancedcelestials/lang/zh_tw.json"
 hash = "0aef5ae359f94c330cf24de5fa1658379d7dec035be01a071aec9310e340846a"
 
@@ -1912,14 +1858,6 @@ hash = "a9bfcc443e2d27430eaab9b7b1ab6f9f47bccac5db7ccbb13f08d9598750c90b"
 [[files]]
 file = "resourcepacks/Factory_TW_Lang/assets/guideme/lang/zh_tw.json"
 hash = "11a0778dd6e514cdcfbfec6dbb564f511ab3397e4e691a2dcb0a893775c3f347"
-
-[[files]]
-file = "resourcepacks/Factory_TW_Lang/assets/improvedmobs/lang/zh_tw.json"
-hash = "2ce681c955ab7609cbaf025f43bef44b634f70908aa9c711a7aebb08760d624c"
-
-[[files]]
-file = "resourcepacks/Factory_TW_Lang/assets/insanelib/lang/zh_tw.json"
-hash = "05eaa33eeb60c3437e7ed7b6679e5e79df2a84c987419b1f2dce3788a31c2d03"
 
 [[files]]
 file = "resourcepacks/Factory_TW_Lang/assets/jadeaddons/lang/zh_tw.json"
@@ -1952,10 +1890,6 @@ hash = "04aae85b4039656217a588ededf4a998dc968cc8096941715544a630a5156997"
 [[files]]
 file = "resourcepacks/Factory_TW_Lang/assets/mffs/lang/zh_tw.json"
 hash = "b0c854ee1e968a64b875c23d33285d4b0ae80389683cf41d3999f6961741f626"
-
-[[files]]
-file = "resourcepacks/Factory_TW_Lang/assets/mutantmonsters/lang/zh_tw.json"
-hash = "93cccb0ddf2143aa03c2f6bf116aa813ee6a2db3121d680036f799f4fbea66d2"
 
 [[files]]
 file = "resourcepacks/Factory_TW_Lang/assets/oracle_index/lang/zh_tw.json"
@@ -2004,14 +1938,6 @@ hash = "643d36263ad1c91e4a6041f13103e4f8082f6d395e0106409fcec45b71bd0528"
 [[files]]
 file = "resourcepacks/Factory_TW_Lang/assets/tacz_turrets/lang/zh_tw.json"
 hash = "bfba0366bd3adbeb718f2d0df67e1002560489bca5cb563c0f9abce909a459d6"
-
-[[files]]
-file = "resourcepacks/Factory_TW_Lang/assets/tenshilib/lang/zh_tw.json"
-hash = "0caa3988ede0adad3501b4050b3d442da21bc2026d9de986e1210551160db0ee"
-
-[[files]]
-file = "resourcepacks/Factory_TW_Lang/assets/undead_revamp2/lang/zh_tw.json"
-hash = "d24dbe932678d6c3d28d992235a9646c13501ec34732493086089dd2cf0d0009"
 
 [[files]]
 file = "resourcepacks/Factory_TW_Lang/assets/voltaic/lang/zh_tw.json"

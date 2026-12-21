@@ -1,8 +1,0 @@
-name = "THE UNDEAD REVAMPED"
-filename = "THEUNDEADREVAMPED_1.8f_1.21.1 neoforge.jar"
-side = "both"
-
-[download]
-url = "https://cdn.modrinth.com/data/hhfNpvRV/versions/yr1z8iQU/THEUNDEADREVAMPED_1.8f_1.21.1%20neoforge.jar"
-hash-format = "sha1"
-hash = "23d485f3de791cdae11c310aacf8016ae19ecb3a"

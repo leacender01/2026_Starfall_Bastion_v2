@@ -1,8 +1,0 @@
-name = "TenshiLib (Forge/NeoForge)"
-filename = "tenshilib-1.21.1-2.4.0-neoforge.jar"
-side = "both"
-
-[download]
-url = "https://edge.forgecdn.net/files/9690/639/tenshilib-1.21.1-2.4.0-neoforge.jar"
-hash-format = "sha1"
-hash = "22bc010df1c86de181640fc487d2ab411745e94c"
