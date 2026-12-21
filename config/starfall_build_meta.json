@@ -1,8 +1,8 @@
 {
-  "version": "0.7.0-rc3",
+  "version": "0.7.0-rc4",
   "github_repo": "leacender01/2026_Starfall_Bastion_v2",
   "manifest_url": "https://github.com/leacender01/2026_Starfall_Bastion_v2/releases/latest/download/manifest.json",
-  "client_mods_fingerprint": "b70615b0a6cedd832effb746b7e4bcf7c42655a2a8c737be5dc03568f09c0075",
+  "client_mods_fingerprint": "c1cf43a5ffd3f9cd8f42a8fd055cbee0a7e5c914b6f0e58758f4db2a24459cbd",
   "server_hot_fingerprint": "3e3492287172427c190b5f7fcb595d671b5798bcbb44559a49b0d779f1cd1d48",
-  "server_cold_fingerprint": "5c5003c33db6c7ae91248cb461418e3387982f7ed651ad8bd5561271a669e59b"
+  "server_cold_fingerprint": "d3407133316f6dd5af218175dba900c48484e014c1bf4908dbc4b4123ea9b247"
 }
