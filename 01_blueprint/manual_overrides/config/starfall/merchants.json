@@ -388,7 +388,7 @@
         },
         {
           "offerId": "ration_pack",
-          "label": "野戰口糧罐頭 ×8",
+          "label": "戰地醫療口糧 ×8",
           "itemId": "starfall_bastion:ration_can",
           "count": 8,
           "gunId": "",

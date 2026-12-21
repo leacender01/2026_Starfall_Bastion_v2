@@ -188,7 +188,13 @@ public final class VehicleHooks {
                 continue;
             }
             if (e instanceof LivingEntity && key != null && "easy_npc".equals(key.getNamespace())) {
-                continue;
+                boolean targetIsEnemy = tags != null && (tags.contains("starfall_enemy") || tags.contains("starfall_hostile"));
+                boolean vehicleIsEnemy = vehicle != null && vehicle.getTags().contains("starfall_enemy_vehicle");
+                // Protect friendly/merchant/companion EasyNPCs always, and protect enemy EasyNPCs from enemy vehicles;
+                // allow player/friendly vehicles to crush enemy EasyNPC infantry!
+                if (!targetIsEnemy || vehicleIsEnemy) {
+                    continue;
+                }
             }
             filtered.add(e);
         }

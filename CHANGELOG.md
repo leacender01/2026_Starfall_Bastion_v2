@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.7.0-rc3 (Phase 6 機械化接駁、真實交火與硬核醫療重構測試版)
+- **真實雙向交火與 EasyNPC 7.21.0 屬性正規化（`NpcCombatNormalizer`）**：徹底覆寫 EasyNPC 預設不可變 `CombatAttributes`（`isInvulnerable=false`、`isAttackableByPlayers/Monsters/Factions=true`）、`InteractionAttributes`（`canBeHitByProjectile=true`、`isPushable=true`、`pushEntities=true`）、`MovementAttributes`（`isImmovable=false`）並以新複本同步至客戶端，清空 300-tick `LOOK_AT_*` 原生目標；放行玩家／友軍載具輾壓敵方 EasyNPC；`READY` 準備期全面鎖定敵我波次不提前開打。
+- **機械化運兵車純接駁往返（Shuttle RTB）**：敵我小隊遠程調動改乘運兵車（`1` 名無敵駕駛員＋`4` 名士兵，鎖定 `STARFALL_WARFRONT_CTRL` 與 `starfall_wf_seat_1..4`，封鎖玩家上車、車體存活期間乘客免傷、毀車 40% 震盪彈射）；抵達哨站 `18m`、敵近 `28m`、車體 `<= 80%` 或逾時即安全分散下車並調頭返家回收；修正視距內虛擬乘客實體化上車、虛擬遭遇戰乘客保護、`launchSpearhead` 上限與接駁車解耦，以及駕駛員零孤兒清理。
+- **2D 防重疊編隊、Lookahead 巡路與區域來回巡邏**：導入 `1.65m` 同陣營斥力與虛擬／實體共用 2D 編隊偏移；改採 `wpIdx + 2` Lookahead Carrot 取代 24-tick 強制瞬移卡頓；修正敵軍接駁小隊 `peerOutpostId` 指向友方目標點並以整隊 `flipSquadPatrolLeg` 同步翻轉巡邏路段，`/starfall squad order` 立即覆寫並清除舊巡邏鎖定。
+- **陣營曳光彈分色與重武器 VFX**：透過客戶端 `"tacz:tracer_override"` 實裝俄系翠綠敵方曳光（`[75,255,110,255]`）vs 北約暖金友方曳光（`[255,210,95,255]`），修正 `+atan2` 初始彈道甩尾 180° 與 `1.15m` 槍口火光；RPG 恢復 3D 實體彈頭＋無破壞高爆濺射，載具補齊 LOS 控管之真實 TaCZ 機槍點射，迫擊砲新增 8 點紅塵預警環。
+- **取消飽食度與硬核純醫療制**：全域鎖定 `foodLevel = 20, saturation = 0, exhaustion = 0`（無限衝刺不餓死）、隱藏 `FOOD_LEVEL` 飽食 HUD、永久關閉 `RULE_NATURAL_REGENERATION = false`；`ration_can` 轉型為可隨時飲用之「戰地醫療口糧」（`Regeneration I 8s`）。
+- **一次拔除 6 個舊殘留模組與野生血月鎖死**：移除 `the-undead-revamped`、`appleskin`、`zombie-awareness`、`coroutil`、`improved-mobs`、`tenshilib`（`110 -> 104` 模組）及所有孤兒設定／語系檔，鎖死 `Enhanced-Celestials` 野生血月 `chance: 0.0` 並新增 `SpawnSuppressionHandler.onEntityJoinLevel` 封鎖結構內嵌野生敵怪。
+- 備註：此版本為多人連線實測用 **RC3 測試版**（`MASTER_WORKORDER.md` 尚未正式勾選 `[x] Phase 6`），本地採 `-WipeWorld` 備份後重開乾淨世界實測；待試玩確認後再正式封版 `v0.7.0-phase6`。
+
 ## v0.7.0-rc2 (Phase 6 測試版更新)
 - **戰車與敵我地面載具巡路重做**：導入獨立 `STARFALL_WARFRONT_CTRL` 運動學接管（與 Phase 3 補給車隊 `STARFALL_CONVOY_CTRL` 完全隔離，嚴禁玩家劫車且防止敵方載具穿透友軍護盾）；全面接軌 `ConvoyRoadGraph` 城內道路 → 四門隧道 → 野外公路 → 哨站外環純追蹤行駛，補齊精確 Liang-Barsky keepout 全盒角點繞行、無路 fail-closed 駐停防穿牆、`8.5m` 防疊車距、`26m` 交火駐停與快艇開放水域邊界保護。
 - **友軍與敵軍步兵巡路重做**：修正出兵點避開屋頂與建築實心禁區、`STEP_HEIGHT = 1.25`、共用公路網航點雙列編隊推進；路網與路線規劃全數下放背景執行緒（含原子快照發布、epoch 防競態與 `10s` 無路負快取），並實裝嚴格 FIFO 等待最久優先之每 Tick `PathNavigation`／索敵分流節流（支援 `aiTickSliceStride 1..6` 熱重載，零飢餓且實測 `p95 < 3.0ms/tick`）與 24-tick 淨空防卡。

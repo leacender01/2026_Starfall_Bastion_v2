@@ -256,6 +256,7 @@ public final class StarfallBastionMod {
 
         gameBus.addListener(SpawnSuppressionHandler::onServerStarted);
         gameBus.addListener(SpawnSuppressionHandler::onFinalizeSpawn);
+        gameBus.addListener(EventPriority.HIGHEST, SpawnSuppressionHandler::onEntityJoinLevel);
         gameBus.addListener(RecipeFilterService::onServerStarted);
         gameBus.addListener(RecipeFilterService::onDatapackSync);
         gameBus.addListener(RecipeFilterService::onItemCrafted);

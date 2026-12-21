@@ -20,6 +20,8 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.food.FoodProperties;
@@ -88,8 +90,15 @@ public final class StarfallRegistry {
     public static final DeferredItem<Item> TIMED_C4 = ITEMS.register("timed_c4",
             () -> new Item(new Item.Properties().stacksTo(8).rarity(Rarity.RARE)));
     public static final DeferredItem<Item> RATION_CAN = ITEMS.register("ration_can",
-            () -> new Item(new Item.Properties().stacksTo(16).rarity(Rarity.COMMON)
-                    .food(new FoodProperties.Builder().nutrition(6).saturationModifier(0.8f).build())));
+            () -> new TooltipItem(new Item.Properties().stacksTo(16).rarity(Rarity.COMMON)
+                    .food(new FoodProperties.Builder()
+                            .nutrition(0)
+                            .saturationModifier(0.0f)
+                            .alwaysEdible()
+                            .effect(() -> new MobEffectInstance(MobEffects.REGENERATION, 160, 0), 1.0f)
+                            .build()),
+                    "§7戰地醫療營養口糧（硬核純醫療環境專用）",
+                    "§a隨時可食用：緩慢恢復生命（生命回復 I，8 秒）"));
     public static final DeferredItem<Item> FLARE = ITEMS.register("flare",
             () -> new Item(new Item.Properties().stacksTo(16).rarity(Rarity.UNCOMMON)));
     public static final DeferredItem<Item> NVG_GOGGLES = ITEMS.register("nvg_goggles",

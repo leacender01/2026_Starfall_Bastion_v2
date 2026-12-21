@@ -651,7 +651,7 @@ public final class DownedAndRelicManager {
             // Respawn player at Bastion Core with ZERO day rollback
             sp.setHealth(sp.getMaxHealth());
             sp.getFoodData().setFoodLevel(20);
-            sp.getFoodData().setSaturation(5.0f);
+            sp.getFoodData().setSaturation(0.0f);
             sp.removeAllEffects();
             cleanupRevivedPlayerAttributes(sp);
 

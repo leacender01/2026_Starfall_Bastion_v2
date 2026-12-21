@@ -448,7 +448,9 @@ public final class WeatherAndBloodMoonService {
         }
 
         ow.sendParticles(ParticleTypes.EXPLOSION_EMITTER, impact.x, impact.y, impact.z, 1, 0.2, 0.2, 0.2, 0.0);
-        ow.playSound(null, centerBp, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 1.0f, 0.85f);
+        ow.sendParticles(ParticleTypes.LARGE_SMOKE, impact.x, impact.y + 0.4, impact.z, 14, 1.2, 0.7, 1.2, 0.04);
+        ow.sendParticles(ParticleTypes.LAVA, impact.x, impact.y + 0.2, impact.z, 6, 0.6, 0.4, 0.6, 0.05);
+        ow.playSound(null, centerBp, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 1.2f, 0.85f);
         return brokenCount;
     }
 

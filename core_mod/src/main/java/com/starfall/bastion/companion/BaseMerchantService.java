@@ -255,6 +255,7 @@ public final class BaseMerchantService {
         if (npc instanceof Mob mob) {
             mob.setPersistenceRequired();
             mob.setNoAi(true);
+            NpcCombatNormalizer.applyImmortalService(mob);
         }
         CompanionAiService.assignAllyTeam(ow, npc);
         try {
@@ -277,6 +278,7 @@ public final class BaseMerchantService {
             mob.setNoAi(true);
             mob.setPersistenceRequired();
             mob.getNavigation().stop();
+            NpcCombatNormalizer.applyImmortalService(mob);
         }
         double distSq = ent.distanceToSqr(rec.anchorX, rec.anchorY, rec.anchorZ);
         if (distSq > snapRadius * snapRadius) {
@@ -628,10 +630,9 @@ public final class BaseMerchantService {
         boolean hasHarmful = sp.getActiveEffects().stream()
                 .anyMatch(inst -> inst.getEffect().value().getCategory() == MobEffectCategory.HARMFUL);
         boolean needsHeal = sp.getHealth() < sp.getMaxHealth() - 0.1f
-                || sp.getFoodData().needsFood()
                 || hasHarmful;
         if (!needsHeal) {
-            return new CoreCampaignManager.ActionResult(true, "生命值、飽食度與狀態皆已良好（花費 0 信用幣）。");
+            return new CoreCampaignManager.ActionResult(true, "生命值與狀態皆已良好（花費 0 信用幣）。");
         }
         long cost = StarfallConfig.get().merchants().medbayHealCreditsCost();
         CompanionTacticsLogic.BillingResult billed = CompanionTacticsLogic.executeMerchantBilling(
@@ -642,7 +643,7 @@ public final class BaseMerchantService {
         }
         sp.setHealth(sp.getMaxHealth());
         sp.getFoodData().setFoodLevel(20);
-        sp.getFoodData().setSaturation(12.0f);
+        sp.getFoodData().setSaturation(0.0f);
         // Remove ONLY harmful status effects (never strip buffs)
         for (MobEffectInstance inst : new java.util.ArrayList<>(sp.getActiveEffects())) {
             if (inst.getEffect().value().getCategory() == MobEffectCategory.HARMFUL) {

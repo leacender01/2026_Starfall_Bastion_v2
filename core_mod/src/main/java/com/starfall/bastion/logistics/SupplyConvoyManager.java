@@ -401,6 +401,8 @@ public final class SupplyConvoyManager {
                 PacketDistributor.sendToAllPlayers(new S2CCarryStatePayload(e.getId(), "", 0));
                 e.stopRiding();
                 e.discard();
+            } else if (e instanceof Mob cMob) {
+                com.starfall.bastion.companion.NpcCombatNormalizer.applyImmortalService(cMob);
             }
         } else if (e instanceof ItemEntity ie && ie.getTags().contains("starfall_strategic_crate")) {
             long epoch = CampaignSavedData.get(sl).getLogisticsRollbackEpoch();
@@ -1133,6 +1135,7 @@ public final class SupplyConvoyManager {
         if (npc instanceof Mob mob) {
             mob.setNoAi(true);
             mob.setPersistenceRequired();
+            com.starfall.bastion.companion.NpcCombatNormalizer.applyImmortalService(mob);
         }
         // Assign UUID BEFORE addFreshEntity so onEntityJoinLevel does not self-discard newly spawned crew
         boolean isDriver = TAG_CONVOY_DRIVER.equals(roleTag);

@@ -89,7 +89,7 @@ public final class WarfrontManager {
         MinecraftServer srv = event.getServer();
         ServerLevel ow = srv.overworld();
         CampaignSavedData data = CampaignSavedData.get(ow);
-        if (data.getPhase() == CampaignPhase.STAGING || data.getPendingDawnRestoreDay() > 0) return;
+        if (data.getPhase() == CampaignPhase.STAGING || data.getPhase() == CampaignPhase.READY || data.getPendingDawnRestoreDay() > 0) return;
 
         StructureRegistry.HqCompoundState hqs = data.getStructureRegistry().getHqState();
         if (hqs == null || !hqs.hqBuildComplete()) return;
@@ -126,6 +126,24 @@ public final class WarfrontManager {
             data.setDirty();
             return;
         }
+        if (e.getTags().contains(WarfrontSquadAiService.TAG_WF_DRIVER)) {
+            if (e.getTags().contains(WarfrontSquadAiService.TAG_WF_SPAWNING)) return;
+            Entity veh = e.getVehicle();
+            String uid = WarfrontSquadAiService.extractUnitId(e);
+            WarfrontStore.SquadUnitRecord rec = uid != null ? ws.getUnit(uid) : null;
+            boolean validOwner = veh != null && veh.isAlive() && WarfrontSquadAiService.isWarfrontEntity(veh)
+                    && rec != null && rec.alive && rec.isVehicle
+                    && (rec.entityUuid.isBlank() || rec.entityUuid.equalsIgnoreCase(veh.getUUID().toString()));
+            if (!validOwner) {
+                e.discard();
+                event.setCanceled(true);
+                return;
+            }
+            if (e instanceof net.minecraft.world.entity.Mob dMob) {
+                com.starfall.bastion.companion.NpcCombatNormalizer.applyImmortalService(dMob);
+            }
+            return;
+        }
         if (!WarfrontSquadAiService.isWarfrontEntity(e)) return;
         if (e.getTags().contains(WarfrontSquadAiService.TAG_WF_SPAWNING)) return;
         String uid = WarfrontSquadAiService.extractUnitId(e);
@@ -148,20 +166,26 @@ public final class WarfrontManager {
                 acc.starfall$setWarfrontControlled(true);
             }
             WarfrontSquadAiService.registerVehicleBinding(e.getUUID(), rec.id);
+        } else if (e instanceof net.minecraft.world.entity.Mob mob) {
+            com.starfall.bastion.companion.NpcCombatNormalizer.applyCombatSoldier(mob);
         }
         if (rec.faction == WarfrontStore.Faction.FRIENDLY) CompanionAiService.assignAllyTeam(ow, e);
         else WarfrontSquadAiService.assignEnemyTeam(ow, e);
     }
 
     public static void onEntityInteractSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
-        if (!WarfrontSquadAiService.isWarfrontEntity(event.getTarget())) return;
+        Entity target = event.getTarget();
+        if (!WarfrontSquadAiService.isWarfrontEntity(target)
+                && (target == null || !target.getTags().contains(WarfrontSquadAiService.TAG_WF_DRIVER))) return;
         // Block EasyNPC GUI and enemy vehicle boarding
         event.setCancellationResult(InteractionResult.CONSUME);
         event.setCanceled(true);
     }
 
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
-        if (!WarfrontSquadAiService.isWarfrontEntity(event.getTarget())) return;
+        Entity target = event.getTarget();
+        if (!WarfrontSquadAiService.isWarfrontEntity(target)
+                && (target == null || !target.getTags().contains(WarfrontSquadAiService.TAG_WF_DRIVER))) return;
         event.setCancellationResult(InteractionResult.CONSUME);
         event.setCanceled(true);
     }
@@ -169,9 +193,12 @@ public final class WarfrontManager {
     public static void onEntityMount(EntityMountEvent event) {
         if (!event.isMounting()) return;
         Entity mounted = event.getEntityBeingMounted();
-        if (mounted != null && mounted.getTags().contains(WarfrontSquadAiService.TAG_ENEMY_VEHICLE)
-                && event.getEntityMounting() instanceof Player) {
-            event.setCanceled(true);
+        if (mounted != null && event.getEntityMounting() instanceof Player) {
+            if (mounted.getTags().contains(WarfrontSquadAiService.TAG_ENEMY_VEHICLE)
+                    || mounted.getTags().contains(WarfrontSquadAiService.TAG_WF_VEHICLE)
+                    || (mounted instanceof ConvoyVehicleAccess acc && acc.starfall$isWarfrontControlled())) {
+                event.setCanceled(true);
+            }
         }
     }
 
@@ -187,6 +214,14 @@ public final class WarfrontManager {
         Entity victim = unwrapPartEntity(event.getEntity());
         Entity direct = event.getSource().getDirectEntity();
         Entity attacker = event.getSource().getEntity();
+        if (victim != null && victim.getTags().contains(WarfrontSquadAiService.TAG_WF_DRIVER)) {
+            event.setNewDamage(0.0f);
+            return;
+        }
+        if (victim != null && WarfrontSquadAiService.isMountedInIntactShuttle(victim)) {
+            event.setNewDamage(0.0f);
+            return;
+        }
         boolean fromEnemyProj = (direct != null && direct.getTags().contains("starfall_enemy_proj"));
         if (fromEnemyProj && MffsAllyFilter.isExplicitEnemy(victim)) {
             event.setNewDamage(0.0f);
@@ -219,6 +254,12 @@ public final class WarfrontManager {
         Entity bullet = event.getBullet();
         Entity attacker = event.getAttacker();
         Entity hurt = unwrapPartEntity(event.getHurtEntity());
+        if (hurt != null && (hurt.getTags().contains(WarfrontSquadAiService.TAG_WF_DRIVER)
+                || WarfrontSquadAiService.isMountedInIntactShuttle(hurt))) {
+            event.setBaseAmount(0.0f);
+            event.setCanceled(true);
+            return;
+        }
         if (bullet != null && bullet.getTags().contains("starfall_enemy_proj") && MffsAllyFilter.isExplicitEnemy(hurt)) {
             event.setBaseAmount(0.0f);
             event.setCanceled(true);
@@ -349,6 +390,7 @@ public final class WarfrontManager {
         if (!(e.level() instanceof ServerLevel ow)) return false;
         String uid = WarfrontSquadAiService.extractUnitId(e);
         if (uid == null) {
+            discardMountedDrivers(e);
             e.discard();
             return true;
         }
@@ -356,6 +398,10 @@ public final class WarfrontManager {
         WarfrontStore ws = data.getWarfrontStore();
         WarfrontStore.SquadUnitRecord rec = ws.getUnit(uid);
         if (rec != null && rec.alive) {
+            if (rec.isShuttleApc) {
+                WarfrontSquadAiService.dismountShuttlePassengers(ow, data, rec, true);
+            }
+            discardMountedDrivers(e);
             rec.alive = false;
             WarfrontSquadAiService.cleanupUnitCaches(uid, rec.entityUuid);
             ws.removeUnit(uid);
@@ -372,9 +418,20 @@ public final class WarfrontManager {
                 }
             }
             data.setDirty();
+        } else {
+            discardMountedDrivers(e);
         }
         e.discard();
         return true;
+    }
+
+    private static void discardMountedDrivers(Entity veh) {
+        for (Entity pass : new java.util.ArrayList<>(veh.getPassengers())) {
+            if (pass.getTags().contains(WarfrontSquadAiService.TAG_WF_DRIVER)) {
+                pass.stopRiding();
+                pass.discard();
+            }
+        }
     }
 
     // --- Player Commands Helpers ---
@@ -405,8 +462,10 @@ public final class WarfrontManager {
                 ? ws.getAssaultTargetOutpostId()
                 : WarfrontSquadAiService.resolveFriendlyOrderTargetId(data, ws);
         for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
-            if (u.faction == WarfrontStore.Faction.FRIENDLY) {
+            if (u.faction == WarfrontStore.Faction.FRIENDLY && !(u.isShuttleApc && u.shuttleReturning)) {
                 u.targetOutpostId = nextTarget;
+                u.patrolPeerOutpostId = "";
+                u.patrolReverse = false;
             }
         }
         data.setDirty();
@@ -430,7 +489,7 @@ public final class WarfrontManager {
         WarfrontConfig cfg = StarfallConfig.get().warfront();
         boolean needsVehicle = !spec.vehicleEntityId().isEmpty();
         boolean vehicleCapFull = needsVehicle
-                && ws.countAliveUnits(WarfrontStore.Faction.FRIENDLY, true) >= cfg.maxActiveFriendlySpearheadVehicles();
+                && ws.countAliveSpearheadVehicles(WarfrontStore.Faction.FRIENDLY) >= cfg.maxActiveFriendlySpearheadVehicles();
         boolean infantryCapFull = ws.countAliveFriendlySquadInfantry() >= cfg.maxActiveFriendlySquadUnits();
         if (vehicleCapFull || (!needsVehicle && infantryCapFull)) {
             return new CoreCampaignManager.ActionResult(false, "友軍裝甲矛頭／兵營編制已達上限，請待現有單位戰損後再釋放（充能保留 100%）。");
@@ -505,7 +564,7 @@ public final class WarfrontManager {
                 WarfrontSquadAiService.discardUnitEntity(ow, cur, u);
             }
             for (Entity e : ow.getAllEntities()) {
-                if (WarfrontSquadAiService.isWarfrontEntity(e)) {
+                if (WarfrontSquadAiService.isWarfrontEntity(e) || e.getTags().contains(WarfrontSquadAiService.TAG_WF_DRIVER)) {
                     e.discard();
                 }
             }

@@ -29,6 +29,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -94,6 +95,7 @@ public final class CompanionAiService {
     public static final String TAG_FRIENDLY = "starfall_friendly_defender";
     public static final String TAG_FRIENDLY_PROJ = "starfall_friendly_proj";
     public static final String TAG_AT_ROCKET = "starfall_friendly_at_rocket";
+    public static final String TAG_AT_ROCKET_ENEMY = "starfall_at_rocket_enemy";
     public static final String TAG_AT_SPLASH_RADIUS = "starfall_at_r_";
     public static final String TAG_AT_SPLASH_DMG = "starfall_at_d_";
 
@@ -505,8 +507,7 @@ public final class CompanionAiService {
         if (npc instanceof Mob mob) {
             mob.setPersistenceRequired();
             mob.setCanPickUpLoot(false);
-            mob.goalSelector.removeAllGoals(g -> true);
-            mob.targetSelector.removeAllGoals(g -> true);
+            NpcCombatNormalizer.applyCombatSoldier(mob);
             setBaseAttr(mob.getAttribute(Attributes.MAX_HEALTH), role.maxHp());
             setBaseAttr(mob.getAttribute(Attributes.ARMOR), role.armor());
             setBaseAttr(mob.getAttribute(Attributes.MOVEMENT_SPEED), role.moveSpeed());
@@ -1042,29 +1043,72 @@ public final class CompanionAiService {
             double splashRadius, float splashDamage,
             boolean friendlyProj
     ) {
+        return fireTaCZBulletFaction(
+                ow, (Entity) shooter, target,
+                gunIdStr, ammoIdStr, bulletDamage, bulletSpeed, spreadDeg,
+                engageRange, isAntiTank, isMarksman, splashRadius, splashDamage, friendlyProj
+        );
+    }
+
+    public static boolean fireTaCZBulletFaction(
+            ServerLevel ow, Entity shooter, Entity target,
+            String gunIdStr, String ammoIdStr,
+            float bulletDamage, float bulletSpeed, float spreadDeg,
+            double engageRange, boolean isAntiTank, boolean isMarksman,
+            double splashRadius, float splashDamage,
+            boolean friendlyProj
+    ) {
         if (ow == null || shooter == null || target == null) return false;
         ensureBulletReflection();
         try {
             ResourceLocation gunId = ResourceLocation.parse(gunIdStr);
             ResourceLocation ammoId = ResourceLocation.parse(ammoIdStr);
 
-            double ex = shooter.getX();
-            double ey = shooter.getEyeY() - 0.1;
-            double ez = shooter.getZ();
+            double sx = shooter.getX();
+            double sy = (shooter instanceof LivingEntity le) ? (le.getEyeY() - 0.1) : (shooter.getY() + shooter.getBbHeight() * 0.85);
+            double sz = shooter.getZ();
+
+            double dxRaw = target.getX() - sx;
+            double dyRaw = (target.getY() + target.getBbHeight() * 0.55) - sy;
+            double dzRaw = target.getZ() - sz;
+
+            double rawDist = Math.sqrt(dxRaw * dxRaw + dyRaw * dyRaw + dzRaw * dzRaw);
+            double grav = isAntiTank ? 0.015 : 0.01;
+            double tFlight = rawDist / Math.max(0.5, bulletSpeed);
+            double dyLead = dyRaw + 0.5 * grav * tFlight * tFlight;
+
+            double distLead = Math.max(0.1, Math.sqrt(dxRaw * dxRaw + dyLead * dyLead + dzRaw * dzRaw));
+            double spreadRad = Math.toRadians(spreadDeg);
+            double vx = dxRaw / distLead + (ow.random.nextDouble() - 0.5) * spreadRad;
+            double vy = dyLead / distLead + (ow.random.nextDouble() - 0.5) * spreadRad * 0.5;
+            double vz = dzRaw / distLead + (ow.random.nextDouble() - 0.5) * spreadRad;
+            Vec3 dir = new Vec3(vx, vy, vz).normalize();
+
+            // Advance muzzle 1.15m forward if clear (reduces TaCZ's 5-tick / 2m invisible tracer blind zone)
+            double mx = sx + dir.x * 1.15;
+            double my = sy + dir.y * 1.15;
+            double mz = sz + dir.z * 1.15;
+            if (ow.isLoaded(BlockPos.containing(mx, my, mz)) && ow.getBlockState(BlockPos.containing(mx, my, mz)).blocksMotion()) {
+                mx = sx;
+                my = sy;
+                mz = sz;
+            }
+
             EntityKineticBullet bullet = new EntityKineticBullet(EntityKineticBullet.TYPE, ow);
             bullet.setOwner(shooter);
-            bullet.setPos(ex, ey, ez);
+            bullet.setPos(mx, my, mz);
             if (fAmmoId != null) fAmmoId.set(bullet, ammoId);
             if (fGunId != null) fGunId.set(bullet, gunId);
-            if (fLife != null) fLife.setInt(bullet, 45);
+            if (fLife != null) fLife.setInt(bullet, 50);
             if (fSpeed != null) fSpeed.setFloat(bullet, bulletSpeed);
-            if (fGravity != null) fGravity.setFloat(bullet, isAntiTank ? 0.015f : 0.01f);
+            if (fGravity != null) fGravity.setFloat(bullet, (float) grav);
             if (fFriction != null) fFriction.setFloat(bullet, 0.01f);
             if (fPierce != null) fPierce.setInt(bullet, 0);
             if (fExplosion != null) fExplosion.setBoolean(bullet, false);
             if (fExplosionDestroy != null) fExplosionDestroy.setBoolean(bullet, false);
-            if (fIsTracer != null) fIsTracer.setBoolean(bullet, true);
-            if (fStartPos != null) fStartPos.set(bullet, new Vec3(ex, ey, ez));
+            // Pure 3D RPG warhead model (do NOT force white tracer streak on rockets!)
+            if (fIsTracer != null) fIsTracer.setBoolean(bullet, !isAntiTank);
+            if (fStartPos != null) fStartPos.set(bullet, new Vec3(mx, my, mz));
             if (fDistanceAmount != null) fDistanceAmount.setFloat(bullet, (float) engageRange + 16.0f);
             // CRITICAL: EntityKineticBullet(EntityType, Level) leaves headShot == 0.0f (0 damage on headshots!)
             if (fHeadShot != null) fHeadShot.setFloat(bullet, isMarksman ? 1.5f : 1.0f);
@@ -1083,39 +1127,42 @@ public final class CompanionAiService {
                 }
             } else {
                 bullet.addTag("starfall_enemy_proj");
+                if (isAntiTank) {
+                    bullet.addTag(TAG_AT_ROCKET_ENEMY);
+                    bullet.addTag(TAG_AT_SPLASH_RADIUS + String.format(Locale.ROOT, "%.2f", Math.max(3.5, splashRadius)));
+                    bullet.addTag(TAG_AT_SPLASH_DMG + String.format(Locale.ROOT, "%.2f", Math.max(18.0f, splashDamage)));
+                }
             }
-            double dx = target.getX() - ex;
-            double dy = (target.getY() + target.getBbHeight() * 0.55) - ey;
-            double dz = target.getZ() - ez;
 
-            double rawDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            double grav = isAntiTank ? 0.015 : 0.01;
-            double tFlight = rawDist / Math.max(0.5, bulletSpeed);
-            dy += 0.5 * grav * tFlight * tFlight;
+            // Vanilla shooter facing convention (only on infantry Mobs; vehicles keep road headingYaw!)
+            if (shooter instanceof Mob) {
+                double horiz = Math.hypot(dxRaw, dzRaw);
+                float sYaw = (float) (Math.toDegrees(Math.atan2(dzRaw, dxRaw)) - 90.0);
+                float sPitch = (float) (-Math.toDegrees(Math.atan2(dyLead, Math.max(0.01, horiz))));
+                shooter.setYRot(sYaw);
+                shooter.setYHeadRot(sYaw);
+                shooter.setXRot(sPitch);
+            }
 
-            double horiz = Math.hypot(dx, dz);
-            float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
-            float pitch = (float) (-Math.toDegrees(Math.atan2(dy, Math.max(0.01, horiz))));
-            shooter.setYRot(yaw);
-            shooter.setYHeadRot(yaw);
-            shooter.setXRot(pitch);
-
-            double dist = Math.max(0.1, Math.sqrt(dx * dx + dy * dy + dz * dz));
-            double spreadRad = Math.toRadians(spreadDeg);
-            double vx = dx / dist + (ow.random.nextDouble() - 0.5) * spreadRad;
-            double vy = dy / dist + (ow.random.nextDouble() - 0.5) * spreadRad * 0.5;
-            double vz = dz / dist + (ow.random.nextDouble() - 0.5) * spreadRad;
-            bullet.setYRot(yaw);
-            bullet.setXRot(pitch);
-            bullet.setDeltaMovement(new Vec3(vx, vy, vz).normalize().scale(bulletSpeed));
+            // CRITICAL: TaCZ EntityKineticBullet.tick() uses +atan2(vx, vz) & +atan2(vy, horiz)!
+            float bYaw = (float) Math.toDegrees(Mth.atan2(dir.x, dir.z));
+            float bPitch = (float) Math.toDegrees(Mth.atan2(dir.y, Math.max(1e-4, Math.hypot(dir.x, dir.z))));
+            bullet.setYRot(bYaw);
+            bullet.setXRot(bPitch);
+            bullet.yRotO = bYaw;
+            bullet.xRotO = bPitch;
+            bullet.setDeltaMovement(dir.scale(bulletSpeed));
 
             boolean spawned = ow.addFreshEntity(bullet);
             if (spawned) {
-                ow.playSound(null, ex, ey, ez,
-                        isAntiTank ? SoundEvents.FIREWORK_ROCKET_LAUNCH : SoundEvents.GENERIC_EXPLODE.value(),
+                ow.sendParticles(ParticleTypes.SMOKE, mx, my, mz, 2, 0.06, 0.06, 0.06, 0.02);
+                ow.sendParticles(ParticleTypes.FLAME, mx, my, mz, 1, 0.03, 0.03, 0.03, 0.01);
+                ow.playSound(null, mx, my, mz,
+                        isAntiTank ? SoundEvents.FIREWORK_ROCKET_LAUNCH
+                                : (isMarksman ? SoundEvents.GENERIC_EXPLODE.value() : SoundEvents.ARROW_SHOOT),
                         friendlyProj ? SoundSource.PLAYERS : SoundSource.HOSTILE,
-                        isAntiTank ? 0.9f : 0.25f,
-                        isMarksman ? 0.7f : 1.7f);
+                        isAntiTank ? 0.95f : (isMarksman ? 0.35f : 0.45f),
+                        isAntiTank ? 0.85f : (isMarksman ? 0.65f : (friendlyProj ? 1.55f : 1.25f)));
             }
             return spawned;
         } catch (Throwable t) {
@@ -1231,7 +1278,7 @@ public final class CompanionAiService {
                 BlockState coverBlock = ow.getBlockState(towardThreat);
                 BlockState aboveCover = ow.getBlockState(towardThreat.above());
                 boolean halfCover = coverBlock.isSolid() && !aboveCover.isSolid();
-                if (halfCover) {
+                if (halfCover && !CACHED_COVER_SPOT.containsValue(p)) {
                     cands.add(new CompanionTacticsLogic.CoverCandidate(p.getX(), p.getY(), p.getZ(), true, true, true));
                 }
             }
@@ -1329,16 +1376,22 @@ public final class CompanionAiService {
 
     // --- Event Guards: Zero Friendly Fire, Safe AT Splash, Zero Loot, Right-Click Toggle ---
 
+    private static boolean isAnyAtRocket(Entity proj) {
+        if (proj == null) return false;
+        var tags = proj.getTags();
+        return tags.contains(TAG_AT_ROCKET) || tags.contains(TAG_AT_ROCKET_ENEMY);
+    }
+
     public static void onProjectileImpact(ProjectileImpactEvent event) {
         if (!(event.getEntity() instanceof Projectile proj)) return;
-        if (!proj.getTags().contains(TAG_AT_ROCKET)) return;
+        if (!isAnyAtRocket(proj)) return;
         if (!(proj.level() instanceof ServerLevel ow)) return;
         triggerSafeAtRocketSplash(ow, proj, proj.getX(), proj.getY(), proj.getZ());
     }
 
     public static void onAmmoHitBlock(AmmoHitBlockEvent event) {
         EntityKineticBullet bullet = event.getAmmo();
-        if (bullet == null || !bullet.getTags().contains(TAG_AT_ROCKET)) return;
+        if (!isAnyAtRocket(bullet)) return;
         if (!(event.getLevel() instanceof ServerLevel ow)) return;
         Vec3 loc = event.getHitResult() != null ? event.getHitResult().getLocation() : bullet.position();
         triggerSafeAtRocketSplash(ow, bullet, loc.x, loc.y, loc.z);
@@ -1376,10 +1429,12 @@ public final class CompanionAiService {
     public static void onEntityHurtByGunPreVehicleSplash(EntityHurtByGunEvent.Pre event) {
         if (event.isCanceled()) return;
         Entity bullet = event.getBullet();
-        if (bullet == null || !bullet.getTags().contains(TAG_AT_ROCKET)) return;
+        if (!isAnyAtRocket(bullet)) return;
         Entity hurt = unwrapPartEntity(event.getHurtEntity());
         if (hurt == null || hurt instanceof LivingEntity) return;
-        if (isFriendlyEntity(hurt) || !isHostileTarget(hurt)) return;
+        boolean enemyRocket = bullet.getTags().contains(TAG_AT_ROCKET_ENEMY);
+        if (!enemyRocket && (isFriendlyEntity(hurt) || !isHostileTarget(hurt))) return;
+        if (enemyRocket && MffsAllyFilter.isExplicitEnemy(hurt)) return;
         if (hurt.level() instanceof ServerLevel ow) {
             triggerSafeAtRocketSplash(ow, bullet, hurt.getX(), hurt.getY() + hurt.getBbHeight() * 0.5, hurt.getZ());
         }
@@ -1387,7 +1442,7 @@ public final class CompanionAiService {
 
     public static void onEntityHurtByGunPost(EntityHurtByGunEvent.Post event) {
         Entity bullet = event.getBullet();
-        if (bullet == null || !bullet.getTags().contains(TAG_AT_ROCKET)) return;
+        if (!isAnyAtRocket(bullet)) return;
         Entity hurt = event.getHurtEntity();
         if (hurt != null && hurt.level() instanceof ServerLevel ow) {
             triggerSafeAtRocketSplash(ow, bullet, hurt.getX(), hurt.getY() + hurt.getBbHeight() * 0.5, hurt.getZ());
@@ -1396,7 +1451,7 @@ public final class CompanionAiService {
 
     public static void onEntityKillByGun(EntityKillByGunEvent event) {
         Entity bullet = event.getBullet();
-        if (bullet == null || !bullet.getTags().contains(TAG_AT_ROCKET)) return;
+        if (!isAnyAtRocket(bullet)) return;
         Entity killed = event.getKilledEntity();
         if (killed != null && killed.level() instanceof ServerLevel ow) {
             triggerSafeAtRocketSplash(ow, bullet, killed.getX(), killed.getY() + killed.getBbHeight() * 0.5, killed.getZ());
@@ -1406,6 +1461,7 @@ public final class CompanionAiService {
     public static void triggerSafeAtRocketSplash(ServerLevel ow, Entity proj, double x, double y, double z) {
         if (proj.getTags().contains("starfall_at_splashed")) return;
         proj.addTag("starfall_at_splashed");
+        boolean enemyRocket = proj.getTags().contains(TAG_AT_ROCKET_ENEMY);
         double rad = 4.5;
         float dmg = 20.0f;
         for (String t : proj.getTags()) {
@@ -1415,12 +1471,24 @@ public final class CompanionAiService {
                 try { dmg = Float.parseFloat(t.substring(TAG_AT_SPLASH_DMG.length())); } catch (NumberFormatException ignored) {}
             }
         }
-        // Enemy-only spherical splash damage (LivingEntity AND enemy VehicleEntity), ZERO block destruction, ZERO friendly fire
+        // Faction-aware spherical splash damage, ZERO block destruction, ZERO friendly fire
         AABB box = new AABB(x - rad, y - rad, z - rad, x + rad, y + rad, z + rad);
         double radSq = rad * rad;
         Entity owner = proj instanceof Projectile p ? p.getOwner() : null;
         for (Entity ent : ow.getEntities(proj, box, Entity::isAlive)) {
-            if (isFriendlyEntity(ent) || !isHostileTarget(ent)) continue;
+            if (enemyRocket) {
+                if (MffsAllyFilter.isExplicitEnemy(ent)
+                        || BaseMerchantService.isMerchantEntity(ent)
+                        || SupplyConvoyManager.isConvoyCrew(ent)
+                        || ent.getTags().contains("starfall_warfront_driver")) {
+                    continue;
+                }
+                if (!(ent instanceof Player || isFriendlyEntity(ent) || ent instanceof VehicleEntity)) {
+                    continue;
+                }
+            } else {
+                if (isFriendlyEntity(ent) || !isHostileTarget(ent)) continue;
+            }
             if (ent instanceof VehicleEntity ve && ve.isWreck()) continue;
             AABB eb = ent.getBoundingBox();
             double cx = Math.max(eb.minX, Math.min(x, eb.maxX));
@@ -1431,11 +1499,14 @@ public final class CompanionAiService {
             if (owner instanceof LivingEntity shooter) {
                 ent.hurt(ow.damageSources().mobAttack(shooter), dmg);
             } else {
-                ent.hurt(ow.damageSources().generic(), dmg);
+                ent.hurt(ow.damageSources().explosion(null, null), dmg);
             }
         }
-        ow.sendParticles(ParticleTypes.EXPLOSION, x, y, z, 2, 0.3, 0.3, 0.3, 0.05);
-        ow.playSound(null, x, y, z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 0.7f, 1.1f);
+        ow.sendParticles(ParticleTypes.EXPLOSION_EMITTER, x, y, z, 1, 0.15, 0.15, 0.15, 0.0);
+        ow.sendParticles(ParticleTypes.LARGE_SMOKE, x, y, z, 12, 0.8, 0.5, 0.8, 0.04);
+        ow.sendParticles(ParticleTypes.LAVA, x, y, z, 6, 0.4, 0.3, 0.4, 0.05);
+        ow.playSound(null, x, y, z, SoundEvents.GENERIC_EXPLODE.value(),
+                enemyRocket ? SoundSource.HOSTILE : SoundSource.PLAYERS, 1.2f, 0.85f);
         proj.discard();
     }
 

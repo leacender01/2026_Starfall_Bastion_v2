@@ -70,6 +70,11 @@ public final class Phase6WorldSelftest {
         int step = 0;
         String capturedOpId = "";
         int probeGhostX = 0, probeGhostY = 0, probeGhostZ = 0;
+        String dmgShooterId = "";
+        String dmgEnemyId = "";
+        String dmgAllyId = "";
+        float dmgEnemyStartHp = 0.0f;
+        float dmgAllyStartHp = 0.0f;
 
         ActiveRun(CommandSourceStack src, String stage, TerrainMode mode) {
             this.src = src;
@@ -152,9 +157,32 @@ public final class Phase6WorldSelftest {
 
             if (r.step == 2) {
                 runCoreChecks(srv, ow, data, r);
-                WarfrontSquadAiService.resetMaxTickStats();
-                r.step = 3;
+                setupRealGunfireTest(ow, data, r);
+                r.step = 25;
                 r.waitTicks = 0;
+                return;
+            }
+
+            if (r.step == 25) {
+                r.waitTicks++;
+                if (r.waitTicks == 1 || r.waitTicks == 4 || r.waitTicks == 7) {
+                    fireGunfireTestVolley(ow, data, r);
+                }
+                var ws = data.getWarfrontStore();
+                WarfrontStore.SquadUnitRecord eRec = ws.getUnit(r.dmgEnemyId);
+                boolean eDeadOrHurt = (eRec == null) || !eRec.alive;
+                if (!eDeadOrHurt) {
+                    net.minecraft.world.entity.Entity ee = WarfrontSquadAiService.findEntity(ow, eRec.entityUuid);
+                    if (ee instanceof net.minecraft.world.entity.LivingEntity le && le.getHealth() < r.dmgEnemyStartHp - 0.5f) {
+                        eDeadOrHurt = true;
+                    }
+                }
+                if (eDeadOrHurt || r.waitTicks >= 35) {
+                    finishGunfireTest(ow, data, r, eDeadOrHurt);
+                    WarfrontSquadAiService.resetMaxTickStats();
+                    r.step = 3;
+                    r.waitTicks = 0;
+                }
                 return;
             }
 
@@ -191,14 +219,21 @@ public final class Phase6WorldSelftest {
     }
 
     private static void runCoreChecks(MinecraftServer srv, ServerLevel ow, CampaignSavedData data, ActiveRun r) {
-        // 1. Removed monster mods absent & suppressHostileMonsters permanently true
+        // 1. Removed monster/hunger mods absent, suppressHostileMonsters=true, naturalRegeneration=false
         try {
-            boolean hasMutant = ModList.get().isLoaded("mutantmonsters");
-            boolean hasEai = ModList.get().isLoaded("enhancedai");
-            boolean hasInsane = ModList.get().isLoaded("insanelib");
+            String[] bannedMods = {
+                    "mutantmonsters", "enhancedai", "insanelib",
+                    "undead_revamp2", "appleskin", "zombieawareness",
+                    "coroutil", "improvedmobs", "tenshilib"
+            };
+            List<String> stillLoaded = new ArrayList<>();
+            for (String mid : bannedMods) {
+                if (ModList.get().isLoaded(mid)) stillLoaded.add(mid);
+            }
             boolean suppress = StarfallConfig.get().spawns().suppressHostileMonsters();
-            r.check("monster_mods_removed", !hasMutant && !hasEai && !hasInsane && suppress,
-                    "mutant=" + hasMutant + " eai=" + hasEai + " insane=" + hasInsane + " suppress=" + suppress);
+            boolean natRegen = ow.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_NATURAL_REGENERATION);
+            r.check("monster_mods_removed", stillLoaded.isEmpty() && suppress && !natRegen,
+                    "loaded=" + stillLoaded + " suppress=" + suppress + " natRegen=" + natRegen);
         } catch (Throwable t) {
             r.check("monster_mods_removed", false, t.toString());
         }
@@ -240,6 +275,49 @@ public final class Phase6WorldSelftest {
             }
             r.check("warfront_vehicle_kinematics_and_route", kinIsoOk && routeOk,
                     "kinIso=" + kinIsoOk + " wps=" + wpCount + " op=" + anyEnemyOp);
+
+            // RC3: verify APC shuttle spawn -> dismount (zero overlap >= 1.5m) -> RTB transition
+            try {
+                double[] shStage = SupplyConvoyManager.resolveSafeHqRoadStaging(data,
+                        data.getStructureRegistry().findBySlot("barracks_quarters"), hq.x() + 10, hq.y() + 1, hq.z() + 10, false);
+                String targetOp = data.getWarfrontStore().allOutposts().stream()
+                        .filter(o -> o.owner == WarfrontStore.Faction.FRIENDLY).map(o -> o.outpostId).findFirst().orElse("hq");
+                String apcId = WarfrontSquadAiService.spawnShuttleWithSquad(ow, data, WarfrontStore.Faction.FRIENDLY,
+                        WarfrontSquadAiService.pickFriendlyShuttleEntityId(2),
+                        List.of("rifleman", "heavy", "medic", "at"),
+                        shStage[0], shStage[1], shStage[2], "hq", targetOp, anyEnemyOp, false);
+                WarfrontStore.SquadUnitRecord apcRec = apcId != null ? ws.getUnit(apcId) : null;
+                int dm = apcRec != null ? WarfrontSquadAiService.dismountShuttlePassengers(ow, data, apcRec, false) : 0;
+                List<WarfrontStore.SquadUnitRecord> pax = new ArrayList<>();
+                if (apcRec != null) {
+                    for (WarfrontStore.SquadUnitRecord u : ws.allUnitsSnapshot()) {
+                        if (u.squadId.equals(apcRec.squadId) && !u.isVehicle) pax.add(u);
+                    }
+                }
+                double minSep = Double.MAX_VALUE;
+                boolean allClear = pax.size() == 4;
+                for (int a = 0; a < pax.size(); a++) {
+                    if (!pax.get(a).ridingVehicleId.isEmpty()) allClear = false;
+                    for (int b = a + 1; b < pax.size(); b++) {
+                        double d = Math.hypot(pax.get(a).x - pax.get(b).x, pax.get(a).z - pax.get(b).z);
+                        if (d < minSep) minSep = d;
+                    }
+                }
+                boolean rtbOk = apcRec != null && apcRec.shuttleReturning && "hq".equals(apcRec.targetOutpostId);
+                r.check("apc_shuttle_dismount_and_rtb", dm == 4 && allClear && minSep >= 1.5 && rtbOk,
+                        "dm=" + dm + " minSep=" + String.format(Locale.ROOT, "%.2f", minSep) + " rtb=" + rtbOk);
+                // Clean up test shuttle + squad so tick budget stays representative
+                if (apcRec != null) {
+                    WarfrontSquadAiService.discardUnitEntity(ow, ws, apcRec);
+                    ws.removeUnit(apcRec.id);
+                    for (WarfrontStore.SquadUnitRecord p : pax) {
+                        WarfrontSquadAiService.discardUnitEntity(ow, ws, p);
+                        ws.removeUnit(p.id);
+                    }
+                }
+            } catch (Throwable t) {
+                r.check("apc_shuttle_dismount_and_rtb", false, t.toString());
+            }
 
             // RC2: verify standing enemy outpost garrison blocks uncontested capture while alive
             boolean garOk = false;
@@ -409,6 +487,125 @@ public final class Phase6WorldSelftest {
                     "before=" + beforeRollback + " loadedAfter=" + loadedGhosts);
         } catch (Throwable t) {
             r.check("dawn_rollback_zero_ghosts", false, t.toString());
+        }
+    }
+
+    private static void setupRealGunfireTest(ServerLevel ow, CampaignSavedData data, ActiveRun r) {
+        try {
+            SiteAnchor hq = data.getHqAnchor();
+            WarfrontStore ws = data.getWarfrontStore();
+            // Clear small open sky corridor above HQ so gunfire test has clean LOS
+            int gx = hq.x() + 8;
+            int gy = hq.y() + 18;
+            int gz = hq.z();
+            for (int x = gx - 4; x <= gx + 14; x++) {
+                for (int z = gz - 5; z <= gz + 5; z++) {
+                    ow.setBlock(new net.minecraft.core.BlockPos(x, gy - 1, z),
+                            net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 2);
+                    for (int y = gy; y <= gy + 3; y++) {
+                        ow.setBlock(new net.minecraft.core.BlockPos(x, y, z),
+                                net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+                    }
+                }
+            }
+            java.util.Set<String> before = new java.util.HashSet<>();
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) before.add(u.id);
+            WarfrontSquadAiService.spawnFriendlySquad(ow, data, List.of("rifleman", "rifleman"), gx, gy, gz, "hq", false);
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
+                if (!before.contains(u.id)) {
+                    if (r.dmgShooterId.isEmpty()) r.dmgShooterId = u.id;
+                    else if (r.dmgAllyId.isEmpty()) r.dmgAllyId = u.id;
+                }
+            }
+            before.clear();
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) before.add(u.id);
+            WarfrontSquadAiService.spawnEnemySquad(ow, data, List.of("rifleman"), gx + 8, gy, gz, "hq", "gunfire_test", false, false, false);
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
+                if (!before.contains(u.id)) r.dmgEnemyId = u.id;
+            }
+            WarfrontStore.SquadUnitRecord sRec = ws.getUnit(r.dmgShooterId);
+            WarfrontStore.SquadUnitRecord aRec = ws.getUnit(r.dmgAllyId);
+            WarfrontStore.SquadUnitRecord eRec = ws.getUnit(r.dmgEnemyId);
+            if (sRec != null) {
+                sRec.isBloodMoonUnit = true;
+                Entity se = WarfrontSquadAiService.findEntity(ow, sRec.entityUuid);
+                if (se != null) se.teleportTo(gx + 0.5, gy, gz + 0.5);
+            }
+            if (aRec != null) {
+                aRec.isBloodMoonUnit = true;
+                Entity ae = WarfrontSquadAiService.findEntity(ow, aRec.entityUuid);
+                if (ae != null) ae.teleportTo(gx + 0.5, gy, gz + 3.5);
+                if (ae instanceof net.minecraft.world.entity.LivingEntity le) r.dmgAllyStartHp = le.getHealth();
+            }
+            if (eRec != null) {
+                eRec.isBloodMoonUnit = true;
+                Entity ee = WarfrontSquadAiService.findEntity(ow, eRec.entityUuid);
+                if (ee != null) ee.teleportTo(gx + 8.5, gy, gz + 0.5);
+                if (ee instanceof net.minecraft.world.entity.LivingEntity le) r.dmgEnemyStartHp = le.getHealth();
+            }
+        } catch (Throwable t) {
+            r.check("easynpc_real_gunfire_damage", false, "setup err: " + t);
+        }
+    }
+
+    private static void fireGunfireTestVolley(ServerLevel ow, CampaignSavedData data, ActiveRun r) {
+        WarfrontStore ws = data.getWarfrontStore();
+        WarfrontStore.SquadUnitRecord sRec = ws.getUnit(r.dmgShooterId);
+        WarfrontStore.SquadUnitRecord aRec = ws.getUnit(r.dmgAllyId);
+        WarfrontStore.SquadUnitRecord eRec = ws.getUnit(r.dmgEnemyId);
+        Entity se = sRec != null ? WarfrontSquadAiService.findEntity(ow, sRec.entityUuid) : null;
+        Entity ae = aRec != null ? WarfrontSquadAiService.findEntity(ow, aRec.entityUuid) : null;
+        Entity ee = eRec != null ? WarfrontSquadAiService.findEntity(ow, eRec.entityUuid) : null;
+        if (se instanceof net.minecraft.world.entity.Mob sm) {
+            if (ee != null) {
+                com.starfall.bastion.companion.CompanionAiService.fireTaCZBulletFaction(
+                        ow, sm, ee, "tacz:m4a1", "tacz:556x45", 12.0f, 3.0f, 0.0f, 48.0, false, false, 0.0, 0.0f, true);
+            }
+            if (ae != null) {
+                com.starfall.bastion.companion.CompanionAiService.fireTaCZBulletFaction(
+                        ow, sm, ae, "tacz:m4a1", "tacz:556x45", 12.0f, 3.0f, 0.0f, 48.0, false, false, 0.0, 0.0f, true);
+            }
+        }
+    }
+
+    private static void finishGunfireTest(ServerLevel ow, CampaignSavedData data, ActiveRun r, boolean enemyHurt) {
+        WarfrontStore ws = data.getWarfrontStore();
+        WarfrontStore.SquadUnitRecord aRec = ws.getUnit(r.dmgAllyId);
+        float allyEndHp = r.dmgAllyStartHp;
+        if (aRec != null) {
+            Entity ae = WarfrontSquadAiService.findEntity(ow, aRec.entityUuid);
+            if (ae instanceof net.minecraft.world.entity.LivingEntity le) allyEndHp = le.getHealth();
+        }
+        WarfrontStore.SquadUnitRecord eRec = ws.getUnit(r.dmgEnemyId);
+        float enemyEndHp = 0.0f;
+        if (eRec != null) {
+            Entity ee = WarfrontSquadAiService.findEntity(ow, eRec.entityUuid);
+            if (ee instanceof net.minecraft.world.entity.LivingEntity le) enemyEndHp = le.getHealth();
+        }
+        boolean ffZero = Math.abs(allyEndHp - r.dmgAllyStartHp) < 0.1f;
+        r.check("easynpc_real_gunfire_damage", enemyHurt && ffZero,
+                String.format(Locale.ROOT, "enemyHp=%.1f->%.1f(virt=%s,alive=%s) allyHp=%.1f->%.1f ffZero=%s",
+                        r.dmgEnemyStartHp, enemyEndHp,
+                        eRec != null ? eRec.virtualized : "dead",
+                        eRec != null ? eRec.alive : "removed",
+                        r.dmgAllyStartHp, allyEndHp, ffZero));
+        // Clean up temporary sky platform & test entities
+        for (String id : List.of(r.dmgShooterId, r.dmgAllyId, r.dmgEnemyId)) {
+            WarfrontStore.SquadUnitRecord u = ws.getUnit(id);
+            if (u != null) {
+                WarfrontSquadAiService.discardUnitEntity(ow, ws, u);
+                ws.removeUnit(id);
+            }
+        }
+        SiteAnchor hq = data.getHqAnchor();
+        int gx = hq.x() + 8;
+        int gy = hq.y() + 18;
+        int gz = hq.z();
+        for (int x = gx - 4; x <= gx + 14; x++) {
+            for (int z = gz - 5; z <= gz + 5; z++) {
+                ow.setBlock(new net.minecraft.core.BlockPos(x, gy - 1, z),
+                        net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+            }
         }
     }
 

@@ -86,6 +86,7 @@ public final class CoreCampaignManager {
         MinecraftServer server = event.getServer();
         ServerLevel overworld = server.overworld();
         CampaignSavedData data = CampaignSavedData.get(overworld);
+        overworld.getGameRules().getRule(GameRules.RULE_NATURAL_REGENERATION).set(false, server);
         if (data.getPhase() == CampaignPhase.STAGING) {
             overworld.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, server);
             overworld.setDayTime(6000L);
@@ -164,12 +165,20 @@ public final class CoreCampaignManager {
         ServerLevel overworld = server.overworld();
         CampaignSavedData data = CampaignSavedData.get(overworld);
 
-        if (data.getPhase() == CampaignPhase.STAGING) {
+        // Global hunger removal & hardcore medical-only healing lock
+        if (hudTickCounter % 10 == 0) {
             for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
-                if (sp.getFoodData().needsFood()) {
+                if (sp.getFoodData().getFoodLevel() != 20) {
                     sp.getFoodData().setFoodLevel(20);
                 }
+                if (sp.getFoodData().getSaturationLevel() != 0.0f) {
+                    sp.getFoodData().setSaturation(0.0f);
+                }
+                sp.getFoodData().setExhaustion(0.0f);
             }
+        }
+        if (data.getPhase() == CampaignPhase.STAGING) {
+            // keep daylight frozen during staging
         } else if (data.getPhase() == CampaignPhase.READY) {
             overworld.setDayTime(0L);
         } else if (data.getPhase() == CampaignPhase.PAUSED) {
@@ -187,6 +196,9 @@ public final class CoreCampaignManager {
         hudTickCounter++;
         if (hudTickCounter >= 20) {
             hudTickCounter = 0;
+            if (overworld.getGameRules().getBoolean(GameRules.RULE_NATURAL_REGENERATION)) {
+                overworld.getGameRules().getRule(GameRules.RULE_NATURAL_REGENERATION).set(false, server);
+            }
             pushTextHud(server, data);
         }
     }
@@ -245,6 +257,7 @@ public final class CoreCampaignManager {
         BlockPos spawnPos = new BlockPos(hq.x(), hq.y() + 1, hq.z());
         overworld.setDefaultSpawnPos(spawnPos, 0.0f);
         overworld.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, server);
+        overworld.getGameRules().getRule(GameRules.RULE_NATURAL_REGENERATION).set(false, server);
         overworld.setDayTime(0L);
         int maxHp = StarfallConfig.get().core().coreMaxHp();
         data.setCoreHp(maxHp, maxHp);
@@ -333,6 +346,7 @@ public final class CoreCampaignManager {
         data.setPhase(CampaignPhase.ACTIVE);
         overworld.setDayTime(0L);
         overworld.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(true, server);
+        overworld.getGameRules().getRule(GameRules.RULE_NATURAL_REGENERATION).set(false, server);
 
         captureDawnSnapshot(server, data, 1, 0L);
         String msg = "§a[戰役啟動] §fDay 1 開始！已封存 Day 1 黎明快照，注意 20-TPS 防線部署與夜間防衛。";
@@ -386,6 +400,7 @@ public final class CoreCampaignManager {
         overworld.setDayTime(data.getPausedDayTime());
         data.setPhase(CampaignPhase.ACTIVE);
         overworld.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(true, server);
+        overworld.getGameRules().getRule(GameRules.RULE_NATURAL_REGENERATION).set(false, server);
         String msg = "§a[核心恢復] §f戰役時間恢復推進（Day " + data.getDayNumber() + "）。";
         broadcast(server, msg);
         return new ActionResult(true, msg);
@@ -473,6 +488,7 @@ public final class CoreCampaignManager {
         // Restore campaign clock, day number, core HP, and ledger
         overworld.setDayTime(snap.worldDayTime());
         overworld.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(true, server);
+        overworld.getGameRules().getRule(GameRules.RULE_NATURAL_REGENERATION).set(false, server);
         data.setDayNumber(snap.dayNumber());
         data.setPhase(CampaignPhase.ACTIVE);
         data.setCoreHp(snap.coreMaxHp(), snap.coreMaxHp());

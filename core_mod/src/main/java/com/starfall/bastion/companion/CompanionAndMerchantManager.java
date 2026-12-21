@@ -101,9 +101,15 @@ public final class CompanionAndMerchantManager {
             }
             rec.entityUuid = e.getUUID().toString();
             // Do NOT teleport synchronously inside EntityJoinLevelEvent (pass allowTeleport=false)
+            if (e instanceof net.minecraft.world.entity.Mob cMob) {
+                NpcCombatNormalizer.applyCombatSoldier(cMob);
+            }
             CompanionAiService.syncCompanionOwnerAndDawnState(ow, e, rec, false);
             CompanionAiService.assignAllyTeam(ow, e);
         } else if (BaseMerchantService.isMerchantEntity(e)) {
+            if (e instanceof net.minecraft.world.entity.Mob mMob) {
+                NpcCombatNormalizer.applyImmortalService(mMob);
+            }
             if (e.getTags().contains(BaseMerchantService.TAG_MERCHANT_SPAWNING)) {
                 CompanionAiService.assignAllyTeam(ow, e);
                 return;

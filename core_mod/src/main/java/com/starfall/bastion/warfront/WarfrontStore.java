@@ -63,6 +63,14 @@ public final class WarfrontStore {
         public boolean isHvtCommander = false;
         public boolean isGarrison = false;
         public float headingYaw = 0.0f;
+        public int slotIndex = 0;
+        public String ridingVehicleId = "";
+        public boolean isShuttleApc = false;
+        public boolean shuttleReturning = false;
+        public String originStopId = "";
+        public String patrolPeerOutpostId = "";
+        public boolean patrolReverse = false;
+        public int shuttleAgeTicks = 0;
         public boolean alive = true;
         public int createdDay = 1;
         public int mortarWarningTicks = 0;
@@ -105,6 +113,14 @@ public final class WarfrontStore {
             c.isHvtCommander = this.isHvtCommander;
             c.isGarrison = this.isGarrison;
             c.headingYaw = this.headingYaw;
+            c.slotIndex = this.slotIndex;
+            c.ridingVehicleId = this.ridingVehicleId != null ? this.ridingVehicleId : "";
+            c.isShuttleApc = this.isShuttleApc;
+            c.shuttleReturning = this.shuttleReturning;
+            c.originStopId = this.originStopId != null ? this.originStopId : "";
+            c.patrolPeerOutpostId = this.patrolPeerOutpostId != null ? this.patrolPeerOutpostId : "";
+            c.patrolReverse = this.patrolReverse;
+            c.shuttleAgeTicks = this.shuttleAgeTicks;
             c.alive = this.alive;
             c.createdDay = this.createdDay;
             c.mortarWarningTicks = this.mortarWarningTicks;
@@ -359,6 +375,22 @@ public final class WarfrontStore {
             if (vehicleOnly && !u.isVehicle) continue;
             if (!vehicleOnly && u.isVehicle) continue;
             n++;
+        }
+        return n;
+    }
+
+    public int countAliveSpearheadVehicles(Faction faction) {
+        int n = 0;
+        for (SquadUnitRecord u : units.values()) {
+            if (u.alive && u.faction == faction && u.isVehicle && !u.isShuttleApc) n++;
+        }
+        return n;
+    }
+
+    public int countAliveShuttleVehicles(Faction faction) {
+        int n = 0;
+        for (SquadUnitRecord u : units.values()) {
+            if (u.alive && u.faction == faction && u.isVehicle && u.isShuttleApc) n++;
         }
         return n;
     }

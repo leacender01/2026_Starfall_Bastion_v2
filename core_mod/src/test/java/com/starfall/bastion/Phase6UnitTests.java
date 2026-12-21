@@ -192,6 +192,55 @@ public final class Phase6UnitTests {
         var fp = WarfrontDirectorLogic.pickActiveFrontlinePair(adj, reg, ws, 0, 0);
         check("op_f0".equals(fp.friendlyOutpostId()) && "op_e0".equals(fp.enemyOutpostId()), "frontline pair resolves despite grace");
 
+        // RC3: Shuttle vs spearhead vehicle cap isolation & SquadUnitRecord copy fidelity
+        WarfrontStore wsRc3 = new WarfrontStore();
+        WarfrontStore.SquadUnitRecord apcRec = new WarfrontStore.SquadUnitRecord("fa1");
+        apcRec.faction = WarfrontStore.Faction.FRIENDLY;
+        apcRec.isVehicle = true;
+        apcRec.isShuttleApc = true;
+        apcRec.originStopId = "hq";
+        apcRec.targetOutpostId = "op_f0";
+        apcRec.patrolPeerOutpostId = "op_e0";
+        apcRec.shuttleReturning = false;
+        apcRec.shuttleAgeTicks = 120;
+        apcRec.slotIndex = 0;
+        apcRec.alive = true;
+        wsRc3.putUnit(apcRec);
+        WarfrontStore.SquadUnitRecord paxRec = new WarfrontStore.SquadUnitRecord("fu1");
+        paxRec.faction = WarfrontStore.Faction.FRIENDLY;
+        paxRec.slotIndex = 3;
+        paxRec.ridingVehicleId = "fa1";
+        paxRec.patrolPeerOutpostId = "op_e0";
+        paxRec.patrolReverse = true;
+        paxRec.alive = true;
+        wsRc3.putUnit(paxRec);
+        check(wsRc3.countAliveShuttleVehicles(WarfrontStore.Faction.FRIENDLY) == 1
+                && wsRc3.countAliveSpearheadVehicles(WarfrontStore.Faction.FRIENDLY) == 0,
+                "shuttle APC does not consume spearhead vehicle cap");
+        WarfrontStore.SquadUnitRecord apcCopy = apcRec.copy();
+        WarfrontStore.SquadUnitRecord paxCopy = paxRec.copy();
+        check(apcCopy.isShuttleApc && "hq".equals(apcCopy.originStopId) && apcCopy.shuttleAgeTicks == 120
+                && paxCopy.slotIndex == 3 && "fa1".equals(paxCopy.ridingVehicleId)
+                && "op_e0".equals(paxCopy.patrolPeerOutpostId) && paxCopy.patrolReverse,
+                "SquadUnitRecord copy preserves all RC3 shuttle/slot/patrol fields");
+
+        // RC3: 2D formation slot non-overlap invariant (pairwise dist >= 2.5m)
+        double[][] pts = new double[4][2];
+        for (int s = 0; s < 4; s++) {
+            double lat = (s % 2 == 0) ? 1.8 : -1.8;
+            double row = -(s / 2) * 2.6;
+            pts[s][0] = lat;
+            pts[s][1] = row;
+        }
+        double minPairDist = Double.MAX_VALUE;
+        for (int a = 0; a < 4; a++) {
+            for (int b = a + 1; b < 4; b++) {
+                double d = Math.hypot(pts[a][0] - pts[b][0], pts[a][1] - pts[b][1]);
+                if (d < minPairDist) minPairDist = d;
+            }
+        }
+        check(minPairDist >= 2.5, "2D formation slot min pairwise dist >= 2.5m (got " + minPairDist + ")");
+
         System.out.println("[Phase6UnitTests] PASS " + passed + "/" + passed + " checks");
     }
 

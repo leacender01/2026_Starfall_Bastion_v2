@@ -139,7 +139,7 @@ public record MerchantConfig(
                 new OfferDef("sandbag_pack", "戰地沙包 ×16", "superbwarfare:sandbag", 16, "", 0, "", "", "", 20L, 0, 0L, "team_split", 0, false),
                 new OfferDef("barbed_wire_pack", "防步兵鐵絲網 ×16", "superbwarfare:barbed_wire", 16, "", 0, "", "", "", 24L, 0, 0L, "team_split", 0, false),
                 new OfferDef("ammo_556_bulk", "5.56mm 彈藥箱 ×60", "tacz:ammo", 60, "", 0, "", "", "tacz:556x45", 32L, 0, 0L, "personal", 0, false),
-                new OfferDef("ration_pack", "野戰口糧罐頭 ×8", "starfall_bastion:ration_can", 8, "", 0, "", "", "", 18L, 0, 0L, "personal", 0, false),
+                new OfferDef("ration_pack", "戰地醫療口糧 ×8", "starfall_bastion:ration_can", 8, "", 0, "", "", "", 18L, 0, 0L, "personal", 0, false),
                 new OfferDef("nvg_goggles", "戰術雙目夜視儀", "starfall_bastion:nvg_goggles", 1, "", 0, "", "", "", 65L, 0, 0L, "personal", 0, false)
         )));
         ms.put("barracks_officer", new MerchantDef("barracks_officer", "兵營徵兵官", "barracks_quarters", List.of()));
