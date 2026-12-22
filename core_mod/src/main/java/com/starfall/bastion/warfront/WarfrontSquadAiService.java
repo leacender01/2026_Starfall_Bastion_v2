@@ -87,14 +87,14 @@ public final class WarfrontSquadAiService {
     public static final String TAG_HOSTILE = "starfall_hostile";
     public static final String TAG_ENEMY = "starfall_enemy";
     public static final String TAG_ENEMY_VEHICLE = "starfall_enemy_vehicle";
-    private static final int MAX_NAV_CALLS_PER_TICK = 4;
+    private static final int MAX_NAV_CALLS_PER_TICK = 6;
     private static final int MAX_TARGET_SCANS_PER_TICK = 8;
     private static final int MAX_FRIENDLY_SHUTTLES = 5;
     private static final int MAX_ENEMY_SHUTTLES = 5;
     private static final double SHUTTLE_DISMOUNT_DIST = 10.0;
     private static final double SHUTTLE_COMBAT_DISMOUNT_DIST = 22.0;
-    private static final double SHUTTLE_DROP_PROXIMITY_FOR_COMBAT = 65.0;
-    private static final int SHUTTLE_RETURN_MAX_TICKS = 2400;
+    private static final double SHUTTLE_DROP_PROXIMITY_FOR_COMBAT = 28.0;
+    private static final int SHUTTLE_RETURN_MAX_TICKS = 4800;
     private static final int SHUTTLE_OUTBOUND_MAX_TICKS = 9600;
     private static final long SHUTTLE_STALL_THRESHOLD_TICKS = 400L;
     private static final double SHUTTLE_PHYSICAL_SPEED = 0.45;
@@ -122,6 +122,7 @@ public final class WarfrontSquadAiService {
     private static final Map<String, Integer> UNIT_LAST_MAT_TICK = new HashMap<>();
     private static final Map<UUID, String> VEHICLE_UUID_TO_UNIT = new ConcurrentHashMap<>();
     private static final Map<String, Long> VEHICLE_LAST_STEP_TICK = new ConcurrentHashMap<>();
+    private static final Map<String, Long> LAST_VEHICLE_BASE_TICK = new ConcurrentHashMap<>();
     private static final Map<String, Double> VEHICLE_SPEED_MAP = new ConcurrentHashMap<>();
     private static final Map<String, Double> VEHICLE_LATERAL_OFFSET = new ConcurrentHashMap<>();
     private static final Set<String> VEHICLE_YIELDING_IDS = ConcurrentHashMap.newKeySet();
@@ -173,6 +174,7 @@ public final class WarfrontSquadAiService {
         UNIT_LAST_MAT_TICK.clear();
         VEHICLE_UUID_TO_UNIT.clear();
         VEHICLE_LAST_STEP_TICK.clear();
+        LAST_VEHICLE_BASE_TICK.clear();
         VEHICLE_SPEED_MAP.clear();
         VEHICLE_LATERAL_OFFSET.clear();
         VEHICLE_YIELDING_IDS.clear();
@@ -636,7 +638,11 @@ public final class WarfrontSquadAiService {
             acc.starfall$setWarfrontControlled(true);
         }
         if (veh instanceof VehicleEntity ve) {
-            ve.setHealth(Math.max(1.0f, Math.min(ve.getMaxHealth(), u.hp)));
+            float realMax = Math.max(20.0f, ve.getMaxHealth());
+            float ratio = u.maxHp > 0.0f ? Mth.clamp(u.hp / u.maxHp, 0.05f, 1.0f) : 1.0f;
+            u.maxHp = realMax;
+            u.hp = Math.max(1.0f, realMax * ratio);
+            ve.setHealth(u.hp);
         }
         try {
             if (!ow.addFreshEntity(veh)) return null;
@@ -1016,10 +1022,21 @@ public final class WarfrontSquadAiService {
         ws.removeUnit(apc.id);
     }
 
+    static void clearVehicleStepTickForTest(String unitId) {
+        if (unitId == null) return;
+        LAST_VEHICLE_BASE_TICK.remove(unitId);
+        VEHICLE_LAST_STEP_TICK.remove(unitId);
+    }
+
+    static long getLastVehicleBaseTick(String unitId) {
+        return unitId == null ? -1L : LAST_VEHICLE_BASE_TICK.getOrDefault(unitId, -1L);
+    }
+
     public static void cleanupUnitCaches(String unitId, String entityUuid) {
         if (unitId != null) {
             UNIT_LAST_MAT_TICK.remove(unitId);
             VEHICLE_LAST_STEP_TICK.remove(unitId);
+            LAST_VEHICLE_BASE_TICK.remove(unitId);
             VEHICLE_SPEED_MAP.remove(unitId);
             VEHICLE_LATERAL_OFFSET.remove(unitId);
             VEHICLE_YIELDING_IDS.remove(unitId);
@@ -1113,6 +1130,7 @@ public final class WarfrontSquadAiService {
         Long lastGt = VEHICLE_LAST_STEP_TICK.get(uid);
         if (lastGt != null && lastGt == gt) return;
         VEHICLE_LAST_STEP_TICK.put(uid, gt);
+        LAST_VEHICLE_BASE_TICK.put(uid, gt);
 
         if (veh instanceof VehicleEntity ve && ve.isWreck()) {
             WarfrontManager.handleWarfrontVehicleDestroyed(ve);
@@ -1224,8 +1242,7 @@ public final class WarfrontSquadAiService {
 
         // Unified bidirectional right-hand passing & same-direction car-following across ALL ground kinematic vehicles
         StructureRegistry reg = data.getStructureRegistry();
-        StructureRegistry.HqCompoundState hqs = reg.getHqState();
-        boolean inHq = hqs != null && u.x >= hqs.minX() && u.x <= hqs.maxX() && u.z >= hqs.minZ() && u.z <= hqs.maxZ();
+        boolean inHq = SupplyConvoyManager.isInsideHqBounds(reg, u.x, u.z);
         boolean selfNarrow = SupplyConvoyManager.isPointOnNarrowRoadSpan(reg, u.x, u.z);
         double distFromStart = Math.hypot(u.x - route.get(0)[0], u.z - route.get(0)[2]);
         double[] endWp = route.get(route.size() - 1);
@@ -1402,11 +1419,42 @@ public final class WarfrontSquadAiService {
         int simDist = srv.getPlayerList().getSimulationDistance();
         double effMatR = Math.max(80.0, Math.min(cfg.materializeRadius(), Math.max(1, simDist - 1) * 16.0));
         double effDematR = Math.max(cfg.dematerializeRadius(), effMatR + 24.0);
+        double vehDematR = Math.max(effDematR, Math.min(192.0, srv.getPlayerList().getViewDistance() * 16.0));
         double matR2 = effMatR * effMatR;
         double dematR2 = effDematR * effDematR;
+        double vehDematR2 = vehDematR * vehDematR;
         List<ServerPlayer> players = srv.getPlayerList().getPlayers();
+        boolean hasAlivePlayer = false;
+        for (ServerPlayer sp : players) {
+            if (sp.isAlive() && sp.level() == ow) {
+                hasAlivePlayer = true;
+                break;
+            }
+        }
 
         int listSize = list.size();
+        // Precompute per-unit player XZ distance squared and dismounted squad grouping for cohesive virtualization
+        double[] unitPlayerD2 = new double[listSize];
+        Map<String, List<Integer>> dismountedBySquad = new HashMap<>();
+        for (int i = 0; i < listSize; i++) {
+            WarfrontStore.SquadUnitRecord r = list.get(i);
+            double md2 = Double.MAX_VALUE;
+            if (r.alive) {
+                for (ServerPlayer sp : players) {
+                    if (!sp.isAlive() || sp.level() != ow) continue;
+                    double dx = sp.getX() - r.x;
+                    double dz = sp.getZ() - r.z;
+                    double d2 = dx * dx + dz * dz;
+                    if (d2 < md2) md2 = d2;
+                }
+                if (!r.isVehicle && (r.ridingVehicleId == null || r.ridingVehicleId.isBlank())
+                        && r.squadId != null && !r.squadId.isBlank()) {
+                    dismountedBySquad.computeIfAbsent(r.squadId, k -> new ArrayList<>(4)).add(i);
+                }
+            }
+            unitPlayerD2[i] = md2;
+        }
+
         for (int idx = 0; idx < listSize; idx++) {
             WarfrontStore.SquadUnitRecord u = list.get(idx);
             if (!u.alive) continue;
@@ -1423,14 +1471,40 @@ public final class WarfrontSquadAiService {
                     }
                 }
             }
+            // Non-ticking chunk (128m-152m dead ring) fallback: mirror SupplyConvoyManager and step
+            // materialized vehicles every server tick (20 TPS), NOT gated by AI slice stride!
+            if (!u.virtualized && u.isVehicle && LAST_VEHICLE_BASE_TICK.getOrDefault(u.id, -1L) != ow.getGameTime()) {
+                Entity vEnt = findEntity(ow, u.entityUuid);
+                if (vEnt != null && vEnt.isAlive()) {
+                    onWarfrontVehiclePreBaseTick(vEnt);
+                    if (!u.alive || !vEnt.isAlive()) continue;
+                    u.x = vEnt.getX();
+                    u.y = vEnt.getY();
+                    u.z = vEnt.getZ();
+                    if (vEnt instanceof VehicleEntity ve) {
+                        u.maxHp = Math.max(20.0f, ve.getMaxHealth());
+                        u.hp = ve.getHealth();
+                    }
+                }
+            }
             if ((idx % stride) != (tickCounter % stride)) continue;
 
-            // Compute distance to nearest player for virtualization gating
-            double minPlayerD2 = Double.MAX_VALUE;
-            for (ServerPlayer sp : players) {
-                if (!sp.isAlive() || sp.level() != ow) continue;
-                double d2 = (sp.getX() - u.x) * (sp.getX() - u.x) + (sp.getZ() - u.z) * (sp.getZ() - u.z);
-                if (d2 < minPlayerD2) minPlayerD2 = d2;
+            // Compute squad-cohesive distance to nearest player for virtualization gating (within 40m squad cohesion)
+            double minPlayerD2 = unitPlayerD2[idx];
+            if (!u.isVehicle && (u.ridingVehicleId == null || u.ridingVehicleId.isBlank())
+                    && u.squadId != null && !u.squadId.isBlank()) {
+                List<Integer> mates = dismountedBySquad.get(u.squadId);
+                if (mates != null && mates.size() > 1) {
+                    for (int mIdx : mates) {
+                        if (mIdx == idx) continue;
+                        WarfrontStore.SquadUnitRecord m = list.get(mIdx);
+                        double mdx = m.x - u.x;
+                        double mdz = m.z - u.z;
+                        if (mdx * mdx + mdz * mdz <= 40.0 * 40.0 && unitPlayerD2[mIdx] < minPlayerD2) {
+                            minPlayerD2 = unitPlayerD2[mIdx];
+                        }
+                    }
+                }
             }
             boolean keepLoaded = u.isContractTarget || u.isBloodMoonUnit || minPlayerD2 <= matR2;
             // Shuttle APC passenger sync & RTB recycle lifecycle
@@ -1438,8 +1512,19 @@ public final class WarfrontSquadAiService {
                 u.shuttleAgeTicks += stride;
                 if (u.shuttleReturning) {
                     Vec3 homePos = resolveObjectivePos(data, u);
-                    boolean homeReached = homePos != null && Math.hypot(homePos.x - u.x, homePos.z - u.z) <= 24.0;
-                    boolean outOfSight = minPlayerD2 > 140.0 * 140.0 && players.stream().anyMatch(p -> p.isAlive() && p.level() == ow);
+                    boolean homeReached = u.shuttleAgeTicks >= 80 && homePos != null && Math.hypot(homePos.x - u.x, homePos.z - u.z) <= 22.0;
+                    double minPlayer3dD2 = Double.MAX_VALUE;
+                    if (hasAlivePlayer) {
+                        for (ServerPlayer sp : players) {
+                            if (!sp.isAlive() || sp.level() != ow) continue;
+                            double dx = sp.getX() - u.x;
+                            double dy = sp.getY() - u.y;
+                            double dz = sp.getZ() - u.z;
+                            double d2 = dx * dx + dy * dy + dz * dz;
+                            if (d2 < minPlayer3dD2) minPlayer3dD2 = d2;
+                        }
+                    }
+                    boolean outOfSight = hasAlivePlayer && minPlayer3dD2 > 196.0 * 196.0;
                     if (homeReached || outOfSight || u.shuttleAgeTicks >= SHUTTLE_RETURN_MAX_TICKS) {
                         recycleShuttle(ow, ws, u);
                         data.setDirty();
@@ -1535,7 +1620,8 @@ public final class WarfrontSquadAiService {
                 }
             }
 
-            if (!u.virtualized && minPlayerD2 > dematR2 && !u.isContractTarget && !u.isBloodMoonUnit) {
+            double unitDematR2 = u.isVehicle ? vehDematR2 : dematR2;
+            if (!u.virtualized && minPlayerD2 > unitDematR2 && !u.isContractTarget && !u.isBloodMoonUnit) {
                 discardUnitEntity(ow, ws, u);
                 continue;
             }
@@ -1582,17 +1668,30 @@ public final class WarfrontSquadAiService {
                     WarfrontManager.handleWarfrontVehicleDestroyed(ve);
                     continue;
                 }
+                u.maxHp = Math.max(20.0f, ve.getMaxHealth());
                 u.hp = ve.getHealth();
             }
 
             if (u.isVehicle) {
+                if (LAST_VEHICLE_BASE_TICK.getOrDefault(u.id, -1L) != ow.getGameTime()) {
+                    onWarfrontVehiclePreBaseTick(ent);
+                    if (!u.alive || !ent.isAlive()) continue;
+                    u.x = ent.getX();
+                    u.y = ent.getY();
+                    u.z = ent.getZ();
+                }
                 if (u.isShuttleApc) {
                     updateShuttleDisplayName(ws, ent, u);
                 } else {
                     stepVehicleCombat(ow, data, ent, u);
                 }
             } else if (ent instanceof Mob mob) {
-                stepInfantryUnit(ow, data, mob, u, cfg, tickCounter, stride);
+                if (!ow.isPositionEntityTicking(mob.blockPosition())) {
+                    stepVirtualMovement(ow, data, u, stride);
+                    mob.moveTo(u.x, u.y, u.z, u.headingYaw, 0.0f);
+                } else {
+                    stepInfantryUnit(ow, data, mob, u, cfg, tickCounter, stride);
+                }
             }
         }
         NEXT_NAV_UNIT_BY_PARITY[currentSliceParity] = BEST_DEF_ID_BY_PARITY[currentSliceParity];
@@ -1686,7 +1785,7 @@ public final class WarfrontSquadAiService {
         for (WarfrontStore.OutpostWarState st : ws.allOutposts()) {
             if (st.owner != WarfrontStore.Faction.ENEMY) continue;
             StructureRegistry.StructureEntry op = reg.get(st.outpostId);
-            if (op == null) continue;
+            if (op == null || !op.materialized()) continue;
             double cx = (op.minX() + op.maxX()) * 0.5;
             double cz = (op.minZ() + op.maxZ()) * 0.5;
 
@@ -1784,7 +1883,7 @@ public final class WarfrontSquadAiService {
             spawned = spawnEnemySquad(ow, data, roles, ext[0], sy, ext[2], pair.friendlyOutpostId(), pair.enemyOutpostId(), false, false, false);
         }
         if (spawned > 0) {
-            ws.setDaytimeSkirmishCooldownTicks(1000); // 50s daytime cadence
+            ws.setDaytimeSkirmishCooldownTicks(1600); // 80s daytime cadence
             data.setDirty();
         }
     }
@@ -1888,7 +1987,7 @@ public final class WarfrontSquadAiService {
         List<WarfrontStore.SquadUnitRecord> friendlies = new ArrayList<>();
         List<WarfrontStore.SquadUnitRecord> enemies = new ArrayList<>();
         for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
-            if (!u.alive || !u.virtualized) continue;
+            if (!u.alive || !u.virtualized || u.isShuttleApc) continue;
             if (u.ridingVehicleId != null && !u.ridingVehicleId.isBlank()) continue;
             if (u.faction == WarfrontStore.Faction.FRIENDLY) friendlies.add(u);
             else enemies.add(u);
@@ -2068,6 +2167,9 @@ public final class WarfrontSquadAiService {
             WarfrontStore.SquadUnitRecord u, WarfrontConfig cfg, int tickCounter, int stride
     ) {
         boolean friendly = u.faction == WarfrontStore.Faction.FRIENDLY;
+        if (mob.isInWall()) {
+            recoverMobFromWall(ow, data, mob, u);
+        }
         double fogMult = WeatherAndBloodMoonService.getEffectiveDetectRangeMultiplier(ow, data, mob);
         double engageRange;
         double minPrefRange;
@@ -2152,18 +2254,22 @@ public final class WarfrontSquadAiService {
             double dist = Math.sqrt(mob.distanceToSqr(target));
             maybeAnnounceClash(ow.getServer(), ow, u.targetOutpostId, (int) Math.floor(mob.getX()), (int) Math.floor(mob.getZ()));
 
-            // Retreat / flank / reload micro-navigation (throttled)
+            // Retreat / flank / reload micro-navigation (throttled & clamped outside all outpost keepouts)
             if (u.reloadTicks > 0) {
                 double dx = target.getX() - mob.getX();
                 double dz = target.getZ() - mob.getZ();
                 double len = Math.max(0.1, Math.hypot(dx, dz));
                 double side = (u.slotIndex & 1) == 0 ? 1.0 : -1.0;
-                moveMobThrottled(ow, mob, u, mob.getX() + (-dz / len) * side * 2.5, mob.getY(), mob.getZ() + (dx / len) * side * 2.5, moveSpeed * 0.9, tickCounter, false);
+                double[] safe = clampCombatTargetOutsideOutposts(data,
+                        mob.getX() + (-dz / len) * side * 2.5, mob.getZ() + (dx / len) * side * 2.5);
+                moveMobThrottled(ow, mob, u, safe[0], mob.getY(), safe[1], moveSpeed * 0.9, tickCounter, false);
             } else if (u.hp < u.maxHp * 0.35f && !isAt && !"breacher".equals(u.roleId)) {
                 double dx = mob.getX() - target.getX();
                 double dz = mob.getZ() - target.getZ();
                 double len = Math.max(0.1, Math.hypot(dx, dz));
-                moveMobThrottled(ow, mob, u, mob.getX() + (dx / len) * 6.0, mob.getY(), mob.getZ() + (dz / len) * 6.0, moveSpeed * 1.15, tickCounter, false);
+                double[] safe = clampCombatTargetOutsideOutposts(data,
+                        mob.getX() + (dx / len) * 6.0, mob.getZ() + (dz / len) * 6.0);
+                moveMobThrottled(ow, mob, u, safe[0], mob.getY(), safe[1], moveSpeed * 1.15, tickCounter, false);
             } else if ("breacher".equals(u.roleId) && !friendly && dist <= 8.0 && u.auxCooldown <= 0) {
                 u.auxCooldown = 140;
                 WeatherAndBloodMoonService.applyControlledSiegeBlast(
@@ -2181,7 +2287,9 @@ public final class WarfrontSquadAiService {
                 double dx = mob.getX() - target.getX();
                 double dz = mob.getZ() - target.getZ();
                 double len = Math.max(0.1, Math.hypot(dx, dz));
-                moveMobThrottled(ow, mob, u, mob.getX() + (dx / len) * 7.0, mob.getY(), mob.getZ() + (dz / len) * 7.0, moveSpeed * 1.1, tickCounter, false);
+                double[] safe = clampCombatTargetOutsideOutposts(data,
+                        mob.getX() + (dx / len) * 7.0, mob.getZ() + (dz / len) * 7.0);
+                moveMobThrottled(ow, mob, u, safe[0], mob.getY(), safe[1], moveSpeed * 1.1, tickCounter, false);
             } else {
                 // Hold firing stance cleanly instead of circle-strafing around the target
                 mob.getNavigation().stop();
@@ -2211,9 +2319,9 @@ public final class WarfrontSquadAiService {
                 double dz = target.getZ() - mob.getZ();
                 double len = Math.max(0.1, Math.hypot(dx, dz));
                 double side = (u.slotIndex & 1) == 0 ? 1.0 : -1.0;
-                double pursueX = target.getX() + (-dz / len) * side * 2.5;
-                double pursueZ = target.getZ() + (dx / len) * side * 2.5;
-                moveMobThrottled(ow, mob, u, pursueX, target.getY(), pursueZ, moveSpeed * 1.05, tickCounter, false);
+                double[] safe = clampCombatTargetOutsideOutposts(data,
+                        target.getX() + (-dz / len) * side * 2.5, target.getZ() + (dx / len) * side * 2.5);
+                moveMobThrottled(ow, mob, u, safe[0], target.getY(), safe[1], moveSpeed * 1.05, tickCounter, false);
                 return;
             }
         }
@@ -2241,16 +2349,29 @@ public final class WarfrontSquadAiService {
         if (goal == null) return;
         List<double[]> route = getOrBuildSquadRoute(ow, data, u, goal);
         if (route.isEmpty()) {
-            // Keep existing navigation path moving smoothly while async rebuild runs; only steer directly if close
+            // Keep existing navigation path moving smoothly while async rebuild runs; step incrementally on walkable ground
             if (mob instanceof PathfinderMob pm && !pm.getNavigation().isDone()) {
                 return;
             }
             double directD2 = mob.distanceToSqr(goal.x, mob.getY(), goal.z);
-            if (directD2 <= 4.0 * 4.0 || directD2 > 20.0 * 20.0) {
+            if (directD2 <= 4.0 * 4.0) {
                 mob.getNavigation().stop();
                 return;
             }
-            moveMobThrottled(ow, mob, u, goal.x, goal.y, goal.z, moveSpeed, tickCounter, false);
+            if (directD2 > 20.0 * 20.0) {
+                int lastNav = UNIT_LAST_NAV_TICK.getOrDefault(u.id, -999);
+                if (tickCounter < lastNav || (tickCounter - lastNav) >= 30) {
+                    double d = Math.sqrt(directD2);
+                    double[] safe = clampCombatTargetOutsideOutposts(data,
+                            mob.getX() + ((goal.x - mob.getX()) / d) * 8.0,
+                            mob.getZ() + ((goal.z - mob.getZ()) / d) * 8.0);
+                    double sy = resolveWalkableGroundY(ow, Mth.floor(safe[0]), Mth.floor(safe[1]), Mth.floor(mob.getY()));
+                    moveMobThrottled(ow, mob, u, safe[0], sy, safe[1], moveSpeed, tickCounter, false);
+                }
+                return;
+            }
+            double sy = resolveWalkableGroundY(ow, Mth.floor(goal.x), Mth.floor(goal.z), Mth.floor(goal.y));
+            moveMobThrottled(ow, mob, u, goal.x, sy, goal.z, moveSpeed, tickCounter, false);
             return;
         }
         int prevWpIdx = Math.min(Math.max(0, UNIT_WP_IDX.getOrDefault(u.id, 0)), Math.max(0, route.size() - 1));
@@ -2285,14 +2406,14 @@ public final class WarfrontSquadAiService {
             }
             return;
         }
-        // Lookahead carrot (~22m ahead) so PathNavigation never hits isDone() and brakes mid-road!
-        int carrotIdx = Math.min(route.size() - 1, wpIdx + 2);
+        // Lookahead carrot (next waypoint ahead) snapped to walkable ground so PathNavigation moves smoothly
+        int carrotIdx = Math.min(route.size() - 1, wpIdx + 1);
         double[] wp = route.get(carrotIdx);
         double[] nextPt = (carrotIdx + 1 < route.size()) ? route.get(carrotIdx + 1) : wp;
         double[] formOff = computeFormationOffsetXZ(u.slotIndex, nextPt[0] - curWp[0], nextPt[2] - curWp[2]);
         double tx = wp[0] + formOff[0];
-        double ty = wp[1];
         double tz = wp[2] + formOff[1];
+        double ty = resolveWalkableGroundY(ow, Mth.floor(tx), Mth.floor(tz), Mth.floor(wp[1]));
         // Lightweight same-faction separation repulsion (1.65m) prevents stacking on tight chokepoints
         for (WarfrontStore.SquadUnitRecord other : data.getWarfrontStore().allUnits()) {
             if (!other.alive || other.faction != u.faction || other.isVehicle || other.id.equals(u.id)) continue;
@@ -2327,21 +2448,37 @@ public final class WarfrontSquadAiService {
                     navCallsThisTick++;
                     if (isReserved) NEXT_NAV_UNIT_BY_PARITY[currentSliceParity] = "";
                     UNIT_LAST_NAV_TICK.put(u.id, tickCounter);
-                    if (!pm.getNavigation().moveTo(tx, ty, tz, 1.15)) {
-                        pm.getMoveControl().setWantedPosition(tx, ty, tz, 1.0);
+                    double snapTy = resolveWalkableGroundY(ow, Mth.floor(tx), Mth.floor(tz), Mth.floor(ty));
+                    if (!pm.getNavigation().moveTo(tx, snapTy, tz, 1.15)) {
+                        double dx = tx - mob.getX();
+                        double dz = tz - mob.getZ();
+                        double d = Math.hypot(dx, dz);
+                        if (d > 0.1) {
+                            double step = Math.min(5.0, d);
+                            double fx = mob.getX() + (dx / d) * step;
+                            double fz = mob.getZ() + (dz / d) * step;
+                            double fy = resolveWalkableGroundY(ow, Mth.floor(fx), Mth.floor(fz), Mth.floor(mob.getY()));
+                            pm.getMoveControl().setWantedPosition(fx, fy, fz, 1.0);
+                        }
                     }
                 } else {
                     if (lastNav < BEST_DEF_TICK_BY_PARITY[currentSliceParity]) {
                         BEST_DEF_TICK_BY_PARITY[currentSliceParity] = lastNav;
                         BEST_DEF_ID_BY_PARITY[currentSliceParity] = u.id;
                     }
-                    if (navDone) {
-                        pm.getMoveControl().setWantedPosition(tx, ty, tz, 1.0);
-                    }
                 }
             } else {
                 UNIT_LAST_NAV_TICK.put(u.id, tickCounter);
-                mob.getMoveControl().setWantedPosition(tx, ty, tz, 1.0);
+                double dx = tx - mob.getX();
+                double dz = tz - mob.getZ();
+                double d = Math.hypot(dx, dz);
+                if (d > 0.1) {
+                    double step = Math.min(5.0, d);
+                    double fx = mob.getX() + (dx / d) * step;
+                    double fz = mob.getZ() + (dz / d) * step;
+                    double fy = resolveWalkableGroundY(ow, Mth.floor(fx), Mth.floor(fz), Mth.floor(mob.getY()));
+                    mob.getMoveControl().setWantedPosition(fx, fy, fz, 1.0);
+                }
             }
         }
         // Clean 80-tick real-stuck recovery (re-path cleanly — NEVER jerk with mob.setPos!)
@@ -2355,7 +2492,8 @@ public final class WarfrontSquadAiService {
                 if (mob instanceof PathfinderMob pm && navCallsThisTick < MAX_NAV_CALLS_PER_TICK) {
                     navCallsThisTick++;
                     pm.getNavigation().stop();
-                    pm.getNavigation().moveTo(tx, ty, tz, 1.15);
+                    double snapTy = resolveWalkableGroundY(ow, Mth.floor(tx), Mth.floor(tz), Mth.floor(ty));
+                    pm.getNavigation().moveTo(tx, snapTy, tz, 1.15);
                     UNIT_LAST_NAV_TICK.put(u.id, tickCounter);
                 }
                 UNIT_STUCK_SINCE_TICK.put(u.id, activeWarfrontTicks);
@@ -2423,39 +2561,109 @@ public final class WarfrontSquadAiService {
         return new double[]{cx + cos * r, cz + sin * r};
     }
 
+    private static double[] clampCombatTargetOutsideOutposts(CampaignSavedData data, double x, double z) {
+        if (data == null) return new double[]{x, z};
+        double cx = x;
+        double cz = z;
+        for (StructureRegistry.StructureEntry op : data.getStructureRegistry().all()) {
+            if (op.kind() != StructureRegistry.StructureKind.OUTPOST_FRIENDLY
+                    && op.kind() != StructureRegistry.StructureKind.OUTPOST_ENEMY) continue;
+            double ocx = (op.minX() + op.maxX()) * 0.5 + 0.5;
+            double ocz = (op.minZ() + op.maxZ()) * 0.5 + 0.5;
+            if (Math.hypot(cx - ocx, cz - ocz) < OUTPOST_RING_MIN_R) {
+                double[] clamped = clampToOutpostRing(cx, cz, ocx, ocz, OUTPOST_RING_MIN_R, 10000.0);
+                cx = clamped[0];
+                cz = clamped[1];
+            } else {
+                double[] pushed = pushOutsideOutpostKeepout(op, cx, cz, 1.5);
+                cx = pushed[0];
+                cz = pushed[1];
+            }
+        }
+        return new double[]{cx, cz};
+    }
+
+    private static void recoverMobFromWall(ServerLevel ow, CampaignSavedData data, Mob mob, WarfrontStore.SquadUnitRecord u) {
+        double[] safeXZ = clampCombatTargetOutsideOutposts(data, mob.getX(), mob.getZ());
+        boolean movedXZ = Math.hypot(safeXZ[0] - mob.getX(), safeXZ[1] - mob.getZ()) > 0.25;
+        double targetY;
+        if (movedXZ) {
+            targetY = resolveWalkableGroundY(ow, Mth.floor(safeXZ[0]), Mth.floor(safeXZ[1]), Mth.floor(mob.getY()));
+            mob.teleportTo(safeXZ[0], targetY, safeXZ[1]);
+        } else {
+            targetY = com.starfall.bastion.building.ChunkSectionBatchWriter.findSafeLiftY(ow, mob, Mth.floor(mob.getY()) + 1);
+            if (targetY <= mob.getY() + 0.05) {
+                targetY = resolveWalkableGroundY(ow, Mth.floor(safeXZ[0]), Mth.floor(safeXZ[1]), Mth.floor(mob.getY()));
+            }
+            mob.teleportTo(mob.getX(), targetY, mob.getZ());
+        }
+        mob.setDeltaMovement(Vec3.ZERO);
+        mob.fallDistance = 0.0f;
+        u.x = mob.getX();
+        u.y = mob.getY();
+        u.z = mob.getZ();
+    }
+
     private static List<double[]> getOrBuildSquadRoute(ServerLevel ow, CampaignSavedData data, WarfrontStore.SquadUnitRecord u, Vec3 goal) {
         SupplyConvoyManager.RoadGraphSnapshot snap = SupplyConvoyManager.getAvailableOrScheduleAsyncRoadGraphSnapshot(data);
-        String key = u.targetOutpostId + ":" + Mth.floor(goal.x / 8.0) + "," + Mth.floor(goal.z / 8.0);
+        boolean isPatrol = !u.isVehicle && !u.isGarrison && !u.isShuttleApc
+                && u.patrolPeerOutpostId != null && !u.patrolPeerOutpostId.isBlank()
+                && !u.patrolPeerOutpostId.equals(u.originStopId);
+        String activeTargetId = isPatrol
+                ? (u.patrolReverse ? u.originStopId : u.patrolPeerOutpostId)
+                : (u.targetOutpostId == null ? "" : u.targetOutpostId);
+        String key = u.squadId + ":" + activeTargetId + (isPatrol ? (u.patrolReverse ? ":rev" : ":fwd") : "");
+        Vec3 sharedGoal = resolveSquadSharedRouteGoal(data, u, activeTargetId, goal);
         CachedRoute cr = SQUAD_ROUTE_CACHE.get(u.squadId);
         if (snap == null || snap.rev() < 0) {
             if (cr != null && !cr.waypoints().isEmpty() && cr.targetKey().equals(key)) {
-                syncUnitRouteGen(u.id, cr.generation());
+                syncUnitRouteGen(u, cr.generation(), cr.waypoints());
                 return cr.waypoints();
             }
             return List.of();
         }
         int readyRev = snap.rev();
         if (cr != null && cr.targetKey().equals(key) && cr.roadRev() == readyRev && !cr.waypoints().isEmpty()) {
-            syncUnitRouteGen(u.id, cr.generation());
+            syncUnitRouteGen(u, cr.generation(), cr.waypoints());
             return cr.waypoints();
         }
         long nowMs = System.currentTimeMillis();
-        String memoKey = Mth.floor(u.x / 24.0) + "," + Mth.floor(u.z / 24.0) + "->" + key;
+        String memoKey = Mth.floor(u.x / 24.0) + "," + Mth.floor(u.z / 24.0) + "->" + activeTargetId + ":"
+                + Mth.floor(sharedGoal.x / 8.0) + "," + Mth.floor(sharedGoal.z / 8.0);
         CachedRoute memo = ROUTE_MEMO_CACHE.get(memoKey);
         if (memo != null && memo.roadRev() == readyRev && nowMs < memo.expiresAtMs()) {
             if (memo.waypoints().isEmpty()) {
                 return List.of();
             }
-            SQUAD_ROUTE_CACHE.put(u.squadId, memo);
-            syncUnitRouteGen(u.id, memo.generation());
-            return memo.waypoints();
+            CachedRoute squadEntry = new CachedRoute(memo.generation(), key, readyRev, memo.waypoints(), memo.expiresAtMs());
+            SQUAD_ROUTE_CACHE.put(u.squadId, squadEntry);
+            syncUnitRouteGen(u, squadEntry.generation(), squadEntry.waypoints());
+            return squadEntry.waypoints();
         }
-        scheduleAsyncRoute(data, snap, memoKey, key, u.x, u.y, u.z, goal.x, goal.y, goal.z);
+        scheduleAsyncRoute(data, snap, memoKey, key, u.x, u.y, u.z, sharedGoal.x, sharedGoal.y, sharedGoal.z);
         if (cr != null && !cr.waypoints().isEmpty() && cr.targetKey().equals(key) && cr.roadRev() == readyRev) {
-            syncUnitRouteGen(u.id, cr.generation());
+            syncUnitRouteGen(u, cr.generation(), cr.waypoints());
             return cr.waypoints();
         }
         return List.of();
+    }
+
+    private static Vec3 resolveSquadSharedRouteGoal(
+            CampaignSavedData data, WarfrontStore.SquadUnitRecord u, String activeTargetId, Vec3 fallbackGoal
+    ) {
+        if (activeTargetId != null && !activeTargetId.isBlank() && !"hq".equals(activeTargetId)) {
+            StructureRegistry.StructureEntry op = data.getStructureRegistry().get(activeTargetId);
+            if (op != null) {
+                double[] ref = resolveFixedReferenceXZ(data, op, u);
+                double cx = (op.minX() + op.maxX()) * 0.5 + 0.5;
+                double cz = (op.minZ() + op.maxZ()) * 0.5 + 0.5;
+                double[] pt = WarfrontDirectorLogic.resolveFixedOutpostApproachPoint(
+                        cx, op.originY() + 1.0, cz, ref[0], ref[1], true, 0, 0
+                );
+                return new Vec3(pt[0], pt[1], pt[2]);
+            }
+        }
+        return fallbackGoal;
     }
 
     private static List<double[]> getOrBuildUnitRoute(ServerLevel ow, CampaignSavedData data, WarfrontStore.SquadUnitRecord u, Vec3 goal) {
@@ -2464,14 +2672,14 @@ public final class WarfrontSquadAiService {
         CachedRoute cr = UNIT_ROUTE_CACHE.get(u.id);
         if (snap == null || snap.rev() < 0) {
             if (cr != null && !cr.waypoints().isEmpty() && cr.targetKey().equals(key)) {
-                syncUnitRouteGen(u.id, cr.generation());
+                syncUnitRouteGen(u, cr.generation(), cr.waypoints());
                 return cr.waypoints();
             }
             return List.of();
         }
         int readyRev = snap.rev();
         if (cr != null && cr.targetKey().equals(key) && cr.roadRev() == readyRev && !cr.waypoints().isEmpty()) {
-            syncUnitRouteGen(u.id, cr.generation());
+            syncUnitRouteGen(u, cr.generation(), cr.waypoints());
             return cr.waypoints();
         }
         long nowMs = System.currentTimeMillis();
@@ -2482,12 +2690,12 @@ public final class WarfrontSquadAiService {
                 return List.of();
             }
             UNIT_ROUTE_CACHE.put(u.id, memo);
-            syncUnitRouteGen(u.id, memo.generation());
+            syncUnitRouteGen(u, memo.generation(), memo.waypoints());
             return memo.waypoints();
         }
         scheduleAsyncRoute(data, snap, memoKey, key, u.x, u.y, u.z, goal.x, goal.y, goal.z);
         if (cr != null && !cr.waypoints().isEmpty() && cr.targetKey().equals(key) && cr.roadRev() == readyRev) {
-            syncUnitRouteGen(u.id, cr.generation());
+            syncUnitRouteGen(u, cr.generation(), cr.waypoints());
             return cr.waypoints();
         }
         return List.of();
@@ -2549,10 +2757,12 @@ public final class WarfrontSquadAiService {
         }
     }
 
-    private static void syncUnitRouteGen(String unitId, int gen) {
-        Integer prev = UNIT_ROUTE_GEN.put(unitId, gen);
+    private static void syncUnitRouteGen(WarfrontStore.SquadUnitRecord u, int gen, List<double[]> waypoints) {
+        if (u == null) return;
+        Integer prev = UNIT_ROUTE_GEN.put(u.id, gen);
         if (prev == null || prev != gen) {
-            UNIT_WP_IDX.put(unitId, 0);
+            int nextIdx = WarfrontDirectorLogic.projectNearestForwardWaypointIndex(waypoints, u.x, u.z);
+            UNIT_WP_IDX.put(u.id, nextIdx);
         }
     }
 
@@ -2650,7 +2860,7 @@ public final class WarfrontSquadAiService {
         }
         StructureRegistry.StructureEntry fOp = reg.get(pair.friendlyOutpostId());
         StructureRegistry.StructureEntry eOp = !pair.enemyOutpostId().isEmpty() ? reg.get(pair.enemyOutpostId()) : null;
-        if (fOp == null) {
+        if (fOp == null || fOp.kind() != StructureRegistry.StructureKind.OUTPOST_FRIENDLY) {
             cachedHoldOutpostGoal = null;
             return;
         }
@@ -2730,26 +2940,78 @@ public final class WarfrontSquadAiService {
         return candRec != null && candRec.isShuttleApc && candRec.shuttleReturning && countRidingPassengers(ws, candRec.id) == 0;
     }
 
-    private static double[] resolveOutpostPointForUnit(
+    private static double[] resolveFixedReferenceXZ(
             CampaignSavedData data, StructureRegistry.StructureEntry op, WarfrontStore.SquadUnitRecord u
     ) {
         double cx = (op.minX() + op.maxX()) * 0.5 + 0.5;
         double cz = (op.minZ() + op.maxZ()) * 0.5 + 0.5;
-        double baseR = 19.5 + (Math.floorMod(u.slotIndex, 3) * 0.75); // 19.5, 20.25, 21.0 (strictly in [18.5, 21.5])
-        int sqHash = u.squadId != null ? u.squadId.hashCode() : 0;
-        double dx = u.x - cx;
-        double dz = u.z - cz;
-        if (Math.hypot(dx, dz) > 8.0) {
-            // Distribute around the squad/unit's approach angle (snapped to 45-deg sectors for route cache stability)
-            double rawAng = Math.atan2(dz, dx);
-            double baseAng = Math.round(rawAng / (Math.PI / 4.0)) * (Math.PI / 4.0);
-            double spread = (Math.floorMod(sqHash, 5) - 2) * 0.22;
-            double ang = baseAng + spread;
-            return new double[]{cx + Math.cos(ang) * baseR, op.originY() + 1.0, cz + Math.sin(ang) * baseR};
+        if (data != null && u != null && u.originStopId != null && !u.originStopId.isBlank()
+                && !"hq".equals(u.originStopId) && !u.originStopId.equals(op.id())) {
+            StructureRegistry.StructureEntry origOp = data.getStructureRegistry().get(u.originStopId);
+            if (origOp != null) {
+                return new double[]{(origOp.minX() + origOp.maxX()) * 0.5 + 0.5, (origOp.minZ() + origOp.maxZ()) * 0.5 + 0.5};
+            }
         }
-        int slot16 = Math.floorMod(Math.floorMod(sqHash, 4) * 4 + (u.slotIndex & 3), 16);
-        double ang = (Math.PI * 2.0 * slot16) / 16.0;
-        return new double[]{cx + Math.cos(ang) * baseR, op.originY() + 1.0, cz + Math.sin(ang) * baseR};
+        SiteAnchor hq = data != null ? data.getHqAnchor() : null;
+        if (hq != null) {
+            return new double[]{hq.x() + 0.5, hq.z() + 0.5};
+        }
+        return new double[]{cx + 1.0, cz};
+    }
+
+    public static double[] resolveOutpostPointForUnit(
+            CampaignSavedData data, StructureRegistry.StructureEntry op, WarfrontStore.SquadUnitRecord u
+    ) {
+        double cx = (op.minX() + op.maxX()) * 0.5 + 0.5;
+        double cz = (op.minZ() + op.maxZ()) * 0.5 + 0.5;
+        double[] ref = resolveFixedReferenceXZ(data, op, u);
+        int sqHash = (u != null && u.squadId != null) ? u.squadId.hashCode() : 0;
+        int slotIdx = u != null ? u.slotIndex : 0;
+        boolean isVeh = u != null && u.isVehicle;
+        return WarfrontDirectorLogic.resolveFixedOutpostApproachPoint(
+                cx, op.originY() + 1.0, cz, ref[0], ref[1], isVeh, sqHash, slotIdx
+        );
+    }
+
+    /**
+     * Dynamically retargets all HOLD_OUTPOSTS friendly infantry, outbound shuttles, and their
+     * mounted passengers away from a lost outpost to the next surviving border friendly outpost (or HQ).
+     */
+    public static void onOutpostOwnershipChanged(
+            ServerLevel ow, CampaignSavedData data, String outpostId, WarfrontStore.Faction nextOwner
+    ) {
+        cachedHoldOutpostGoal = null;
+        if (data == null || outpostId == null || outpostId.isBlank()) return;
+        if (nextOwner != WarfrontStore.Faction.ENEMY) return;
+        WarfrontStore ws = data.getWarfrontStore();
+        if (ws.getFriendlyOrder() != WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS) return;
+        String nextTarget = resolveFriendlyOrderTargetId(data, ws);
+        if (outpostId.equals(nextTarget)) {
+            nextTarget = "hq";
+        }
+        boolean changed = false;
+        for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
+            if (!u.alive || u.faction != WarfrontStore.Faction.FRIENDLY) continue;
+            if (u.isShuttleApc && u.shuttleReturning) continue;
+            boolean targetLost = outpostId.equals(u.targetOutpostId);
+            boolean peerLost = outpostId.equals(u.patrolPeerOutpostId);
+            if (!targetLost && !peerLost) continue;
+            if (targetLost) {
+                u.targetOutpostId = nextTarget;
+            }
+            u.patrolPeerOutpostId = "";
+            u.patrolReverse = false;
+            UNIT_ROUTE_CACHE.remove(u.id);
+            UNIT_WP_IDX.remove(u.id);
+            UNIT_ROUTE_GEN.remove(u.id);
+            if (u.squadId != null && !u.squadId.isBlank()) {
+                SQUAD_ROUTE_CACHE.remove(u.squadId);
+            }
+            changed = true;
+        }
+        if (changed) {
+            data.setDirty();
+        }
     }
 
     private static void flipSquadPatrolLeg(WarfrontStore ws, String squadId) {
@@ -2778,7 +3040,14 @@ public final class WarfrontSquadAiService {
                 var adj = OutpostContestAndContractService.getCachedAdjacency(data);
                 var pair = WarfrontDirectorLogic.pickActiveFrontlinePair(adj, data.getStructureRegistry(), ws,
                         hq != null ? hq.x() : 0, hq != null ? hq.z() : 0);
-                yield !pair.friendlyOutpostId().isEmpty() ? pair.friendlyOutpostId() : "hq";
+                String candId = pair.friendlyOutpostId();
+                if (!candId.isEmpty()) {
+                    StructureRegistry.StructureEntry op = data.getStructureRegistry().get(candId);
+                    if (op != null && op.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY) {
+                        yield candId;
+                    }
+                }
+                yield "hq";
             }
             case DEFEND_HQ, RALLY -> "hq";
         };

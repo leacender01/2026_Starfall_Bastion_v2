@@ -396,15 +396,20 @@ public abstract class SuperbWarfareVehicleMixin implements ConvoyVehicleAccess {
     @Inject(method = "getEntityIndexOverride", at = @At("RETURN"), cancellable = true)
     private void starfall$convoyClientServerSeatOverride(CallbackInfoReturnable<Function<Entity, Integer>> cir) {
         if (this.starfall$isWarfrontControlled()) {
+            Function<Entity, Integer> existing = cir.getReturnValue();
             cir.setReturnValue(passenger -> {
                 if (passenger == null || passenger instanceof Player) return -1;
                 var tags = passenger.getTags();
-                if (tags != null) {
+                if (tags != null && !tags.isEmpty()) {
                     if (tags.contains("starfall_warfront_driver")) return 0;
                     if (tags.contains("starfall_wf_seat_1")) return 1;
                     if (tags.contains("starfall_wf_seat_2")) return 2;
                     if (tags.contains("starfall_wf_seat_3")) return 3;
                     if (tags.contains("starfall_wf_seat_4")) return 4;
+                }
+                if (passenger.level().isClientSide && existing != null) {
+                    Integer idx = existing.apply(passenger);
+                    if (idx != null && idx >= 0) return idx;
                 }
                 return -1;
             });

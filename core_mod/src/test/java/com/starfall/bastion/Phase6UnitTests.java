@@ -96,8 +96,9 @@ public final class Phase6UnitTests {
         var graceStep = WarfrontDirectorLogic.stepOutpostContest(enemyState, 0, 3, true, 200L, 20 * 30, cfg);
         check(graceStep.event() == WarfrontDirectorLogic.ContestEvent.NONE, "grace blocks enemy recapture");
 
-        // After grace, enemy recaptures after 25s
-        var lostStep = WarfrontDirectorLogic.stepOutpostContest(enemyState, 0, 3, true, enemyState.graceUntilGameTime + 20L, 20 * 26, cfg);
+        // After grace, enemy recaptures after enemyRecaptureSeconds (45s)
+        check(cfg.enemyRecaptureSeconds() == 45, "enemyRecaptureSeconds default is 45");
+        var lostStep = WarfrontDirectorLogic.stepOutpostContest(enemyState, 0, 3, true, enemyState.graceUntilGameTime + 20L, 20 * 46, cfg);
         check(lostStep.event() == WarfrontDirectorLogic.ContestEvent.LOST_TO_ENEMY, "enemy recaptures after grace");
         check(enemyState.owner == WarfrontStore.Faction.ENEMY, "owner flipped enemy");
 
@@ -261,6 +262,56 @@ public final class Phase6UnitTests {
         // Unit near final waypoint clamps cleanly at last index
         int endClamp = WarfrontDirectorLogic.advanceWaypointIndexLookahead(wpRoute, 3, 0.5, 39.5, 5.0);
         check(endClamp == 4, "lookahead clamps at final waypoint index (got " + endClamp + ")");
+
+        // RC5: Fixed outpost approach anchor (zero sector ping-pong), forward waypoint projection,
+        //      trailing start-node trim, and HQ polygon point-in-polygon check.
+        double[] vehA = WarfrontDirectorLogic.resolveFixedOutpostApproachPoint(100.5, 65.0, 100.5, 0.5, 0.5, true, 123, 0);
+        double vehR = Math.hypot(vehA[0] - 100.5, vehA[2] - 100.5);
+        check(Math.abs(vehR - 20.5) < 1e-4, "vehicle fixed approach anchor r==20.5m (got " + vehR + ")");
+        double baseAng = Math.atan2(0.5 - 100.5, 0.5 - 100.5);
+        for (int sq = 0; sq < 5; sq++) {
+            for (int slot = 0; slot < 4; slot++) {
+                double[] inf = WarfrontDirectorLogic.resolveFixedOutpostApproachPoint(100.5, 65.0, 100.5, 0.5, 0.5, false, sq, slot);
+                double r = Math.hypot(inf[0] - 100.5, inf[2] - 100.5);
+                double ang = Math.atan2(inf[2] - 100.5, inf[0] - 100.5);
+                double diff = Math.abs(Math.atan2(Math.sin(ang - baseAng), Math.cos(ang - baseAng)));
+                check(r >= 18.999 && r <= 21.501, "infantry fixed approach r in [19.0,21.5] (got " + r + ")");
+                check(diff <= Math.toRadians(28.0) + 1e-6, "infantry spread within +-28 deg (got " + Math.toDegrees(diff) + ")");
+            }
+        }
+
+        // Forward projection selects segment ahead of unit instead of rewinding to 0
+        int projMid = WarfrontDirectorLogic.projectNearestForwardWaypointIndex(wpRoute, 0.5, 24.0);
+        check(projMid == 3, "forward projection at z=24 selects wp 3 (got " + projMid + ")");
+        int projStart = WarfrontDirectorLogic.projectNearestForwardWaypointIndex(wpRoute, 0.0, -5.0);
+        check(projStart == 0, "forward projection before start selects wp 0 (got " + projStart + ")");
+
+        // Trailing waypoint trim removes/projects w0 lying behind start relative to w1
+        List<double[]> trimList = new java.util.ArrayList<>(List.of(
+                new double[]{0.0, 64.0, 0.0},
+                new double[]{0.0, 64.0, 20.0},
+                new double[]{0.0, 64.0, 40.0}
+        ));
+        WarfrontDirectorLogic.trimLeadingBackwardWaypoint(trimList, 0.0, 8.0);
+        check(trimList.get(0)[2] >= 7.99, "trimLeadingBackwardWaypoint projects behind-start w0 forward (got " + trimList.get(0)[2] + ")");
+        List<double[]> trimDrop = new java.util.ArrayList<>(List.of(
+                new double[]{0.0, 64.0, 0.0},
+                new double[]{0.0, 64.0, 20.0},
+                new double[]{0.0, 64.0, 40.0}
+        ));
+        WarfrontDirectorLogic.trimLeadingBackwardWaypoint(trimDrop, 0.0, 19.0);
+        check(trimDrop.size() == 2 && Math.abs(trimDrop.get(0)[2] - 20.0) < 1e-4, "trimLeadingBackwardWaypoint drops w0 when t>=0.9");
+
+        // Polygon HQ hull excludes exterior AABB corners
+        List<int[]> octagon = List.of(
+                new int[]{-60, -100}, new int[]{60, -100},
+                new int[]{100, -60}, new int[]{100, 60},
+                new int[]{60, 100}, new int[]{-60, 100},
+                new int[]{-100, 60}, new int[]{-100, -60}
+        );
+        check(WarfrontDirectorLogic.pointInPolygonXZ(0.0, 0.0, octagon), "octagon contains center");
+        check(!WarfrontDirectorLogic.pointInPolygonXZ(95.0, 95.0, octagon), "octagon rejects exterior AABB corner (95,95)");
+        check(WarfrontDirectorLogic.pointInPolygonXZ(50.0, 50.0, octagon), "octagon contains interior (50,50)");
 
         System.out.println("[Phase6UnitTests] PASS " + passed + "/" + passed + " checks");
     }

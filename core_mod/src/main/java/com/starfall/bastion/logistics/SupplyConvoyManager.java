@@ -753,8 +753,8 @@ public final class SupplyConvoyManager {
         Set<Long> dynHqBlocks = getActiveHqBlockedCells(m.convoyId);
 
         StructureRegistry.HqCompoundState hqs = reg.getHqState();
-        boolean startInHq = startingInsideHq || (hqs != null && fromX >= hqs.minX() && fromX <= hqs.maxX() && fromZ >= hqs.minZ() && fromZ <= hqs.maxZ());
-        boolean endInHq = hqs != null && toX >= hqs.minX() && toX <= hqs.maxX() && toZ >= hqs.minZ() && toZ <= hqs.maxZ();
+        boolean startInHq = startingInsideHq || isInsideHqBounds(reg, fromX, fromZ);
+        boolean endInHq = isInsideHqBounds(reg, toX, toZ);
 
         if (startInHq && endInHq) {
             double goalY = data.getLogisticsStore().getHq().dockBayY;
@@ -1626,6 +1626,7 @@ public final class SupplyConvoyManager {
         if (out.isEmpty()) {
             return Math.hypot(toX - fromX, toZ - fromZ) <= 1.5 ? List.of(new double[]{toX, toY, toZ}) : List.of();
         }
+        com.starfall.bastion.warfront.WarfrontDirectorLogic.trimLeadingBackwardWaypoint(out, fromX, fromZ);
         return out;
     }
 
@@ -2815,6 +2816,9 @@ public final class SupplyConvoyManager {
         BlockState deepslateBrick = Blocks.DEEPSLATE_BRICKS.defaultBlockState();
         BlockState grass = Blocks.GRASS_BLOCK.defaultBlockState();
         BlockState air = Blocks.AIR.defaultBlockState();
+        boolean anySolidPlaced = false;
+        int dMinX = Integer.MAX_VALUE, dMinY = Integer.MAX_VALUE, dMinZ = Integer.MAX_VALUE;
+        int dMaxX = Integer.MIN_VALUE, dMaxY = Integer.MIN_VALUE, dMaxZ = Integer.MIN_VALUE;
 
         for (int x = cx - rCeil; x <= cx + rCeil; x++) {
             for (int z = cz - rCeil; z <= cz + rCeil; z++) {
@@ -2835,6 +2839,10 @@ public final class SupplyConvoyManager {
                         } else {
                             ow.setBlock(topPos, rim ? stoneBrick : deckMain, 3);
                         }
+                        anySolidPlaced = true;
+                        if (x < dMinX) dMinX = x; if (x > dMaxX) dMaxX = x;
+                        if (surfY < dMinY) dMinY = surfY; if (surfY > dMaxY) dMaxY = surfY;
+                        if (z < dMinZ) dMinZ = z; if (z > dMaxZ) dMaxZ = z;
                     }
                     int floorLimit = Math.max(minWY, surfY - 24);
                     for (int fy = surfY - 1; fy >= floorLimit; fy--) {
@@ -2842,6 +2850,10 @@ public final class SupplyConvoyManager {
                         BlockState fs = ow.getBlockState(fp);
                         if (fs.isAir() || fs.canBeReplaced() || fs.liquid()) {
                             ow.setBlock(fp, (dist >= ringOuterR - 1.0 && fy <= surfY - 3) ? deepslateBrick : stoneBrick, 3);
+                            anySolidPlaced = true;
+                            if (x < dMinX) dMinX = x; if (x > dMaxX) dMaxX = x;
+                            if (fy < dMinY) dMinY = fy; if (fy > dMaxY) dMaxY = fy;
+                            if (z < dMinZ) dMinZ = z; if (z > dMaxZ) dMaxZ = z;
                         } else {
                             break;
                         }
@@ -2872,11 +2884,19 @@ public final class SupplyConvoyManager {
                                 BlockPos fp = new BlockPos(x, fy, z);
                                 if (!isRoadSurfaceBlock(ow.getBlockState(fp))) {
                                     ow.setBlock(fp, stoneBrick, 3);
+                                    anySolidPlaced = true;
+                                    if (x < dMinX) dMinX = x; if (x > dMaxX) dMaxX = x;
+                                    if (fy < dMinY) dMinY = fy; if (fy > dMaxY) dMaxY = fy;
+                                    if (z < dMinZ) dMinZ = z; if (z > dMaxZ) dMaxZ = z;
                                 }
                             }
                             BlockPos tp = new BlockPos(x, downY, z);
                             if (!isRoadSurfaceBlock(ow.getBlockState(tp))) {
                                 ow.setBlock(tp, step == 1 ? stoneBrick : grass, 3);
+                                anySolidPlaced = true;
+                                if (x < dMinX) dMinX = x; if (x > dMaxX) dMaxX = x;
+                                if (downY < dMinY) dMinY = downY; if (downY > dMaxY) dMaxY = downY;
+                                if (z < dMinZ) dMinZ = z; if (z > dMaxZ) dMaxZ = z;
                             }
                         }
                     } else if (hmSurf > upY + 1) {
@@ -2886,6 +2906,10 @@ public final class SupplyConvoyManager {
                             BlockPos tp = new BlockPos(x, upY, z);
                             if (!isRoadSurfaceBlock(ow.getBlockState(tp))) {
                                 ow.setBlock(tp, grass, 3);
+                                anySolidPlaced = true;
+                                if (x < dMinX) dMinX = x; if (x > dMaxX) dMaxX = x;
+                                if (upY < dMinY) dMinY = upY; if (upY > dMaxY) dMaxY = upY;
+                                if (z < dMinZ) dMinZ = z; if (z > dMaxZ) dMaxZ = z;
                             }
                         }
                         for (int cy = Math.max(minCY, upY + 1); cy <= Math.min(ow.getMaxBuildHeight() - 4, hmSurf + 3); cy++) {
@@ -2901,6 +2925,9 @@ public final class SupplyConvoyManager {
                     }
                 }
             }
+        }
+        if (anySolidPlaced) {
+            com.starfall.bastion.building.ChunkSectionBatchWriter.liftBuriedEntitiesInBox(ow, dMinX, dMinY, dMinZ, dMaxX, dMaxY, dMaxZ);
         }
     }
 
@@ -2926,6 +2953,9 @@ public final class SupplyConvoyManager {
         int minZ = Math.min(bz - 2, pz - 1);
         int maxZ = Math.max(bz + 2, pz + 1);
         int floorLimit = Math.max(StarfallConfig.get().buildings().minCutY() + 1, surfY - 24);
+        boolean anyTerraceSolid = false;
+        int tMinX = Integer.MAX_VALUE, tMinY = Integer.MAX_VALUE, tMinZ = Integer.MAX_VALUE;
+        int tMaxX = Integer.MIN_VALUE, tMaxY = Integer.MIN_VALUE, tMaxZ = Integer.MIN_VALUE;
 
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
@@ -2942,6 +2972,10 @@ public final class SupplyConvoyManager {
                     top = deckMain;
                 }
                 ow.setBlock(new BlockPos(x, surfY, z), top, 3);
+                anyTerraceSolid = true;
+                if (x < tMinX) tMinX = x; if (x > tMaxX) tMaxX = x;
+                if (surfY < tMinY) tMinY = surfY; if (surfY > tMaxY) tMaxY = surfY;
+                if (z < tMinZ) tMinZ = z; if (z > tMaxZ) tMaxZ = z;
 
                 // Clear grass, snow, low curbs, lanterns, and leaves above terrace deck (never remove crates)
                 for (int cy = surfY + 1; cy <= surfY + 3; cy++) {
@@ -2989,6 +3023,10 @@ public final class SupplyConvoyManager {
                     if (Math.abs(x - px) <= 1 && Math.abs(z - pz) <= 1) continue;
                     if (ow.getChunkSource().getChunkNow(x >> 4, z >> 4) == null) continue;
                     ow.setBlock(new BlockPos(x, surfY, z), deckMain, 3);
+                    anyTerraceSolid = true;
+                    if (x < tMinX) tMinX = x; if (x > tMaxX) tMaxX = x;
+                    if (surfY < tMinY) tMinY = surfY; if (surfY > tMaxY) tMaxY = surfY;
+                    if (z < tMinZ) tMinZ = z; if (z > tMaxZ) tMaxZ = z;
                     for (int cy = surfY + 1; cy <= surfY + 3; cy++) {
                         BlockPos cp = new BlockPos(x, cy, z);
                         BlockState cs = ow.getBlockState(cp);
@@ -3009,6 +3047,9 @@ public final class SupplyConvoyManager {
                     }
                 }
             }
+        }
+        if (anyTerraceSolid) {
+            com.starfall.bastion.building.ChunkSectionBatchWriter.liftBuriedEntitiesInBox(ow, tMinX, tMinY, tMinZ, tMaxX, tMaxY, tMaxZ);
         }
     }
 
@@ -3402,9 +3443,15 @@ public final class SupplyConvoyManager {
         return new double[]{m.x, m.y, m.z, m.headingYaw};
     }
 
-    private static boolean isInsideHqBounds(StructureRegistry reg, double x, double z) {
+    public static boolean isInsideHqBounds(StructureRegistry reg, double x, double z) {
         StructureRegistry.HqCompoundState hqs = reg != null ? reg.getHqState() : null;
-        return hqs != null && x >= hqs.minX() && x <= hqs.maxX() && z >= hqs.minZ() && z <= hqs.maxZ();
+        if (hqs == null) return false;
+        if (x < hqs.minX() || x > hqs.maxX() || z < hqs.minZ() || z > hqs.maxZ()) return false;
+        List<int[]> hull = hqs.hullVertices();
+        if (hull != null && hull.size() >= 3) {
+            return com.starfall.bastion.warfront.WarfrontDirectorLogic.pointInPolygonXZ(x, z, hull);
+        }
+        return true;
     }
 
     private static Entity resolveEntity(ServerLevel ow, String uuidStr) {

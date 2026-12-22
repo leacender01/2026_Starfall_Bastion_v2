@@ -348,6 +348,19 @@ public final class CoreCampaignManager {
         overworld.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(true, server);
         overworld.getGameRules().getRule(GameRules.RULE_NATURAL_REGENERATION).set(false, server);
 
+        com.starfall.bastion.warfront.WarfrontStore ws = data.getWarfrontStore();
+        ws.setFriendlyWaveCooldownTicks(40);
+        ws.setDaytimeSkirmishCooldownTicks(3600);
+        ws.setNightSurgeCooldownTicks(1200);
+        com.starfall.bastion.warfront.OutpostContestAndContractService.syncOutpostsFromRegistry(data);
+        long graceUntil = overworld.getGameTime() + 3600L;
+        for (com.starfall.bastion.warfront.WarfrontStore.OutpostWarState st : ws.allOutposts()) {
+            if (st.owner == com.starfall.bastion.warfront.WarfrontStore.Faction.FRIENDLY) {
+                st.graceUntilGameTime = Math.max(st.graceUntilGameTime, graceUntil);
+            }
+        }
+        data.setDirty();
+
         captureDawnSnapshot(server, data, 1, 0L);
         String msg = "§a[戰役啟動] §fDay 1 開始！已封存 Day 1 黎明快照，注意 20-TPS 防線部署與夜間防衛。";
         broadcast(server, msg);

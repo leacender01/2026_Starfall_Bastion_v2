@@ -508,7 +508,13 @@ public final class WarfrontManager {
         double sx = stage[0];
         double sy = stage[1];
         double sz = stage[2];
-        String goal = (targetOutpostId != null && !targetOutpostId.isBlank()) ? targetOutpostId : ws.getAssaultTargetOutpostId();
+        String goal = (targetOutpostId != null && !targetOutpostId.isBlank()) ? targetOutpostId : "";
+        if (goal.isBlank() && ws.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS) {
+            goal = WarfrontSquadAiService.resolveFriendlyOrderTargetId(data, ws);
+        }
+        if (goal == null || goal.isBlank()) {
+            goal = ws.getAssaultTargetOutpostId();
+        }
         if (goal == null || goal.isBlank()) goal = "hq";
 
         String vehId = null;

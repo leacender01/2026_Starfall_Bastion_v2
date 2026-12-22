@@ -750,4 +750,126 @@ public final class WarfrontDirectorLogic {
         }
         return wpIdx;
     }
+
+    /**
+     * Computes a deterministic outpost exterior approach anchor strictly from a fixed reference
+     * origin (never live moving unit coordinates) to eliminate 45-degree sector ping-pong.
+     * - Vehicles always share the single fixed anchor at r=20.5m along the approach bearing.
+     * - Dismounted infantry spread deterministically within +/-28 deg around that bearing at r in [19.0, 21.5].
+     */
+    public static double[] resolveFixedOutpostApproachPoint(
+            double cx,
+            double cy,
+            double cz,
+            double refX,
+            double refZ,
+            boolean isVehicle,
+            int squadHash,
+            int slotIndex
+    ) {
+        double dx = refX - cx;
+        double dz = refZ - cz;
+        if (Math.hypot(dx, dz) < 1e-3) {
+            dx = 1.0;
+            dz = 0.0;
+        }
+        double baseAng = Math.atan2(dz, dx);
+        if (isVehicle) {
+            return new double[]{cx + Math.cos(baseAng) * 20.5, cy, cz + Math.sin(baseAng) * 20.5};
+        }
+        double maxSpread = Math.toRadians(28.0);
+        int sqOff = Math.floorMod(squadHash, 5) - 2; // [-2..2]
+        double slotOff = ((slotIndex & 3) - 1.5) * 0.16; // [-0.24..0.24] rad
+        double angOff = Math.max(-maxSpread, Math.min(maxSpread, sqOff * 0.10 + slotOff));
+        double ang = baseAng + angOff;
+        double baseR = 19.0 + (Math.floorMod(slotIndex, 4) * (2.5 / 3.0)); // [19.0..21.5]
+        return new double[]{cx + Math.cos(ang) * baseR, cy, cz + Math.sin(ang) * baseR};
+    }
+
+    /**
+     * Projects (ux, uz) onto a polyline and returns the nearest forward waypoint index
+     * so route cache refreshes never rewind units back to waypoint 0.
+     */
+    public static int projectNearestForwardWaypointIndex(
+            List<double[]> waypoints,
+            double ux,
+            double uz
+    ) {
+        if (waypoints == null || waypoints.size() <= 1) return 0;
+        int bestSeg = 0;
+        double bestT = 0.0;
+        double bestD2 = Double.MAX_VALUE;
+        for (int i = 0; i < waypoints.size() - 1; i++) {
+            double[] a = waypoints.get(i);
+            double[] b = waypoints.get(i + 1);
+            double sx = b[0] - a[0];
+            double sz = b[2] - a[2];
+            double len2 = sx * sx + sz * sz;
+            double t = len2 > 1e-6 ? ((ux - a[0]) * sx + (uz - a[2]) * sz) / len2 : 0.0;
+            t = Math.max(0.0, Math.min(1.0, t));
+            double px = a[0] + t * sx;
+            double pz = a[2] + t * sz;
+            double d2 = (ux - px) * (ux - px) + (uz - pz) * (uz - pz);
+            if (d2 < bestD2) {
+                bestD2 = d2;
+                bestSeg = i;
+                bestT = t;
+            }
+        }
+        if (bestSeg == 0 && bestT < 0.05) {
+            return 0;
+        }
+        return Math.min(waypoints.size() - 1, bestSeg + 1);
+    }
+
+    /**
+     * Point-in-polygon check in XZ plane for curved HQ compound hulls (after AABB quick-reject).
+     */
+    public static boolean pointInPolygonXZ(double x, double z, List<int[]> poly) {
+        if (poly == null || poly.size() < 3) return false;
+        boolean inside = false;
+        int n = poly.size();
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            int[] pi = poly.get(i);
+            int[] pj = poly.get(j);
+            if (pi == null || pj == null || pi.length < 2 || pj.length < 2) continue;
+            double xi = pi[0], zi = pi[1];
+            double xj = pj[0], zj = pj[1];
+            boolean intersect = ((zi > z) != (zj > z))
+                    && (x < (xj - xi) * (z - zi) / ((zj - zi) + (zj == zi ? 1e-12 : 0.0)) + xi);
+            if (intersect) inside = !inside;
+        }
+        return inside;
+    }
+
+    /**
+     * Trims or orthogonally projects a leading waypoint when the snapped start node lies behind
+     * (fromX, fromZ) relative to w1 so mid-segment replans never U-turn backward.
+     */
+    public static void trimLeadingBackwardWaypoint(List<double[]> waypoints, double fromX, double fromZ) {
+        if (waypoints == null || waypoints.size() < 2) return;
+        double[] w0 = waypoints.get(0);
+        double[] w1 = waypoints.get(1);
+        double d0 = Math.hypot(w0[0] - fromX, w0[2] - fromZ);
+        double dot = (w0[0] - fromX) * (w1[0] - w0[0]) + (w0[2] - fromZ) * (w1[2] - w0[2]);
+        if (dot < 0.0 && d0 < 52.0) {
+            double sx = w1[0] - w0[0];
+            double sz = w1[2] - w0[2];
+            double sLen2 = sx * sx + sz * sz;
+            if (sLen2 > 1e-4) {
+                double t = Math.max(0.0, Math.min(1.0, ((fromX - w0[0]) * sx + (fromZ - w0[2]) * sz) / sLen2));
+                if (t >= 0.90) {
+                    waypoints.remove(0);
+                } else {
+                    waypoints.set(0, new double[]{
+                            w0[0] + t * sx,
+                            w0[1] + t * (w1[1] - w0[1]),
+                            w0[2] + t * sz
+                    });
+                }
+            } else {
+                waypoints.remove(0);
+            }
+        }
+    }
 }

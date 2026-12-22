@@ -1,10 +1,14 @@
 package com.starfall.bastion.building;
 
+import com.atsuishio.superbwarfare.entity.vehicle.base.VehicleEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -16,6 +20,7 @@ import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -88,6 +93,13 @@ public final class ChunkSectionBatchWriter {
         int cachedCz = Integer.MIN_VALUE;
         LevelChunk cachedChunk = null;
         BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
+        boolean anySolidWritten = false;
+        int dMinX = Integer.MAX_VALUE;
+        int dMinY = Integer.MAX_VALUE;
+        int dMinZ = Integer.MAX_VALUE;
+        int dMaxX = Integer.MIN_VALUE;
+        int dMaxY = Integer.MIN_VALUE;
+        int dMaxZ = Integer.MIN_VALUE;
 
         for (int i = startIdx; i < endIdx; i++) {
             if (written >= maxWrites) {
@@ -158,6 +170,15 @@ public final class ChunkSectionBatchWriter {
 
             written++;
             mpos.set(x, y, z);
+            if (!state.isAir() && state.blocksMotion()) {
+                anySolidWritten = true;
+                if (x < dMinX) dMinX = x;
+                if (y < dMinY) dMinY = y;
+                if (z < dMinZ) dMinZ = z;
+                if (x > dMaxX) dMaxX = x;
+                if (y > dMaxY) dMaxY = y;
+                if (z > dMaxZ) dMaxZ = z;
+            }
             if (state.hasBlockEntity()) {
                 level.setBlock(mpos, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
                 if (deadlineNanos != Long.MAX_VALUE) {
@@ -194,7 +215,57 @@ public final class ChunkSectionBatchWriter {
                 }
             }
         }
+        if (written > 0 && anySolidWritten) {
+            liftBuriedEntitiesInBox(level, dMinX, dMinY, dMinZ, dMaxX, dMaxY, dMaxZ);
+        }
         return processed;
+    }
+
+    /**
+     * Scans a single merged dirty AABB once per batch and lifts any living entity or vehicle
+     * that overlaps newly placed solid blocks up to safe open headroom.
+     */
+    public static int liftBuriedEntitiesInBox(
+            ServerLevel level, int minX, int minY, int minZ, int maxX, int maxY, int maxZ
+    ) {
+        if (level == null || minX > maxX || minY > maxY || minZ > maxZ) return 0;
+        AABB box = new AABB(minX, minY, minZ, maxX + 1.0, maxY + 1.0, maxZ + 1.0).inflate(1.0, 2.0, 1.0);
+        List<Entity> hits = level.getEntities((Entity) null, box,
+                e -> e.isAlive() && (e instanceof LivingEntity || e instanceof VehicleEntity));
+        int lifted = 0;
+        for (Entity e : hits) {
+            if (e.isPassenger() || e.noPhysics) continue;
+            if (!level.noCollision(e) || e.isInWall()) {
+                double safeY = findSafeLiftY(level, e, maxY + 1);
+                if (safeY > e.getY() + 0.05) {
+                    e.teleportTo(e.getX(), safeY, e.getZ());
+                    e.setDeltaMovement(0.0, 0.0, 0.0);
+                    e.fallDistance = 0.0f;
+                    lifted++;
+                }
+            }
+        }
+        return lifted;
+    }
+
+    /**
+     * Finds the lowest collision-free Y at (e.getX(), y, e.getZ()) starting from max(floor(e.getY()), minBuild)
+     * up to max(e.getY() + 24, hintTopY + 16).
+     */
+    public static double findSafeLiftY(ServerLevel level, Entity e, int hintTopY) {
+        if (level == null || e == null) return 0.0;
+        double startY = Math.max(e.getY(), level.getMinBuildHeight());
+        int fromY = Mth.floor(startY);
+        int toY = Math.min(level.getMaxBuildHeight() - 2, Math.max(fromY + 24, hintTopY + 16));
+        AABB curBox = e.getBoundingBox();
+        double baseY = e.getY();
+        for (int y = fromY; y <= toY; y++) {
+            double dy = y - baseY;
+            if (level.noCollision(e, curBox.move(0.0, dy, 0.0))) {
+                return y;
+            }
+        }
+        return Math.max(baseY, Math.min(level.getMaxBuildHeight() - 2, hintTopY));
     }
 
     private static BlockState getLoadedState(ServerLevel level, int x, int y, int z) {

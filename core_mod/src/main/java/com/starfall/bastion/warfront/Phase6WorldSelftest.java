@@ -80,6 +80,10 @@ public final class Phase6WorldSelftest {
         float sbEnemyStartHp = 0.0f;
         float sbFriendlyStartHp = 0.0f;
         int sbGx = 0, sbGy = 0, sbGz = 0;
+        boolean warmupChecked = false;
+        int warmupSkirmishCd = 0;
+        int warmupFriendlyOpCount = 0;
+        int warmupGraceOkCount = 0;
 
         ActiveRun(CommandSourceStack src, String stage, TerrainMode mode) {
             this.src = src;
@@ -153,6 +157,20 @@ public final class Phase6WorldSelftest {
                 BuildingEngineManager.getScheduler().drainAllImmediate(ow, data, StarfallConfig.get().buildings());
                 if (data.getPhase() == CampaignPhase.READY) {
                     CoreCampaignManager.startCampaign(srv);
+                    WarfrontStore wStart = data.getWarfrontStore();
+                    long nowStart = ow.getGameTime();
+                    r.warmupChecked = true;
+                    r.warmupSkirmishCd = wStart.getDaytimeSkirmishCooldownTicks();
+                    int fOps = 0;
+                    int fGrace = 0;
+                    for (WarfrontStore.OutpostWarState st : wStart.allOutposts()) {
+                        if (st.owner == WarfrontStore.Faction.FRIENDLY) {
+                            fOps++;
+                            if (st.graceUntilGameTime > nowStart) fGrace++;
+                        }
+                    }
+                    r.warmupFriendlyOpCount = fOps;
+                    r.warmupGraceOkCount = fGrace;
                 }
                 ow.setDayTime(2000L);
                 r.step = 2;
@@ -800,6 +818,278 @@ public final class Phase6WorldSelftest {
             }
         } catch (Throwable t) {
             r.check("high4_contest_circle_vs_aabb_corner", false, t.toString());
+        }
+
+        // 13. RC5: Campaign start warmup (delayed enemy skirmish >= 3600t + starting friendly outpost grace)
+        try {
+            boolean warmupOk = r.warmupChecked && r.warmupSkirmishCd >= 3600
+                    && r.warmupFriendlyOpCount > 0 && r.warmupGraceOkCount == r.warmupFriendlyOpCount;
+            r.check("rc5_startup_warmup_and_grace", warmupOk,
+                    String.format(Locale.ROOT, "checked=%s skirmishCd=%d friendlyOps=%d graced=%d",
+                            r.warmupChecked, r.warmupSkirmishCd, r.warmupFriendlyOpCount, r.warmupGraceOkCount));
+        } catch (Throwable t) {
+            r.check("rc5_startup_warmup_and_grace", false, t.toString());
+        }
+
+        // 14. RC5: Real physical fcp:fmtv (73 HP) shuttle survives 20 consecutive ticks with real maxHp synced,
+        //     shuttleReturning=false, all 4 passengers mounted, and physical entity alive!
+        try {
+            SiteAnchor hq = data.getHqAnchor();
+            WarfrontStore ws = data.getWarfrontStore();
+            StructureRegistry reg = data.getStructureRegistry();
+            String tmpOpId = "rc5_probe_fmtv_op";
+            int tx = hq.x() + 600;
+            int ty = hq.y();
+            int tz = hq.z();
+            StructureRegistry.StructureEntry tmpOp = new StructureRegistry.StructureEntry(
+                    tmpOpId, StructureRegistry.StructureKind.OUTPOST_FRIENDLY, "outposts/friendly_universal_t2",
+                    "", 2, 2, tx - 17, ty - 1, tz - 17, 0, tx - 17, ty - 1, tz - 17, tx + 17, ty + 12, tz + 17,
+                    tx - 17, tz - 17, tx + 17, tz + 17,
+                    StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED, 10, 10, true, 1, List.of(), 0
+            );
+            reg.register(tmpOp);
+            String apcId = null;
+            List<WarfrontStore.SquadUnitRecord> pax = new ArrayList<>();
+            try {
+                String vehType = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.containsKey(
+                        net.minecraft.resources.ResourceLocation.parse("fcp:fmtv"))
+                        ? "fcp:fmtv" : WarfrontSquadAiService.pickFriendlyShuttleEntityId(0);
+                double[] shStage = SupplyConvoyManager.resolveSafeHqRoadStaging(data,
+                        reg.findBySlot("barracks_quarters"), hq.x() + 8.0, hq.y() + 1.0, hq.z() + 8.0, false);
+                apcId = WarfrontSquadAiService.spawnShuttleWithSquad(ow, data, WarfrontStore.Faction.FRIENDLY,
+                        vehType, List.of("rifleman", "heavy", "medic", "at"),
+                        shStage[0], shStage[1], shStage[2], "hq", tmpOpId, "", true);
+                WarfrontStore.SquadUnitRecord apc = apcId != null ? ws.getUnit(apcId) : null;
+                if (apc != null) {
+                    for (WarfrontStore.SquadUnitRecord u : ws.allUnitsSnapshot()) {
+                        if (u.squadId.equals(apc.squadId) && !u.isVehicle) pax.add(u);
+                    }
+                    for (int k = 0; k < 20; k++) {
+                        WarfrontSquadAiService.tick(srv, ow, data, 500 + k, false);
+                    }
+                }
+                Entity ent = apc != null ? WarfrontSquadAiService.findEntity(ow, apc.entityUuid) : null;
+                float veMax = (ent instanceof com.atsuishio.superbwarfare.entity.vehicle.base.VehicleEntity ve) ? ve.getMaxHealth() : -1.0f;
+                int mountedCount = 0;
+                if (apc != null) {
+                    for (WarfrontStore.SquadUnitRecord p : pax) {
+                        if (p.alive && apc.id.equals(p.ridingVehicleId)) mountedCount++;
+                    }
+                }
+                boolean hpSynced = apc != null && veMax > 0.0f && Math.abs(apc.maxHp - veMax) < 0.05f;
+                boolean ok = apc != null && ent != null && hpSynced && !apc.shuttleReturning && mountedCount == 4;
+                r.check("rc5_fmtv_maxhp_sync_and_retention", ok,
+                        String.format(Locale.ROOT, "veh=%s maxHp=%.1f veMax=%.1f hp=%.1f ret=%s mounted=%d entAlive=%s",
+                                apc != null ? apc.entityType : "null",
+                                apc != null ? apc.maxHp : -1.0f,
+                                veMax,
+                                apc != null ? apc.hp : -1.0f,
+                                apc != null ? apc.shuttleReturning : "null",
+                                mountedCount,
+                                ent != null));
+
+                // Verify dead-ring vehicle fallback executes on an off-stride tick (20 TPS, not 1/stride)
+                boolean offStrideOk = false;
+                long recordedBt = -1L;
+                int apcIdx = -1;
+                int stride = Math.max(1, StarfallConfig.get().warfront().aiTickSliceStride());
+                if (apc != null && ent != null && stride > 1) {
+                    List<WarfrontStore.SquadUnitRecord> snap = ws.allUnitsSnapshot();
+                    for (int si = 0; si < snap.size(); si++) {
+                        if (apc.id.equals(snap.get(si).id)) {
+                            apcIdx = si;
+                            break;
+                        }
+                    }
+                    if (apcIdx >= 0) {
+                        int offTick = apcIdx + 1;
+                        if ((apcIdx % stride) == (offTick % stride)) offTick++;
+                        WarfrontSquadAiService.clearVehicleStepTickForTest(apc.id);
+                        WarfrontSquadAiService.tick(srv, ow, data, offTick, false);
+                        recordedBt = WarfrontSquadAiService.getLastVehicleBaseTick(apc.id);
+                        offStrideOk = (recordedBt == ow.getGameTime());
+                    }
+                } else if (apc != null && ent != null && stride == 1) {
+                    offStrideOk = true;
+                    recordedBt = WarfrontSquadAiService.getLastVehicleBaseTick(apc.id);
+                }
+                r.check("rc5_dead_ring_vehicle_offstride", offStrideOk,
+                        String.format(Locale.ROOT, "stride=%d idx=%d lastBt=%d gameTime=%d",
+                                stride, apcIdx, recordedBt, ow.getGameTime()));
+            } finally {
+                if (apcId != null) {
+                    WarfrontStore.SquadUnitRecord apc = ws.getUnit(apcId);
+                    if (apc != null) {
+                        WarfrontSquadAiService.discardUnitEntity(ow, ws, apc);
+                        ws.removeUnit(apc.id);
+                    }
+                }
+                for (WarfrontStore.SquadUnitRecord p : pax) {
+                    WarfrontSquadAiService.discardUnitEntity(ow, ws, p);
+                    ws.removeUnit(p.id);
+                }
+                reg.remove(tmpOpId);
+            }
+        } catch (Throwable t) {
+            r.check("rc5_fmtv_maxhp_sync_and_retention", false, t.toString());
+        }
+
+        // 15. RC5: Fixed outpost approach anchor stability + polygon HQ isInsideHqBounds
+        try {
+            StructureRegistry reg = data.getStructureRegistry();
+            SiteAnchor hq = data.getHqAnchor();
+            String tmpOpId = "rc5_anchor_op";
+            int tx = hq.x() + 200;
+            int tz = hq.z() + 200;
+            StructureRegistry.StructureEntry tmpOp = new StructureRegistry.StructureEntry(
+                    tmpOpId, StructureRegistry.StructureKind.OUTPOST_FRIENDLY, "outposts/friendly_universal_t1",
+                    "", 1, 1, tx - 24, hq.y() - 1, tz - 24, 0, tx - 24, hq.y() - 1, tz - 24, tx + 24, hq.y() + 12, tz + 24,
+                    tx - 24, tz - 24, tx + 24, tz + 24,
+                    StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED, 10, 10, true, 1, List.of(), 0
+            );
+            reg.register(tmpOp);
+            try {
+                WarfrontStore.SquadUnitRecord u = new WarfrontStore.SquadUnitRecord("rc5_u");
+                u.squadId = "rc5_sq";
+                u.originStopId = "hq";
+                u.slotIndex = 1;
+                u.x = tx + 50.0; u.z = tz + 5.0;
+                double[] p1 = WarfrontSquadAiService.resolveOutpostPointForUnit(data, tmpOp, u);
+                u.x = tx - 50.0; u.z = tz - 45.0;
+                double[] p2 = WarfrontSquadAiService.resolveOutpostPointForUnit(data, tmpOp, u);
+                boolean stableAnchor = Math.hypot(p1[0] - p2[0], p1[2] - p2[2]) < 1e-6;
+
+                StructureRegistry.HqCompoundState origHq = reg.getHqState();
+                boolean polyOk = true;
+                try {
+                    List<int[]> oct = List.of(
+                            new int[]{-60, -100}, new int[]{60, -100},
+                            new int[]{100, -60}, new int[]{100, 60},
+                            new int[]{60, 100}, new int[]{-60, 100},
+                            new int[]{-100, 60}, new int[]{-100, -60}
+                    );
+                    reg.setHqState(new StructureRegistry.HqCompoundState(
+                            0, 64, 0, "plains", 64, -100, -100, 100, 100, true, true, 100, 100, oct));
+                    polyOk = SupplyConvoyManager.isInsideHqBounds(reg, 0.0, 0.0)
+                            && !SupplyConvoyManager.isInsideHqBounds(reg, 95.0, 95.0);
+                } finally {
+                    reg.setHqState(origHq);
+                }
+                r.check("rc5_fixed_anchor_and_polygon_hq", stableAnchor && polyOk,
+                        String.format(Locale.ROOT, "stableAnchor=%s polyOk=%s", stableAnchor, polyOk));
+            } finally {
+                reg.remove(tmpOpId);
+            }
+        } catch (Throwable t) {
+            r.check("rc5_fixed_anchor_and_polygon_hq", false, t.toString());
+        }
+
+        // 16. RC5: ChunkSectionBatchWriter.applyBatch lifts a buried Mob out of newly placed solid blocks
+        try {
+            SiteAnchor hq = data.getHqAnchor();
+            int bx = hq.x() + 18;
+            int by = hq.y() + 28;
+            int bz = hq.z() + 18;
+            net.minecraft.world.entity.npc.Villager v = net.minecraft.world.entity.EntityType.VILLAGER.create(ow);
+            if (v == null) {
+                r.check("rc5_batch_writer_lift_buried_mob", false, "failed to create villager");
+            } else {
+                try {
+                    ow.setBlock(new BlockPos(bx, by - 1, bz), Blocks.STONE.defaultBlockState(), 2);
+                    ow.setBlock(new BlockPos(bx, by, bz), Blocks.AIR.defaultBlockState(), 2);
+                    ow.setBlock(new BlockPos(bx, by + 1, bz), Blocks.AIR.defaultBlockState(), 2);
+                    ow.setBlock(new BlockPos(bx, by + 2, bz), Blocks.AIR.defaultBlockState(), 2);
+                    v.moveTo(bx + 0.5, by, bz + 0.5, 0.0f, 0.0f);
+                    ow.addFreshEntity(v);
+                    List<com.starfall.bastion.building.ChunkSectionBatchWriter.BlockEdit> edits = List.of(
+                            new com.starfall.bastion.building.ChunkSectionBatchWriter.BlockEdit(bx, by, bz, Blocks.STONE.defaultBlockState()),
+                            new com.starfall.bastion.building.ChunkSectionBatchWriter.BlockEdit(bx, by + 1, bz, Blocks.STONE.defaultBlockState())
+                    );
+                    com.starfall.bastion.building.ChunkSectionBatchWriter.applyBatch(
+                            ow, edits, 0, edits.size(), Long.MAX_VALUE, StarfallConfig.get().buildings());
+                    boolean liftedOk = !v.isInWall() && v.getY() >= by + 1.9;
+                    // Also confirm noPhysics (spectator) entities are NOT popped out by liftBuriedEntitiesInBox
+                    v.moveTo(bx + 0.5, by, bz + 0.5, 0.0f, 0.0f);
+                    v.noPhysics = true;
+                    com.starfall.bastion.building.ChunkSectionBatchWriter.liftBuriedEntitiesInBox(
+                            ow, bx, by, bz, bx, by + 1, bz);
+                    boolean noPhysUnmoved = Math.abs(v.getY() - by) < 0.05;
+                    v.noPhysics = false;
+                    r.check("rc5_batch_writer_lift_buried_mob", liftedOk && noPhysUnmoved,
+                            String.format(Locale.ROOT, "liftedOk=%s noPhysUnmoved=%s specY=%.2f by=%d",
+                                    liftedOk, noPhysUnmoved, v.getY(), by));
+                } finally {
+                    v.discard();
+                    ow.setBlock(new BlockPos(bx, by - 1, bz), Blocks.AIR.defaultBlockState(), 2);
+                    ow.setBlock(new BlockPos(bx, by, bz), Blocks.AIR.defaultBlockState(), 2);
+                    ow.setBlock(new BlockPos(bx, by + 1, bz), Blocks.AIR.defaultBlockState(), 2);
+                }
+            }
+        } catch (Throwable t) {
+            r.check("rc5_batch_writer_lift_buried_mob", false, t.toString());
+        }
+
+        // 17. RC5: Lost outpost dynamically retargets HOLD_OUTPOSTS friendly squads & outbound shuttles
+        try {
+            WarfrontStore ws = data.getWarfrontStore();
+            StructureRegistry reg = data.getStructureRegistry();
+            SiteAnchor hq = data.getHqAnchor();
+            String tmpLost = "rc5_retarget_lost";
+            StructureRegistry.StructureEntry lostEntry = new StructureRegistry.StructureEntry(
+                    tmpLost, StructureRegistry.StructureKind.OUTPOST_FRIENDLY, "outposts/friendly_universal_t1",
+                    "", 1, 1, hq.x() + 180, hq.y() - 1, hq.z() - 24, 0, hq.x() + 180, hq.y() - 1, hq.z() - 24,
+                    hq.x() + 228, hq.y() + 12, hq.z() + 24, hq.x() + 180, hq.z() - 24, hq.x() + 228, hq.z() + 24,
+                    StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED, 10, 10, true, 1, List.of(), 0
+            );
+            reg.register(lostEntry);
+            WarfrontStore.OutpostWarState lostState = new WarfrontStore.OutpostWarState(tmpLost, WarfrontStore.Faction.FRIENDLY, 1, 40);
+            ws.putOutpost(lostState);
+            WarfrontStore.FriendlyGlobalOrder prevOrder = ws.getFriendlyOrder();
+            ws.setFriendlyOrder(WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS);
+
+            WarfrontStore.SquadUnitRecord shuttle = new WarfrontStore.SquadUnitRecord("rc5_rt_apc");
+            shuttle.alive = true; shuttle.virtualized = true; shuttle.faction = WarfrontStore.Faction.FRIENDLY;
+            shuttle.isVehicle = true; shuttle.isShuttleApc = true; shuttle.shuttleReturning = false;
+            shuttle.targetOutpostId = tmpLost; shuttle.squadId = "rc5_rt_sq";
+            ws.putUnit(shuttle);
+
+            WarfrontStore.SquadUnitRecord rider = new WarfrontStore.SquadUnitRecord("rc5_rt_rider");
+            rider.alive = true; rider.virtualized = true; rider.faction = WarfrontStore.Faction.FRIENDLY;
+            rider.ridingVehicleId = shuttle.id; rider.targetOutpostId = tmpLost; rider.squadId = "rc5_rt_sq";
+            ws.putUnit(rider);
+
+            WarfrontStore.SquadUnitRecord inf = new WarfrontStore.SquadUnitRecord("rc5_rt_inf");
+            inf.alive = true; inf.virtualized = true; inf.faction = WarfrontStore.Faction.FRIENDLY;
+            inf.targetOutpostId = tmpLost; inf.squadId = "rc5_rt_inf_sq";
+            ws.putUnit(inf);
+
+            WarfrontStore.SquadUnitRecord peerPatrol = new WarfrontStore.SquadUnitRecord("rc5_rt_peer");
+            peerPatrol.alive = true; peerPatrol.virtualized = true; peerPatrol.faction = WarfrontStore.Faction.FRIENDLY;
+            peerPatrol.targetOutpostId = "hq"; peerPatrol.patrolPeerOutpostId = tmpLost; peerPatrol.patrolReverse = true;
+            peerPatrol.squadId = "rc5_rt_peer_sq";
+            ws.putUnit(peerPatrol);
+
+            try {
+                OutpostContestAndContractService.flipOutpostOwnership(srv, ow, data, lostState, WarfrontStore.Faction.ENEMY);
+                boolean ok = !tmpLost.equals(shuttle.targetOutpostId)
+                        && !tmpLost.equals(rider.targetOutpostId)
+                        && !tmpLost.equals(inf.targetOutpostId)
+                        && peerPatrol.patrolPeerOutpostId.isEmpty()
+                        && !peerPatrol.patrolReverse;
+                r.check("rc5_lost_outpost_retargets_outbound_units", ok,
+                        String.format(Locale.ROOT, "shuttle=%s rider=%s inf=%s peer='%s'",
+                                shuttle.targetOutpostId, rider.targetOutpostId, inf.targetOutpostId, peerPatrol.patrolPeerOutpostId));
+            } finally {
+                ws.removeUnit(shuttle.id);
+                ws.removeUnit(rider.id);
+                ws.removeUnit(inf.id);
+                ws.removeUnit(peerPatrol.id);
+                ws.removeOutpost(tmpLost);
+                reg.remove(tmpLost);
+                ws.setFriendlyOrder(prevOrder);
+            }
+        } catch (Throwable t) {
+            r.check("rc5_lost_outpost_retargets_outbound_units", false, t.toString());
         }
     }
 

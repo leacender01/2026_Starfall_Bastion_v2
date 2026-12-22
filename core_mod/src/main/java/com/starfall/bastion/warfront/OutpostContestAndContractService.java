@@ -132,15 +132,25 @@ public final class OutpostContestAndContractService {
                     playerNear = true;
                 }
             }
+            double rad2 = rad * rad;
+            java.util.Set<String> countedIds = new java.util.HashSet<>();
             BlockPos centerBp = BlockPos.containing(cx, cy, cz);
-            if (ow.isLoaded(centerBp)) {
+            boolean centerLoaded = ow.isLoaded(centerBp);
+            if (centerLoaded) {
                 AABB box = new AABB(cx - rad, cy - 10, cz - rad, cx + rad, cy + 16, cz + rad);
-                double rad2 = rad * rad;
                 for (Entity ent : ow.getEntities((Entity) null, box, Entity::isAlive)) {
                     if (ent instanceof ServerPlayer) continue;
+                    if (ent.getVehicle() != null) continue;
+                    if (ent instanceof com.atsuishio.superbwarfare.entity.vehicle.base.VehicleEntity ve && ve.isWreck()) continue;
                     double dx = ent.getX() - cx;
                     double dz = ent.getZ() - cz;
                     if (dx * dx + dz * dz > rad2) continue;
+                    String uid = WarfrontSquadAiService.extractUnitId(ent);
+                    WarfrontStore.SquadUnitRecord rec = uid != null ? ws.getUnit(uid) : null;
+                    if (rec != null && rec.isShuttleApc) continue;
+                    if (uid != null && rec != null) {
+                        countedIds.add(uid);
+                    }
                     if (ent.getTags().contains(WarfrontSquadAiService.TAG_WF_FRIENDLY)
                             || CompanionAiService.isCompanionEntity(ent)) {
                         friendlyCount++;
@@ -148,15 +158,17 @@ public final class OutpostContestAndContractService {
                         enemyCount++;
                     }
                 }
-            } else {
-                // Virtual off-screen squad counts for border contest consistency
-                for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
-                    if (!u.alive || !u.virtualized) continue;
-                    double d2 = (u.x - cx) * (u.x - cx) + (u.z - cz) * (u.z - cz);
-                    if (d2 <= rad * rad) {
-                        if (u.faction == WarfrontStore.Faction.FRIENDLY) friendlyCount++;
-                        else enemyCount++;
-                    }
+            }
+            // Unconditionally include uncounted virtual / non-loaded warfront units (excluding shuttles, airborne & mounted riders)
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
+                if (!u.alive || countedIds.contains(u.id) || u.isShuttleApc || u.isAirborne) continue;
+                if (u.ridingVehicleId != null && !u.ridingVehicleId.isBlank()) continue;
+                if (centerLoaded && !u.virtualized && WarfrontSquadAiService.findEntity(ow, u.entityUuid) != null) continue;
+                if (u.y < cy - 10.0 || u.y > cy + 16.0) continue;
+                double d2 = (u.x - cx) * (u.x - cx) + (u.z - cz) * (u.z - cz);
+                if (d2 <= rad2) {
+                    if (u.faction == WarfrontStore.Faction.FRIENDLY) friendlyCount++;
+                    else enemyCount++;
                 }
             }
 
@@ -216,6 +228,7 @@ public final class OutpostContestAndContractService {
             SupplyConvoyManager.bumpRoadGraphRevision();
             broadcast(srv, "§c§l[前哨失守警報！] §f" + st.outpostId + " 遭敵軍奪回！產礦與補給派車已暫停（進行中車隊安全返航）。");
         }
+        WarfrontSquadAiService.onOutpostOwnershipChanged(ow, data, st.outpostId, nextOwner);
         data.setDirty();
     }
 

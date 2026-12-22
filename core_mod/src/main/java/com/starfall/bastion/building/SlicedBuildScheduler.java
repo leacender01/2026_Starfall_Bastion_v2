@@ -150,7 +150,7 @@ public final class SlicedBuildScheduler {
         schedulerTickCounter++;
 
         while (remainingBlocks > 0 && System.nanoTime() < deadlineNs) {
-            BuildJob job = !highPriority.isEmpty() ? highPriority.peekFirst() : normalQueue.peekFirst();
+            BuildJob job = pickReadyJob(level, data, (schedulerTickCounter & 7) == 0);
             if (job == null) break;
 
             if ((schedulerTickCounter & 3) == 0 && System.nanoTime() < deadlineNs) {
@@ -170,8 +170,8 @@ public final class SlicedBuildScheduler {
             if (job.cursor >= job.edits.size()) {
                 if (!highPriority.isEmpty() && highPriority.peekFirst() == job) {
                     highPriority.pollFirst();
-                } else if (!normalQueue.isEmpty() && normalQueue.peekFirst() == job) {
-                    normalQueue.pollFirst();
+                } else {
+                    normalQueue.remove(job);
                 }
                 if (job.onComplete != null) {
                     job.onComplete.run();
@@ -245,6 +245,74 @@ public final class SlicedBuildScheduler {
         normalQueue.addAll(keepNormal);
         data.setDirty();
         return total;
+    }
+
+    private BuildJob pickReadyJob(ServerLevel level, CampaignSavedData data, boolean allowPrefetchSkipped) {
+        if (!highPriority.isEmpty()) {
+            return highPriority.peekFirst();
+        }
+        if (normalQueue.isEmpty()) {
+            return null;
+        }
+        List<net.minecraft.server.level.ServerPlayer> players = level.players();
+        StructureRegistry reg = data != null ? data.getStructureRegistry() : null;
+        BuildJob best = null;
+        boolean bestIsOutpost = false;
+        boolean bestIsHq = false;
+        double bestDistSq = Double.MAX_VALUE;
+        int prefetchedSkipped = 0;
+
+        for (BuildJob j : normalQueue) {
+            if (j == null || j.edits == null || j.cursor >= j.edits.size()) {
+                return j;
+            }
+            ChunkSectionBatchWriter.BlockEdit ed = j.edits.get(j.cursor);
+            int cx = ed.x() >> 4;
+            int cz = ed.z() >> 4;
+            if (level.getChunkSource().getChunkNow(cx, cz) == null) {
+                if (allowPrefetchSkipped && prefetchedSkipped < 2) {
+                    prefetchUpcomingChunks(level, j, 2);
+                    prefetchedSkipped++;
+                }
+                continue;
+            }
+            boolean isOutpost = false;
+            if (reg != null && j.structureId != null && !j.structureId.isEmpty()) {
+                StructureRegistry.StructureEntry se = reg.get(j.structureId);
+                isOutpost = se != null && (se.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY
+                        || se.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY);
+            }
+            boolean isHq = (j.category == JobCategory.HQ_BUILD);
+            double distSq = Double.MAX_VALUE;
+            if (!players.isEmpty()) {
+                for (net.minecraft.server.level.ServerPlayer sp : players) {
+                    if (!sp.isAlive() || sp.level() != level) continue;
+                    double dx = sp.getX() - ed.x();
+                    double dz = sp.getZ() - ed.z();
+                    double d2 = dx * dx + dz * dz;
+                    if (d2 < distSq) distSq = d2;
+                }
+            } else {
+                distSq = 0.0;
+            }
+            boolean better = false;
+            if (best == null) {
+                better = true;
+            } else if (isOutpost != bestIsOutpost) {
+                better = isOutpost;
+            } else if (isHq != bestIsHq && !bestIsOutpost) {
+                better = isHq;
+            } else if (distSq < bestDistSq) {
+                better = true;
+            }
+            if (better) {
+                best = j;
+                bestIsOutpost = isOutpost;
+                bestIsHq = isHq;
+                bestDistSq = distSq;
+            }
+        }
+        return best;
     }
 
     private static void prefetchUpcomingChunks(ServerLevel level, BuildJob job, int maxDistinctChunks) {

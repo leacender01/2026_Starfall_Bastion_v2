@@ -786,6 +786,16 @@ public final class CompanionAiService {
             rec.z = mob.getZ();
             rec.hp = mob.getHealth();
             rec.maxHp = mob.getMaxHealth();
+            if (mob.isInWall()) {
+                double safeY = com.starfall.bastion.building.ChunkSectionBatchWriter.findSafeLiftY(ow, mob, Mth.floor(mob.getY()) + 1);
+                if (safeY > mob.getY() + 0.05) {
+                    mob.teleportTo(mob.getX(), safeY, mob.getZ());
+                    mob.setDeltaMovement(Vec3.ZERO);
+                    mob.fallDistance = 0.0f;
+                    rec.y = safeY;
+                    anyDirty = true;
+                }
+            }
             int lastDirty = LAST_DIRTY_SYNC_TICK.getOrDefault(rec.id, -999);
             if (Math.abs(rec.hp - prevHp) > 0.5f) {
                 anyDirty = true;

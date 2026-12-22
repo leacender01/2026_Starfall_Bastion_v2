@@ -28,7 +28,7 @@
   "nightSurgeSpawnMult": 1.65,
   "nightSurgeArmorBonusChance": 0.35,
   "captureHoldSeconds": 15,
-  "enemyRecaptureSeconds": 25,
+  "enemyRecaptureSeconds": 45,
   "postCaptureGraceSeconds": 300,
   "contestRadius": 24.0,
   "integrityDisableThreshold": 0.5,
