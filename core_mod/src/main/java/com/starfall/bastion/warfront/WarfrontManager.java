@@ -68,7 +68,10 @@ public final class WarfrontManager {
         StructureRegistry.HqCompoundState hqs = data.getStructureRegistry().getHqState();
         if (hqs != null && hqs.hqBuildComplete()) {
             OutpostContestAndContractService.syncOutpostsFromRegistry(data);
-            OutpostContestAndContractService.applyOutpostOwnersToRegistry(data);
+            if (data.getPhase() != CampaignPhase.STAGING && data.getPendingDawnRestoreDay() <= 0) {
+                OutpostContestAndContractService.retrofitMismatchedOutpostBlueprintsInWorld(event.getServer(), ow, data);
+                OutpostContestAndContractService.applyOutpostOwnersToRegistry(data);
+            }
         }
     }
 
@@ -632,7 +635,27 @@ public final class WarfrontManager {
                 cur.getContract().contractType = "";
                 cur.getContract().jammerPlaced = false;
                 cur.getContract().jammerPendingPlace = false;
+                for (WarfrontStore.OutpostWarState op : cur.allOutposts()) {
+                    StructureRegistry.StructureEntry se = data.getStructureRegistry().get(op.outpostId);
+                    if (se != null && se.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY) {
+                        op.owner = WarfrontStore.Faction.FRIENDLY;
+                    } else if (se != null && se.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY) {
+                        op.owner = WarfrontStore.Faction.ENEMY;
+                    }
+                    op.contestProgress = 0.0;
+                    op.disabled = false;
+                    op.damagedBlockCount = 0;
+                    op.integrityRatio = 1.0;
+                    op.graceUntilGameTime = 0L;
+                    op.garrisonCooldownUntilGameTime = 0L;
+                }
+                for (WarfrontStore.StructureIntegrityRecord hqi : cur.allHqIntegrities()) {
+                    hqi.damagedBlockCount = 0;
+                    hqi.integrityRatio = 1.0;
+                    hqi.disabled = false;
+                }
             }
+            OutpostContestAndContractService.retrofitMismatchedOutpostBlueprintsInWorld(srv, ow, data);
             OutpostContestAndContractService.applyOutpostOwnersToRegistry(data);
             WeatherAndBloodMoonService.resetRuntime();
             WarfrontSquadAiService.resetRuntime();

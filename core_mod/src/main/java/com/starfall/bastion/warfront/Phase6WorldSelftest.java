@@ -1371,6 +1371,200 @@ public final class Phase6WorldSelftest {
         } catch (Throwable t) {
             r.check("rc6_enemy_shuttle_midroad_dismount_and_virtual_garrison", false, t.toString());
         }
+
+        // 21. RC7: Capturing an outpost visually swaps its blueprint (enemy_universal_t1 -> friendly_universal_t1)
+        //     and rebuilds world blocks in-place.
+        try {
+            WarfrontStore ws = data.getWarfrontStore();
+            StructureRegistry reg = data.getStructureRegistry();
+            SiteAnchor hq = data.getHqAnchor();
+            String opId = "rc7_swap_op";
+            int ox = hq.x() + 450;
+            int oy = hq.y() - 1;
+            int oz = hq.z() - 450;
+            var bcfg = StarfallConfig.get().buildings();
+            var sched = com.starfall.bastion.building.BuildingEngineManager.getScheduler();
+            StructureRegistry.StructureEntry enemyEntry = new StructureRegistry.StructureEntry(
+                    opId, StructureRegistry.StructureKind.OUTPOST_ENEMY, "outposts/enemy_universal_t1",
+                    "", 1, 1, ox, oy, oz, 0,
+                    ox, oy, oz, ox + 48, oy + 14, oz + 48,
+                    ox, oz, ox + 48, oz + 48,
+                    StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED,
+                    100, 100, true, 1, List.of(), 0
+            );
+            reg.register(enemyEntry);
+            WarfrontStore.OutpostWarState opSt = new WarfrontStore.OutpostWarState(opId, WarfrontStore.Faction.ENEMY, 1, 40);
+            ws.putOutpost(opSt);
+            try {
+                // Stamp enemy template blocks first
+                var enemyEdits = com.starfall.bastion.building.NbtBlueprintCache.expandTemplateToEdits(
+                        "outposts/enemy_universal_t1", ox, oy, oz, 0, bcfg);
+                com.starfall.bastion.building.ChunkSectionBatchWriter.applyBatch(ow, enemyEdits, 0, enemyEdits.size(), Long.MAX_VALUE, bcfg);
+                Map<BlockPos, String> enemySnap = new LinkedHashMap<>();
+                for (var ed : enemyEdits) {
+                    if (!ed.state().isAir() && ed.y() >= oy + 1 && ed.y() <= oy + 10) {
+                        enemySnap.put(new BlockPos(ed.x(), ed.y(), ed.z()),
+                                net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(ed.state().getBlock()).toString());
+                    }
+                }
+                // Flip ownership to FRIENDLY and drain swap job for opId
+                OutpostContestAndContractService.flipOutpostOwnership(srv, ow, data, opSt, WarfrontStore.Faction.FRIENDLY);
+                sched.drainMatchingImmediate(ow, data, bcfg, j -> opId.equals(j.structureId));
+                StructureRegistry.StructureEntry afterEntry = reg.get(opId);
+                boolean bpSwapped = afterEntry != null
+                        && afterEntry.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY
+                        && "outposts/friendly_universal_t1".equals(afterEntry.blueprintId())
+                        && afterEntry.materialized();
+                int changedBlocks = 0;
+                for (var me : enemySnap.entrySet()) {
+                    String nowId = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(ow.getBlockState(me.getKey()).getBlock()).toString();
+                    if (!nowId.equals(me.getValue())) changedBlocks++;
+                }
+                // Also verify reverse flip restores enemy blueprint ID
+                OutpostContestAndContractService.flipOutpostOwnership(srv, ow, data, opSt, WarfrontStore.Faction.ENEMY);
+                sched.drainMatchingImmediate(ow, data, bcfg, j -> opId.equals(j.structureId));
+                StructureRegistry.StructureEntry revEntry = reg.get(opId);
+                boolean revOk = revEntry != null
+                        && revEntry.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY
+                        && "outposts/enemy_universal_t1".equals(revEntry.blueprintId())
+                        && revEntry.materialized();
+                r.check("rc7_outpost_capture_visual_blueprint_swap",
+                        bpSwapped && changedBlocks >= 50 && revOk,
+                        String.format(Locale.ROOT, "bpSwapped=%s changedBlocks=%d revOk=%s", bpSwapped, changedBlocks, revOk));
+            } finally {
+                sched.cancelCategoryForStructure(com.starfall.bastion.building.SlicedBuildScheduler.JobCategory.SLOT_UPGRADE, opId);
+                for (int y = oy; y <= oy + 18; y++) {
+                    for (int z = oz - 2; z <= oz + 50; z++) {
+                        for (int x = ox - 2; x <= ox + 50; x++) {
+                            BlockPos bp = new BlockPos(x, y, z);
+                            if (ow.getChunkSource().getChunkNow(x >> 4, z >> 4) != null && !ow.getBlockState(bp).isAir()) {
+                                ow.setBlock(bp, Blocks.AIR.defaultBlockState(), 2);
+                            }
+                        }
+                    }
+                }
+                ws.removeOutpost(opId);
+                data.getLogisticsStore().removeOutpost(opId);
+                reg.remove(opId);
+            }
+        } catch (Throwable t) {
+            r.check("rc7_outpost_capture_visual_blueprint_swap", false, t.toString());
+        }
+
+        // 22. RC7: Tunnel roof guard prevents snapping soldiers to mountain peaks & unhittable roof enemy is ignored
+        try {
+            WarfrontStore ws = data.getWarfrontStore();
+            SiteAnchor hq = data.getHqAnchor();
+            int tx = hq.x() + 18;
+            int ty = hq.y() + 26;
+            int tz = hq.z() + 18;
+            // Build a 14m sealed stone tunnel: floor=ty-1, walkable=ty..ty+2, solid roof=ty+3..ty+12
+            for (int x = tx - 2; x <= tx + 14; x++) {
+                for (int z = tz - 4; z <= tz + 4; z++) {
+                    ow.setBlock(new BlockPos(x, ty - 1, z), Blocks.STONE.defaultBlockState(), 2);
+                    for (int y = ty; y <= ty + 2; y++) {
+                        boolean wall = (z <= tz - 2 || z >= tz + 2);
+                        ow.setBlock(new BlockPos(x, y, z), wall ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState(), 2);
+                    }
+                    for (int y = ty + 3; y <= ty + 12; y++) {
+                        ow.setBlock(new BlockPos(x, y, z), Blocks.STONE.defaultBlockState(), 2);
+                    }
+                }
+            }
+            double floorY = WarfrontSquadAiService.resolveWalkableGroundY(ow, tx + 4, tz, ty);
+            // Rock wall column directly adjacent inside tunnel MUST NOT jump to y=ty+13!
+            double wallColY = WarfrontSquadAiService.resolveWalkableGroundY(ow, tx + 4, tz - 3, ty);
+            boolean floorOk = Math.abs(floorY - ty) < 0.2;
+            boolean noRoofJump = wallColY <= ty + 3.0;
+
+            java.util.Set<String> before = new java.util.HashSet<>();
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) before.add(u.id);
+            WarfrontSquadAiService.spawnFriendlySquad(ow, data, List.of("rifleman"), tx + 2.5, ty, tz + 0.5, "hq", false);
+            String fId = "";
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
+                if (!before.contains(u.id)) fId = u.id;
+            }
+            before.clear();
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) before.add(u.id);
+            WarfrontSquadAiService.spawnEnemySquad(ow, data, List.of("rifleman"), tx + 5.5, ty + 13.0, tz + 0.5, "hq", "rc7_roof", false, false, false);
+            String eId = "";
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
+                if (!before.contains(u.id)) eId = u.id;
+            }
+            try {
+                WarfrontStore.SquadUnitRecord fRec = ws.getUnit(fId);
+                WarfrontStore.SquadUnitRecord eRec = ws.getUnit(eId);
+                if (fRec != null) {
+                    fRec.isBloodMoonUnit = true;
+                    Entity fe = WarfrontSquadAiService.findEntity(ow, fRec.entityUuid);
+                    if (fe != null) fe.teleportTo(tx + 2.5, ty, tz + 0.5);
+                }
+                if (eRec != null) {
+                    eRec.isBloodMoonUnit = true;
+                    eRec.y = ty + 13.0;
+                    Entity ee = WarfrontSquadAiService.findEntity(ow, eRec.entityUuid);
+                    if (ee != null) ee.teleportTo(tx + 5.5, ty + 13.0, tz + 0.5);
+                }
+                int stride = Math.max(1, StarfallConfig.get().warfront().aiTickSliceStride());
+                for (int t = 0; t < stride * 3; t++) {
+                    WarfrontSquadAiService.tick(srv, ow, data, 900 + t, false);
+                }
+                Entity fe = fRec != null ? WarfrontSquadAiService.findEntity(ow, fRec.entityUuid) : null;
+                Entity ee = eRec != null ? WarfrontSquadAiService.findEntity(ow, eRec.entityUuid) : null;
+                boolean roofBlocked = fe != null && ee != null
+                        && Double.isNaN(com.starfall.bastion.companion.CompanionAiService.resolveCleanBallisticAimY(ow, fe, ee, false, 3.2f));
+                boolean friendlyStayedInTunnel = fe != null && fe.getY() <= ty + 2.5;
+                r.check("rc7_tunnel_roof_guard_and_unhittable_cliff_unlock",
+                        floorOk && noRoofJump && roofBlocked && friendlyStayedInTunnel,
+                        String.format(Locale.ROOT, "floorY=%.1f wallColY=%.1f roofBlocked=%s stayedInTunnel=%s",
+                                floorY, wallColY, roofBlocked, friendlyStayedInTunnel));
+            } finally {
+                for (String id : List.of(fId, eId)) {
+                    WarfrontStore.SquadUnitRecord u = ws.getUnit(id);
+                    if (u != null) {
+                        WarfrontSquadAiService.discardUnitEntity(ow, ws, u);
+                        ws.removeUnit(id);
+                    }
+                }
+                for (int x = tx - 2; x <= tx + 14; x++) {
+                    for (int z = tz - 4; z <= tz + 4; z++) {
+                        for (int y = ty - 1; y <= ty + 12; y++) {
+                            ow.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            r.check("rc7_tunnel_roof_guard_and_unhittable_cliff_unlock", false, t.toString());
+        }
+
+        // 23. RC7: Off-screen highway enemy reinforcement spawn selection (>= 154m & road-connected)
+        try {
+            StructureRegistry reg = data.getStructureRegistry();
+            SiteAnchor hq = data.getHqAnchor();
+            StructureRegistry.StructureEntry enemyOp = null;
+            for (StructureRegistry.StructureEntry se : reg.all()) {
+                if (se.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY) {
+                    enemyOp = se;
+                    break;
+                }
+            }
+            if (enemyOp == null) {
+                r.check("rc7_offscreen_highway_reinforcement_spawn", false, "no OUTPOST_ENEMY found");
+            } else {
+                var sp = WarfrontSquadAiService.resolveOffscreenEnemyHighwaySpawn(ow, data, enemyOp, hq.x(), hq.z());
+                var graph = com.starfall.bastion.logistics.SupplyConvoyManager.getRoadGraph(data);
+                double ecx = (enemyOp.minX() + enemyOp.maxX()) * 0.5 + 0.5;
+                double ecz = (enemyOp.minZ() + enemyOp.maxZ()) * 0.5 + 0.5;
+                var rr = graph.findRoute(sp.x(), sp.z(), ecx, ecz, java.util.Set.of(), StarfallConfig.get().logistics(), 110.0, null);
+                r.check("rc7_offscreen_highway_reinforcement_spawn",
+                        sp.offscreenValid() && rr.reachable(),
+                        String.format(Locale.ROOT, "op=%s spawn=(%.1f,%.1f,%.1f) offscreen=%s routeReachable=%s",
+                                enemyOp.id(), sp.x(), sp.y(), sp.z(), sp.offscreenValid(), rr.reachable()));
+            }
+        } catch (Throwable t) {
+            r.check("rc7_offscreen_highway_reinforcement_spawn", false, t.toString());
+        }
     }
 
     private static void runRestartCheck(MinecraftServer srv, ServerLevel ow, CampaignSavedData data, ActiveRun r) {

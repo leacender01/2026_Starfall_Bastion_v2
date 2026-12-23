@@ -1,15 +1,19 @@
 package com.starfall.bastion.warfront;
 
 import com.starfall.bastion.building.BlueprintManifest;
+import com.starfall.bastion.building.BuildingEngineManager;
 import com.starfall.bastion.building.NbtBlueprintCache;
 import com.starfall.bastion.building.StructureRegistry;
+import com.starfall.bastion.registry.StarfallRegistry;
 import com.starfall.bastion.companion.CompanionAiService;
 import com.starfall.bastion.config.StarfallConfig;
 import com.starfall.bastion.core.CoreCampaignManager;
 import com.starfall.bastion.core.DownedAndRelicManager;
 import com.starfall.bastion.logistics.LogisticsStore;
 import com.starfall.bastion.logistics.OutpostLogisticsLogic;
+import com.starfall.bastion.logistics.PhysicalCargoCarryService;
 import com.starfall.bastion.logistics.SupplyConvoyManager;
+import com.starfall.bastion.network.S2CCarryStatePayload;
 import com.starfall.bastion.state.CampaignPhase;
 import com.starfall.bastion.state.CampaignSavedData;
 import com.starfall.bastion.state.SiteAnchor;
@@ -26,6 +30,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.List;
 import java.util.Set;
@@ -79,21 +84,60 @@ public final class OutpostContestAndContractService {
         StructureRegistry reg = data.getStructureRegistry();
         WarfrontStore ws = data.getWarfrontStore();
         LogisticsStore log = data.getLogisticsStore();
+        BlueprintManifest.Catalog cat = BlueprintManifest.get();
         for (WarfrontStore.OutpostWarState st : ws.allOutposts()) {
             StructureRegistry.StructureEntry e = reg.get(st.outpostId);
             if (e == null) continue;
-            StructureRegistry.StructureKind want = st.owner == WarfrontStore.Faction.FRIENDLY
+            boolean toFriendly = st.owner == WarfrontStore.Faction.FRIENDLY;
+            StructureRegistry.StructureKind want = toFriendly
                     ? StructureRegistry.StructureKind.OUTPOST_FRIENDLY
                     : StructureRegistry.StructureKind.OUTPOST_ENEMY;
-            if (e.kind() != want) {
-                reg.register(e.withKind(want));
+            String bp = e.blueprintId() == null ? "" : e.blueprintId();
+            boolean bpMismatch = (toFriendly && bp.startsWith("outposts/enemy_"))
+                    || (!toFriendly && bp.startsWith("outposts/friendly_"));
+            if (e.kind() != want || bpMismatch) {
+                if (bpMismatch) {
+                    String nextBp = BuildingEngineManager.resolveSwappedOutpostBlueprint(bp, e.tier(), toFriendly, cat);
+                    reg.register(new StructureRegistry.StructureEntry(
+                            e.id(), want, nextBp, e.slotId(), e.tier(), e.targetTier(),
+                            e.originX(), e.originY(), e.originZ(), e.rotation(),
+                            e.minX(), e.minY(), e.minZ(), e.maxX(), e.maxY(), e.maxZ(),
+                            e.padMinX(), e.padMinZ(), e.padMaxX(), e.padMaxZ(),
+                            e.buildState(), e.constructionMode(), e.placedBlocks(), e.totalBlocks(),
+                            e.materialized(), e.createdDay(), e.roadCenterline(), e.roadWidth()
+                    ));
+                } else {
+                    reg.register(e.withKind(want));
+                }
             }
             LogisticsStore.OutpostLogisticsState opLog = log.getOutpost(st.outpostId);
             if (opLog != null) {
-                opLog.friendly = (st.owner == WarfrontStore.Faction.FRIENDLY);
+                opLog.friendly = toFriendly;
             }
         }
         SupplyConvoyManager.bumpRoadGraphRevision();
+    }
+
+    public static void retrofitMismatchedOutpostBlueprintsInWorld(
+            MinecraftServer srv, ServerLevel ow, CampaignSavedData data
+    ) {
+        if (ow == null || data == null) return;
+        StructureRegistry reg = data.getStructureRegistry();
+        WarfrontStore ws = data.getWarfrontStore();
+        for (WarfrontStore.OutpostWarState st : ws.allOutposts()) {
+            StructureRegistry.StructureEntry e = reg.get(st.outpostId);
+            if (e == null) continue;
+            boolean toFriendly = st.owner == WarfrontStore.Faction.FRIENDLY;
+            StructureRegistry.StructureKind want = toFriendly
+                    ? StructureRegistry.StructureKind.OUTPOST_FRIENDLY
+                    : StructureRegistry.StructureKind.OUTPOST_ENEMY;
+            String bp = e.blueprintId() == null ? "" : e.blueprintId();
+            boolean bpMismatch = (toFriendly && bp.startsWith("outposts/enemy_"))
+                    || (!toFriendly && bp.startsWith("outposts/friendly_"));
+            if (bpMismatch) {
+                BuildingEngineManager.swapOutpostFactionBlueprint(srv, ow, data, st.outpostId, want);
+            }
+        }
     }
 
     public static void tick(MinecraftServer srv, ServerLevel ow, CampaignSavedData data, int dtTicks) {
@@ -121,12 +165,18 @@ public final class OutpostContestAndContractService {
             double cz = (e.minZ() + e.maxZ()) * 0.5 + 0.5;
 
             boolean playerNear = false;
+            boolean playerSuppressesGarrison = false;
             int friendlyCount = 0;
             int enemyCount = 0;
 
             for (ServerPlayer sp : srv.getPlayerList().getPlayers()) {
-                if (!sp.isAlive() || sp.level() != ow || sp.isSpectator() || sp.isCreative()) continue;
-                if (DownedAndRelicManager.isPlayerDowned(srv, sp.getUUID())) continue;
+                if (!sp.isAlive() || sp.level() != ow || sp.isSpectator()) continue;
+                double pdx = sp.getX() - cx;
+                double pdz = sp.getZ() - cz;
+                if (pdx * pdx + pdz * pdz <= 72.0 * 72.0) {
+                    playerSuppressesGarrison = true;
+                }
+                if (sp.isCreative() || DownedAndRelicManager.isPlayerDowned(srv, sp.getUUID())) continue;
                 if (sp.distanceToSqr(cx, cy, cz) <= rad * rad) {
                     friendlyCount++;
                     playerNear = true;
@@ -159,11 +209,13 @@ public final class OutpostContestAndContractService {
                     }
                 }
             }
-            // Unconditionally include uncounted virtual / non-loaded warfront units (excluding shuttles, airborne & mounted riders)
+            // Unconditionally include uncounted virtual / non-loaded warfront units (excluding shuttles, airborne & mounted riders,
+            // and never-materialized standing garrisons blocked from spawning in a loaded outpost beside a player)
             for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
                 if (!u.alive || countedIds.contains(u.id) || u.isShuttleApc || u.isAirborne) continue;
                 if (u.ridingVehicleId != null && !u.ridingVehicleId.isBlank()) continue;
                 if (centerLoaded && !u.virtualized && WarfrontSquadAiService.findEntity(ow, u.entityUuid) != null) continue;
+                if (centerLoaded && playerSuppressesGarrison && u.isGarrison && u.virtualized && (u.entityUuid == null || u.entityUuid.isBlank())) continue;
                 if (u.y < cy - 10.0 || u.y > cy + 16.0) continue;
                 double d2 = (u.x - cx) * (u.x - cx) + (u.z - cz) * (u.z - cz);
                 if (d2 <= rad2) {
@@ -198,6 +250,9 @@ public final class OutpostContestAndContractService {
     ) {
         st.owner = nextOwner;
         st.contestProgress = 0.0;
+        st.damagedBlockCount = 0;
+        st.integrityRatio = 1.0;
+        st.disabled = false;
         ownerRevision++;
         cachedAdjacency = null;
         StructureRegistry reg = data.getStructureRegistry();
@@ -206,27 +261,80 @@ public final class OutpostContestAndContractService {
             StructureRegistry.StructureKind nextKind = nextOwner == WarfrontStore.Faction.FRIENDLY
                     ? StructureRegistry.StructureKind.OUTPOST_FRIENDLY
                     : StructureRegistry.StructureKind.OUTPOST_ENEMY;
-            reg.register(e.withKind(nextKind));
+            BuildingEngineManager.swapOutpostFactionBlueprint(srv, ow, data, st.outpostId, nextKind);
         }
 
         if (nextOwner == WarfrontStore.Faction.FRIENDLY) {
             OutpostLogisticsLogic.syncFromRegistry(data.getLogisticsStore(), reg, BlueprintManifest.get(), StarfallConfig.get().logistics());
             SupplyConvoyManager.bumpRoadGraphRevision();
-            broadcast(srv, "§a§l[前哨奪取成功！] §f已成功光復 §e" + st.outpostId + " (T" + st.tier + ")§f！180m 戰線走廊已前推，補給車隊與採礦排程啟動（享 5 分鐘佔領保護）。");
+            broadcast(srv, "§a§l[前哨奪取成功！] §f已成功光復 §e" + st.outpostId + " (T" + st.tier + ")§f！前哨工事正自動改建為我方要塞，180m 戰線走廊已前推，補給車隊與採礦排程啟動（享 5 分鐘佔領保護）。");
         } else {
             LogisticsStore.OutpostLogisticsState opLog = data.getLogisticsStore().getOutpost(st.outpostId);
             if (opLog != null) {
                 opLog.friendly = false;
+                opLog.padPlatformBuilt = false;
+                if (ow != null) {
+                    int maxSlots = StarfallConfig.get().logistics().outpostPadMaxCrates();
+                    for (int i = 0; i < maxSlots; i++) {
+                        int dx = (i % 3) - 1;
+                        int dz = (i / 3) - 1;
+                        BlockPos bp = new BlockPos(opLog.padX + dx, opLog.padY, opLog.padZ + dz);
+                        if (ow.getChunkSource().getChunkNow(bp.getX() >> 4, bp.getZ() >> 4) == null) continue;
+                        if (ow.getBlockState(bp).is(StarfallRegistry.RAW_ORE_CRATE.get())) {
+                            ow.setBlock(bp, Blocks.AIR.defaultBlockState(), 3);
+                        }
+                    }
+                }
             }
-            // Safely abort active convoys targeting this lost outpost back toward HQ
+            // Safely abort outbound convoys targeting this lost outpost back toward HQ (releasing bays & recovering in-hand crate)
             for (LogisticsStore.ConvoyMissionRecord cm : data.getLogisticsStore().allConvoys()) {
-                if (st.outpostId.equals(cm.targetOutpostId) && cm.state != LogisticsStore.ConvoyFsmState.IDLE_HQ) {
+                if (st.outpostId.equals(cm.targetOutpostId)
+                        && !cm.returnLeg
+                        && cm.state != LogisticsStore.ConvoyFsmState.IDLE_HQ) {
+                    data.getLogisticsStore().releaseAllBaysForConvoy(cm.convoyId);
+                    if (cm.state == LogisticsStore.ConvoyFsmState.DWELL_TRANSFER
+                            || cm.state == LogisticsStore.ConvoyFsmState.QUEUED_BAY) {
+                        boolean returnedToCargo = false;
+                        if (cm.inHandCrate != null) {
+                            if (opLog != null
+                                    && com.starfall.bastion.logistics.FleetPolicyLogic.CRATE_RAW_ORE.equals(cm.inHandCrate.crateId())
+                                    && opLog.padOreCrateTiers.size() < StarfallConfig.get().logistics().outpostPadMaxCrates()) {
+                                opLog.padOreCrateTiers.add(0, cm.inHandCrate.tier());
+                            } else {
+                                cm.cargo.add(cm.inHandCrate);
+                                returnedToCargo = true;
+                            }
+                            cm.inHandCrate = null;
+                        }
+                        cm.transferPhase = LogisticsStore.TransferPhase.NONE;
+                        cm.transferTicks = 0;
+                        cm.transferTripsDone = 0;
+                        cm.transferTripsTarget = 0;
+                        if (ow != null) {
+                            Entity veh = (cm.vehicleUuid != null && !cm.vehicleUuid.isBlank())
+                                    ? WarfrontSquadAiService.findEntity(ow, cm.vehicleUuid) : null;
+                            if (returnedToCargo && veh != null && veh.isAlive()) {
+                                PhysicalCargoCarryService.setTruckBedCrates(ow, data, veh, cm.cargo);
+                            }
+                            if (cm.loaderUuid != null && !cm.loaderUuid.isBlank()) {
+                                Entity ldr = WarfrontSquadAiService.findEntity(ow, cm.loaderUuid);
+                                if (ldr != null && ldr.isAlive() && veh != null && veh.isAlive() && ldr.getVehicle() != veh) {
+                                    ldr.startRiding(veh, true);
+                                    PacketDistributor.sendToAllPlayers(new S2CCarryStatePayload(ldr.getId(), "", 0));
+                                } else if (ldr != null && ldr.isAlive() && veh == null) {
+                                    PacketDistributor.sendToAllPlayers(new S2CCarryStatePayload(ldr.getId(), "", 0));
+                                    ldr.discard();
+                                    cm.loaderUuid = "";
+                                }
+                            }
+                        }
+                    }
                     cm.returnLeg = true;
                     SupplyConvoyManager.replanActiveMission(data, cm, StarfallConfig.get().logistics());
                 }
             }
             SupplyConvoyManager.bumpRoadGraphRevision();
-            broadcast(srv, "§c§l[前哨失守警報！] §f" + st.outpostId + " 遭敵軍奪回！產礦與補給派車已暫停（進行中車隊安全返航）。");
+            broadcast(srv, "§c§l[前哨失守警報！] §f" + st.outpostId + " 遭敵軍奪回！前哨工事遭敵軍改建為敵方據點，產礦與補給派車已暫停（進行中車隊安全返航）。");
         }
         WarfrontSquadAiService.onOutpostOwnershipChanged(ow, data, st.outpostId, nextOwner);
         data.setDirty();
@@ -270,7 +378,7 @@ public final class OutpostContestAndContractService {
                 break;
             }
         }
-        int ty = (int) Math.round(WarfrontSquadAiService.resolveGroundY(ow, tx, tz, hq.y()));
+        int ty = (int) Math.round(WarfrontSquadAiService.resolveGroundYFromSky(ow, tx, tz, hq.y()));
 
         WarfrontStore.ContractState cs = ws.getContract();
         cs.active = true;

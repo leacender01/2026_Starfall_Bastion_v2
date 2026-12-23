@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7.0-rc7 (Phase 6 哨站奪取換裝、視距外敵軍運兵車增援與隧道高低差防鎖敵版)
+- **前哨站奪取雙向換裝重建（`BuildingEngineManager` / `OutpostContestAndContractService`）**：`flipOutpostOwnership` 改為同步呼叫 `swapOutpostFactionBlueprint`（並新增 `resolveSwappedOutpostBlueprint` 完整對應 `outposts/enemy_*` ↔ `outposts/friendly_*` 全部 28 套 T1–T5 藍圖），以 `<3ms/tick` 分幀排程重建為新陣營造型，修復 `T5`（`sizeY=18`）清高上限並重設完整度與殘影；失守時清除已渲染之原礦貨箱並暫停貨台同步直至重建完成；`WarfrontManager.onServerStarted` 新增 `retrofitMismatchedOutpostBlueprintsInWorld` 自動原地補建 RC6 既有存檔中已佔領但未換裝的前哨（免洗世界）。
+- **敵軍改採視距外公路運兵車增援（`ConvoyRoadGraph` / `WarfrontSquadAiService`）**：`ConvoyRoadGraph.findRoute` 新增中段道路折線 3D 投影與雙向拼接，讓長公路／隧道中途生成或下車之載具與部隊精確沿公路中心線行駛（不再因距節點 `>110m` 斷路或橫切山體）；新增 `resolveOffscreenEnemyHighwaySpawn`（距所有存活玩家 `>=154m`），將白日巡邏、夜晚突擊、Heat Lv3 機槍皮卡與玩家已在視野內時的敵哨增援駐軍全部改由後方公路派運兵車開入前線，提高 `MAX_ENEMY_SHUTTLES = 6`；無玩家或 `>=180m` 視距外才保留虛擬駐軍防空城白嫖。
+- **山區隧道高低差防跳頂與拋物線彈道防空瞄（`CompanionAiService` / `WarfrontSquadAiService`）**：重寫 `resolveWalkableGroundY` 採局部淨空掃描並在 `heightmap > refY + 6` 時嚴禁跳上隧道山頂／建築屋頂；新增 `clampOffsetToWalkableFloor` 約束編隊／下車／生成偏移落在隧道與道路可行地板；`CompanionAiService.resolveCleanBallisticAimY` 統一檢查 `0.78H / 0.90H / 0.50H` 直線與重力拋物線中點淨空，`findTargetForUnit` 排除高低差 `>3.5m` 或 `>20m` 無射線目標且不污染小隊集火快取，同高度無射線繞行限時 `60t`（`3s`）後冷卻 `100t` 恢復沿公路推進。
+- **備註**：此版本為多人連線實測用 **RC7 測試版**（`MASTER_WORKORDER.md` 尚未正式勾選 `[x] Phase 6`）。
+
 ## v0.7.0-rc6 (Phase 6 基地建築 FIFO 施工修復、雙段機械化推進與公路接敵下車版)
 - **修復基地建築遭 `hq_perimeter_job` 覆蓋抹除（`SlicedBuildScheduler`）**：RC5 `pickReadyJob` 依玩家距離與 `isOutpost` 排序執行 `HQ_BUILD` 佇列，導致 `hq_finalize_marker`（距離 0）與鄰近 `slot:*`/`gate:*`/`bastion:*` 搶在 `hq_perimeter_job` 整地清空氣（`minecraft:air`）前寫入，使完工後的基地設施被整地作業覆蓋抹平。改為 `HQ_BUILD` 嚴格 FIFO（即使當前游標區塊尚未載入也保留隊頭並非阻塞預載）、`SLOT_UPGRADE` 次之 FIFO，僅 `STREAM_BUILD` 啟用前哨／近玩家優先排序（全數未載入時退回隊頭預載不卡死）。
 - **友軍雙段機械化推進（`HQ → 友軍前哨前緣下車 → 徒步推進敵軍前哨交火`）**：`stepFriendlyBarracksAutoWave` 與 `WarfrontSquadAiService` 新增 `resolveFriendlyShuttleStagingTargetId` / `resolveFriendlyInfantryAdvanceTargetId` / `resolveEffectiveInfantryTargetId`。友軍運兵車改於友軍前哨面向敵軍之**前側外環**（`r=20.5m`）卸載步兵，下車瞬間將步兵目標切換至對面敵軍前哨（保留 `originStopId` 供母哨遭奪時 `140m` 內自動回防），徹底解決友軍擠在友軍前哨發呆問題；並修正 `onOutpostOwnershipChanged` 雙向推線（奪取後繼續推進下一敵哨、失守後改派撤回或反擊）、`WarfrontManager.setSquadOrder`（切換非 `ASSAULT` 時清除殘留攻擊目標）與 `launchSpearhead`（自動對準敵軍前哨）。

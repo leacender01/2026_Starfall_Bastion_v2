@@ -1103,6 +1103,51 @@ public final class WarfrontDirectorLogic {
         return false;
     }
 
+    public static String resolveSwappedOutpostBlueprint(
+            String currentBlueprintId, int tier, boolean toFriendly, Set<String> availableTemplates
+    ) {
+        int t = Math.max(1, Math.min(5, tier));
+        String cur = currentBlueprintId == null ? "" : currentBlueprintId.toLowerCase(Locale.ROOT);
+        String cand;
+        if (toFriendly) {
+            if (t == 1) {
+                cand = "outposts/friendly_universal_t1";
+            } else if (t == 2) {
+                cand = "outposts/friendly_universal_t2";
+            } else if (cur.contains("bio_relay") || cur.contains("medbay")) {
+                cand = "outposts/friendly_medbay_t" + t;
+            } else if (cur.contains("mining")) {
+                cand = "outposts/friendly_mining_outpost_t" + t;
+            } else if (cur.contains("motor")) {
+                cand = "outposts/friendly_motor_depot_t" + t;
+            } else {
+                cand = "outposts/friendly_bunker_t" + t;
+            }
+        } else {
+            if (t == 1) {
+                cand = "outposts/enemy_universal_t1";
+            } else if (t == 2) {
+                cand = "outposts/enemy_universal_t2";
+            } else if (cur.contains("medbay") || cur.contains("bio_relay")) {
+                cand = "outposts/enemy_bio_relay_t" + t;
+            } else if (cur.contains("mining")) {
+                cand = "outposts/enemy_mining_rig_t" + t;
+            } else if (cur.contains("motor")) {
+                cand = "outposts/enemy_motor_pool_t" + t;
+            } else {
+                cand = "outposts/enemy_bastion_t" + t;
+            }
+        }
+        if (availableTemplates != null && !availableTemplates.isEmpty() && !availableTemplates.contains(cand)) {
+            String uni = toFriendly ? "outposts/friendly_universal_t1" : "outposts/enemy_universal_t1";
+            if (availableTemplates.contains(uni)) {
+                return uni;
+            }
+            return (currentBlueprintId != null && !currentBlueprintId.isBlank()) ? currentBlueprintId : cand;
+        }
+        return cand;
+    }
+
     private static void appendDensifiedSegmentXZ(List<double[]> out, double[] from, double[] to, double maxStep) {
         double dx = to[0] - from[0];
         double dy = to[1] - from[1];

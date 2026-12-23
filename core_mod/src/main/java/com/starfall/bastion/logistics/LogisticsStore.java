@@ -259,6 +259,12 @@ public final class LogisticsStore {
         return outpostId == null ? null : outposts.get(outpostId);
     }
 
+    public synchronized OutpostLogisticsState removeOutpost(String outpostId) {
+        if (outpostId == null) return null;
+        outpostBayOwner.remove("outpost:" + outpostId);
+        return outposts.remove(outpostId);
+    }
+
     public synchronized Collection<OutpostLogisticsState> allOutposts() {
         return List.copyOf(outposts.values());
     }

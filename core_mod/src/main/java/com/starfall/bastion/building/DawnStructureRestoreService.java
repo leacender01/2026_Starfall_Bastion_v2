@@ -542,8 +542,22 @@ public final class DawnStructureRestoreService {
                         }
                         int subLow = Math.max(cfg.minWritableY(), Math.min(cur.minY(), floorY - 2));
                         appendSubfloorRestoration(restoreEdits, cur.padMinX(), cur.padMinZ(), cur.padMaxX(), cur.padMaxZ(), subLow, floorY, cfg, terrainMode);
+                    } else if (changed && (cur.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY
+                            || cur.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY)
+                            && !cur.blueprintId().equals(st.blueprintId())) {
+                        int floorY = cur.originY();
+                        int clearFromY = Math.max(cfg.minCutY(), floorY + 1);
+                        int clearToY = Math.max(cur.maxY(), st.maxY());
+                        removedBoxes.add(new int[]{cur.minX(), clearFromY, cur.minZ(), cur.maxX(), clearToY, cur.maxZ()});
+                        for (int y = clearFromY; y <= clearToY; y++) {
+                            for (int z = cur.minZ(); z <= cur.maxZ(); z++) {
+                                for (int x = cur.minX(); x <= cur.maxX(); x++) {
+                                    restoreEdits.add(new ChunkSectionBatchWriter.BlockEdit(x, y, z, Blocks.AIR.defaultBlockState()));
+                                }
+                            }
+                        }
                     }
-                    toRestore.add(cur.withDawnProgressiveState(
+                    StructureRegistry.StructureEntry restoredEntry = cur.withDawnProgressiveState(
                             st.blueprintId(), st.tier(), st.targetTier(),
                             st.originX(), st.originY(), st.originZ(),
                             st.minX(), st.minY(), st.minZ(),
@@ -551,7 +565,17 @@ public final class DawnStructureRestoreService {
                             parseBuildState(st.buildStateName(), st.materialized()),
                             parseConstructionMode(st.constructionModeName()),
                             st.placedBlocks(), st.totalBlocks(), st.materialized()
-                    ));
+                    );
+                    if ((cur.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY
+                            || cur.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY)
+                            && st.blueprintId() != null) {
+                        if (st.blueprintId().startsWith("outposts/friendly_")) {
+                            restoredEntry = restoredEntry.withKind(StructureRegistry.StructureKind.OUTPOST_FRIENDLY);
+                        } else if (st.blueprintId().startsWith("outposts/enemy_")) {
+                            restoredEntry = restoredEntry.withKind(StructureRegistry.StructureKind.OUTPOST_ENEMY);
+                        }
+                    }
+                    toRestore.add(restoredEntry);
                 }
             }
             for (BlockPos postPos : POST_DAWN_DIRTY) {

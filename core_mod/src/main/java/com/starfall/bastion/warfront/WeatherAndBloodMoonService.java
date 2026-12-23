@@ -302,7 +302,7 @@ public final class WeatherAndBloodMoonService {
         // Paratrooper / breacher + mortar team outside HQ perimeter
         double px = hq.x() + Math.cos(ang) * 58.0;
         double pz = hq.z() + Math.sin(ang) * 58.0;
-        double py = WarfrontSquadAiService.resolveGroundY(ow, (int) Math.floor(px), (int) Math.floor(pz), hq.y());
+        double py = WarfrontSquadAiService.resolveGroundYFromSky(ow, (int) Math.floor(px), (int) Math.floor(pz), hq.y());
         WarfrontSquadAiService.spawnEnemySquad(ow, data, List.of("breacher", "mortar", "rifleman", "at"),
                 px, py, pz, "hq", "bloodmoon_ground", true, false);
     }

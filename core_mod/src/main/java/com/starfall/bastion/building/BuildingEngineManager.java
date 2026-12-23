@@ -131,9 +131,11 @@ public final class BuildingEngineManager {
             DawnStructureRestoreService.resumePendingRestore(server, data);
         }
 
-        // Resume interrupted initial async planning OR HQ build after cold restart (NEVER during STAGING)
+        // Resume interrupted initial async planning OR HQ build after cold restart (NEVER during STAGING or pending DAWN_RESTORE)
         StructureRegistry.HqCompoundState hqState = reg.getHqState();
-        if (shouldResumeInitialPlanning(data.getPhase(), hqState, data.getHqAnchor(), data.getCitadelAnchor())) {
+        if (data.getPendingDawnRestoreDay() > 0) {
+            // Wait for DAWN_RESTORE to finish; WarfrontManager.restoreDawn handles post-restore outpost sync.
+        } else if (shouldResumeInitialPlanning(data.getPhase(), hqState, data.getHqAnchor(), data.getCitadelAnchor())) {
             beginInitialCampaignBuild(server, data);
         } else if (hqState != null && !hqState.hqBuildComplete()) {
             enqueuePendingFromRegistry(server, ow, data, cfg, true);
@@ -170,6 +172,38 @@ public final class BuildingEngineManager {
                     );
                     SCHEDULER.enqueue(new SlicedBuildScheduler.BuildJob(
                             "resume_road_upgrade_" + e.id(),
+                            SlicedBuildScheduler.JobCategory.SLOT_UPGRADE,
+                            e.id(),
+                            edits,
+                            () -> {
+                                StructureEntryMarkComplete(reg, e.id());
+                                data.setDirty();
+                            }
+                    ));
+                } else if ((e.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY
+                        || e.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY)
+                        && e.buildState() == StructureRegistry.BuildState.UNDER_CONSTRUCTION) {
+                    List<ChunkSectionBatchWriter.BlockEdit> edits = new ArrayList<>();
+                    int floorY = Math.max(cfg.minWritableY(), e.originY());
+                    int clearFromY = Math.max(cfg.minCutY(), floorY + 1);
+                    int clearToY = e.maxY();
+                    var airState = Blocks.AIR.defaultBlockState();
+                    for (int y = clearFromY; y <= clearToY; y++) {
+                        for (int z = e.minZ(); z <= e.maxZ(); z++) {
+                            for (int x = e.minX(); x <= e.maxX(); x++) {
+                                edits.add(new ChunkSectionBatchWriter.BlockEdit(x, y, z, airState));
+                            }
+                        }
+                    }
+                    edits.addAll(buildExternalWithFoundationEdits(e, cfg, createBackgroundTerrainGrid(ow)));
+                    edits.sort(java.util.Comparator
+                            .comparingInt((ChunkSectionBatchWriter.BlockEdit ed) -> ed.x() >> 4)
+                            .thenComparingInt(ed -> ed.z() >> 4)
+                            .thenComparingInt(ChunkSectionBatchWriter.BlockEdit::y));
+                    reg.register(e.withProgress(0, Math.max(1, edits.size()),
+                            StructureRegistry.BuildState.UNDER_CONSTRUCTION, false, e.tier()));
+                    SCHEDULER.enqueue(new SlicedBuildScheduler.BuildJob(
+                            "resume_outpost_" + e.id(),
                             SlicedBuildScheduler.JobCategory.SLOT_UPGRADE,
                             e.id(),
                             edits,
@@ -785,6 +819,107 @@ public final class BuildingEngineManager {
         }
     }
 
+    public static String resolveSwappedOutpostBlueprint(
+            String currentBlueprintId, int tier, boolean toFriendly, BlueprintManifest.Catalog catalog
+    ) {
+        java.util.Set<String> avail = (catalog != null && catalog.templates() != null)
+                ? catalog.templates().keySet() : null;
+        return com.starfall.bastion.warfront.WarfrontDirectorLogic.resolveSwappedOutpostBlueprint(
+                currentBlueprintId, tier, toFriendly, avail
+        );
+    }
+
+    public static boolean swapOutpostFactionBlueprint(
+            MinecraftServer server,
+            ServerLevel ow,
+            CampaignSavedData data,
+            String outpostId,
+            StructureRegistry.StructureKind nextKind
+    ) {
+        if (data == null || outpostId == null || outpostId.isBlank()) return false;
+        if (nextKind != StructureRegistry.StructureKind.OUTPOST_FRIENDLY
+                && nextKind != StructureRegistry.StructureKind.OUTPOST_ENEMY) {
+            return false;
+        }
+        ensureBlueprintsLoaded();
+        StructureRegistry reg = data.getStructureRegistry();
+        StructureRegistry.StructureEntry cur = reg.get(outpostId);
+        if (cur == null) return false;
+
+        boolean toFriendly = (nextKind == StructureRegistry.StructureKind.OUTPOST_FRIENDLY);
+        int tier = Math.max(1, Math.min(5, cur.tier()));
+        BlueprintManifest.Catalog cat = BlueprintManifest.get();
+        String nextBp = resolveSwappedOutpostBlueprint(cur.blueprintId(), tier, toFriendly, cat);
+        BlueprintManifest.TemplateDef nextTd = cat.templates().get(nextBp);
+        int sy = nextTd != null ? nextTd.sizeY() : Math.max(14, cur.maxY() - cur.originY() + 1);
+        int nextMaxY = Math.max(cur.maxY(), cur.originY() + sy - 1);
+
+        SCHEDULER.cancelCategoryForStructure(SlicedBuildScheduler.JobCategory.SLOT_UPGRADE, cur.id());
+        SCHEDULER.cancelCategoryForStructure(SlicedBuildScheduler.JobCategory.HQ_BUILD, cur.id());
+        SCHEDULER.cancelCategoryForStructure(SlicedBuildScheduler.JobCategory.STREAM_BUILD, cur.id());
+        data.getFieldConstructionStore().clearGhostsForStructure(cur.id());
+
+        boolean shouldRebuildNow = ow != null && (cur.materialized()
+                || cur.buildState() == StructureRegistry.BuildState.UNDER_CONSTRUCTION);
+        if (shouldRebuildNow) {
+            BuildingConfig cfg = StarfallConfig.get().buildings();
+            StructureRegistry.StructureEntry rebuilding = new StructureRegistry.StructureEntry(
+                    cur.id(), nextKind, nextBp, cur.slotId(), tier, tier,
+                    cur.originX(), cur.originY(), cur.originZ(), cur.rotation(),
+                    cur.minX(), cur.minY(), cur.minZ(),
+                    cur.maxX(), nextMaxY, cur.maxZ(),
+                    cur.padMinX(), cur.padMinZ(), cur.padMaxX(), cur.padMaxZ(),
+                    StructureRegistry.BuildState.UNDER_CONSTRUCTION,
+                    StructureRegistry.ConstructionMode.INSTANT_SLICED,
+                    0, 1, false, cur.createdDay(), cur.roadCenterline(), cur.roadWidth()
+            );
+            List<ChunkSectionBatchWriter.BlockEdit> edits = new ArrayList<>();
+            int floorY = Math.max(cfg.minWritableY(), cur.originY());
+            int clearFromY = Math.max(cfg.minCutY(), floorY + 1);
+            int clearToY = Math.max(cur.maxY(), cur.originY() + sy + 1);
+            var airState = Blocks.AIR.defaultBlockState();
+            for (int y = clearFromY; y <= clearToY; y++) {
+                for (int z = cur.minZ(); z <= cur.maxZ(); z++) {
+                    for (int x = cur.minX(); x <= cur.maxX(); x++) {
+                        edits.add(new ChunkSectionBatchWriter.BlockEdit(x, y, z, airState));
+                    }
+                }
+            }
+            edits.addAll(buildExternalWithFoundationEdits(
+                    rebuilding, cfg, createBackgroundTerrainGrid(ow)
+            ));
+            edits.sort(java.util.Comparator
+                    .comparingInt((ChunkSectionBatchWriter.BlockEdit ed) -> ed.x() >> 4)
+                    .thenComparingInt(ed -> ed.z() >> 4)
+                    .thenComparingInt(ChunkSectionBatchWriter.BlockEdit::y));
+            reg.register(rebuilding.withProgress(0, Math.max(1, edits.size()),
+                    StructureRegistry.BuildState.UNDER_CONSTRUCTION, false, tier));
+            SCHEDULER.enqueue(new SlicedBuildScheduler.BuildJob(
+                    "swap_outpost_" + cur.id(),
+                    SlicedBuildScheduler.JobCategory.SLOT_UPGRADE,
+                    cur.id(),
+                    edits,
+                    () -> {
+                        StructureEntryMarkComplete(reg, cur.id());
+                        data.setDirty();
+                    }
+            ));
+        } else {
+            reg.register(new StructureRegistry.StructureEntry(
+                    cur.id(), nextKind, nextBp, cur.slotId(), tier, tier,
+                    cur.originX(), cur.originY(), cur.originZ(), cur.rotation(),
+                    cur.minX(), cur.minY(), cur.minZ(),
+                    cur.maxX(), nextMaxY, cur.maxZ(),
+                    cur.padMinX(), cur.padMinZ(), cur.padMaxX(), cur.padMaxZ(),
+                    StructureRegistry.BuildState.PLANNED,
+                    StructureRegistry.ConstructionMode.INSTANT_SLICED,
+                    0, cur.totalBlocks(), false, cur.createdDay(), cur.roadCenterline(), cur.roadWidth()
+            ));
+        }
+        data.setDirty();
+        return true;
+    }
+
     public static int resolveExternalBlueprintTier(BlueprintManifest.Catalog catalog, String blueprintId) {
         if (catalog != null && blueprintId != null) {
             BlueprintManifest.TemplateDef td = catalog.templates().get(blueprintId);
@@ -1010,7 +1145,8 @@ public final class BuildingEngineManager {
                     int clearStart = (hasBasement && (!isWaterCol || !rim))
                             ? Math.max(cfg.minCutY(), subBaseY + 1)
                             : Math.max(cfg.minCutY(), floorY + 1);
-                    int clearTop = Math.max(col.surfaceY() + 3, floorY + 14);
+                    int tplHeight = td != null ? Math.max(14, td.sizeY() + 2) : 16;
+                    int clearTop = Math.max(col.surfaceY() + 3, floorY + tplHeight);
                     for (int y = clearStart; y <= clearTop; y++) {
                         dedup.put(BlockPos.asLong(x, y, z), new ChunkSectionBatchWriter.BlockEdit(x, y, z, air));
                     }

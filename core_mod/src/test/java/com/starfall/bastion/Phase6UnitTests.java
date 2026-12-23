@@ -360,6 +360,87 @@ public final class Phase6UnitTests {
         check("rc6_f".equals(pairRc6.friendlyOutpostId()) && "rc6_e".equals(pairRc6.enemyOutpostId()),
                 "RC6 two-leg staging/advance pair resolves opposing enemy outpost");
 
+        // RC7: Full 28-template outpost faction swap bijection (enemy <-> friendly across T1..T5)
+        String[][] swapPairs = {
+                {"outposts/enemy_universal_t1", "outposts/friendly_universal_t1", "1"},
+                {"outposts/enemy_universal_t2", "outposts/friendly_universal_t2", "2"},
+                {"outposts/enemy_bastion_t3", "outposts/friendly_bunker_t3", "3"},
+                {"outposts/enemy_bastion_t4", "outposts/friendly_bunker_t4", "4"},
+                {"outposts/enemy_bastion_t5", "outposts/friendly_bunker_t5", "5"},
+                {"outposts/enemy_bio_relay_t3", "outposts/friendly_medbay_t3", "3"},
+                {"outposts/enemy_bio_relay_t4", "outposts/friendly_medbay_t4", "4"},
+                {"outposts/enemy_bio_relay_t5", "outposts/friendly_medbay_t5", "5"},
+                {"outposts/enemy_mining_rig_t3", "outposts/friendly_mining_outpost_t3", "3"},
+                {"outposts/enemy_mining_rig_t4", "outposts/friendly_mining_outpost_t4", "4"},
+                {"outposts/enemy_mining_rig_t5", "outposts/friendly_mining_outpost_t5", "5"},
+                {"outposts/enemy_motor_pool_t3", "outposts/friendly_motor_depot_t3", "3"},
+                {"outposts/enemy_motor_pool_t4", "outposts/friendly_motor_depot_t4", "4"},
+                {"outposts/enemy_motor_pool_t5", "outposts/friendly_motor_depot_t5", "5"}
+        };
+        java.util.Set<String> all28 = new java.util.HashSet<>();
+        for (String[] sp : swapPairs) {
+            all28.add(sp[0]);
+            all28.add(sp[1]);
+        }
+        check(all28.size() == 28, "28 outpost templates in swap table");
+        for (String[] sp : swapPairs) {
+            int t = Integer.parseInt(sp[2]);
+            String toF = WarfrontDirectorLogic.resolveSwappedOutpostBlueprint(sp[0], t, true, all28);
+            String toE = WarfrontDirectorLogic.resolveSwappedOutpostBlueprint(sp[1], t, false, all28);
+            check(sp[1].equals(toF), "swap enemy->friendly mismatch: " + sp[0] + " -> " + toF);
+            check(sp[0].equals(toE), "swap friendly->enemy mismatch: " + sp[1] + " -> " + toE);
+        }
+
+        // RC7: Mid-edge 3D tunnel/highway projection in ConvoyRoadGraph (>110m from both endpoint nodes)
+        StructureRegistry regMid = new StructureRegistry();
+        regMid.register(makeOutpost("mid_f", StructureRegistry.StructureKind.OUTPOST_FRIENDLY, 1, 0, 0));
+        regMid.register(makeOutpost("mid_e", StructureRegistry.StructureKind.OUTPOST_ENEMY, 1, 320, 0));
+        List<int[]> tunnelCl = new java.util.ArrayList<>();
+        for (int x = 0; x <= 320; x += 10) {
+            // Flat y=72 tunnel floor through the middle [80..240]
+            int y = (x >= 80 && x <= 240) ? 72 : 64;
+            tunnelCl.add(new int[]{x, y, 0});
+        }
+        regMid.register(new StructureRegistry.StructureEntry(
+                "mid_tunnel_road", StructureRegistry.StructureKind.ROAD_SEGMENT, "road/tier_2", "",
+                2, 2, 0, 62, -4, 0, 0, 62, -4, 320, 76, 4, 0, -4, 320, 4,
+                StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED,
+                tunnelCl.size(), tunnelCl.size(), true, 1, tunnelCl, 7
+        ));
+        var midGraph = com.starfall.bastion.logistics.ConvoyRoadGraph.build(regMid, null, null);
+        var midProj = midGraph.findClosestExteriorEdgeProjection(160.5, 0.5, 48.0, java.util.Set.of());
+        check(midProj != null && midProj.distMeters() < 2.0 && Math.abs(midProj.y() - 73.0) < 0.5,
+                "mid-edge projection snaps to tunnel y=73 (deck 72+1)");
+        var midRoute = midGraph.findRoute(160.5, 0.5, 300.5, 0.5, java.util.Set.of(),
+                com.starfall.bastion.logistics.LogisticsConfig.defaults(), 110.0, null);
+        check(midRoute.reachable() && midRoute.waypoints().size() >= 8,
+                "mid-edge findRoute reachable >110m from endpoint nodes (got wps=" + midRoute.waypoints().size() + ")");
+        boolean keptTunnelY = midRoute.waypoints().stream().anyMatch(w -> Math.abs(w[0] - 180.5) <= 6.0 && Math.abs(w[1] - 73.0) < 0.5);
+        check(keptTunnelY, "mid-edge route preserves tunnel elevation y=73");
+        var sameEdgeRoute = midGraph.findRoute(120.5, 0.5, 210.5, 0.5, java.util.Set.of(),
+                com.starfall.bastion.logistics.LogisticsConfig.defaults(), 110.0, null);
+        check(sameEdgeRoute.reachable() && sameEdgeRoute.waypoints().size() >= 4,
+                "same-edge tunnel slice route reachable");
+        // H2 regression: same-segment projection (t=0.2 -> t=0.8 inside [150.5..160.5]) MUST stay monotonic (zero backtrack/overshoot)
+        var monoRoute = midGraph.findRoute(152.5, 0.5, 158.5, 0.5, java.util.Set.of(),
+                com.starfall.bastion.logistics.LogisticsConfig.defaults(), 110.0, null);
+        check(monoRoute.reachable() && monoRoute.waypoints().size() == 2
+                        && monoRoute.waypoints().get(0)[0] >= 152.0 && monoRoute.waypoints().get(1)[0] <= 159.0,
+                "H2 same-segment projection monotonic without backtrack/overshoot (wps=" + monoRoute.waypoints().size() + ")");
+        // M3 regression: stacked bridge (y=88) vs tunnel (y=72) picks matching refY elevation
+        regMid.register(new StructureRegistry.StructureEntry(
+                "mid_bridge_road", StructureRegistry.StructureKind.ROAD_SEGMENT, "road/tier_2", "",
+                2, 2, 100, 86, -4, 0, 100, 86, -4, 220, 92, 4, 100, -4, 220, 4,
+                StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED,
+                2, 2, true, 1, List.of(new int[]{100, 88, 0}, new int[]{220, 88, 0}), 7
+        ));
+        var stackedGraph = com.starfall.bastion.logistics.ConvoyRoadGraph.build(regMid, null, null);
+        var lowProj = stackedGraph.findClosestExteriorEdgeProjection(160.5, 0.5, 73.0, 48.0, java.util.Set.of());
+        var highProj = stackedGraph.findClosestExteriorEdgeProjection(160.5, 0.5, 89.0, 48.0, java.util.Set.of());
+        check(lowProj != null && Math.abs(lowProj.y() - 73.0) < 0.5
+                        && highProj != null && Math.abs(highProj.y() - 89.0) < 0.5,
+                "M3 refY picks matching tunnel vs bridge elevation");
+
         System.out.println("[Phase6UnitTests] PASS " + passed + "/" + passed + " checks");
     }
 

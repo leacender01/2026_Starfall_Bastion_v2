@@ -1060,6 +1060,54 @@ public final class CompanionAiService {
         );
     }
 
+    public static double resolveCleanBallisticAimY(
+            ServerLevel ow, Entity shooter, Entity target, boolean isAntiTank, float bulletSpeed
+    ) {
+        if (ow == null || shooter == null || target == null) return Double.NaN;
+        double sx = shooter.getX();
+        double sy = (shooter instanceof LivingEntity le)
+                ? (le.getEyeY() - 0.1)
+                : (shooter.getY() + shooter.getBbHeight() * 0.85);
+        double sz = shooter.getZ();
+        Vec3 from = new Vec3(sx, sy, sz);
+        double grav = isAntiTank ? 0.015 : 0.01;
+        double spd = Math.max(0.5, bulletSpeed);
+        double[] ratios = {0.78, 0.90, 0.50};
+        for (double ratio : ratios) {
+            double aimY = target.getY() + target.getBbHeight() * ratio;
+            Vec3 to = new Vec3(target.getX(), aimY, target.getZ());
+            if (ow.clip(new net.minecraft.world.level.ClipContext(
+                    from, to, net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE, shooter
+            )).getType() != net.minecraft.world.phys.HitResult.Type.MISS) {
+                continue;
+            }
+            double dist = from.distanceTo(to);
+            if (dist > 4.0) {
+                double tFlight = dist / spd;
+                double dyLead = (aimY - sy) + 0.5 * grav * tFlight * tFlight;
+                double midX = 0.5 * (sx + target.getX());
+                double midZ = 0.5 * (sz + target.getZ());
+                double midY = sy + 0.5 * dyLead - 0.125 * grav * tFlight * tFlight;
+                Vec3 mid = new Vec3(midX, midY, midZ);
+                if (ow.clip(new net.minecraft.world.level.ClipContext(
+                        from, mid, net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                        net.minecraft.world.level.ClipContext.Fluid.NONE, shooter
+                )).getType() != net.minecraft.world.phys.HitResult.Type.MISS) {
+                    continue;
+                }
+                if (ow.clip(new net.minecraft.world.level.ClipContext(
+                        mid, to, net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                        net.minecraft.world.level.ClipContext.Fluid.NONE, shooter
+                )).getType() != net.minecraft.world.phys.HitResult.Type.MISS) {
+                    continue;
+                }
+            }
+            return aimY;
+        }
+        return Double.NaN;
+    }
+
     public static boolean fireTaCZBulletFaction(
             ServerLevel ow, Entity shooter, Entity target,
             String gunIdStr, String ammoIdStr,
@@ -1079,21 +1127,9 @@ public final class CompanionAiService {
             double sz = shooter.getZ();
 
             double dxRaw = target.getX() - sx;
-            double aimY = target.getY() + target.getBbHeight() * 0.78;
-            net.minecraft.world.phys.Vec3 fromV = new Vec3(sx, sy, sz);
-            net.minecraft.world.phys.Vec3 highV = new Vec3(target.getX(), aimY, target.getZ());
-            if (ow.clip(new net.minecraft.world.level.ClipContext(
-                    fromV, highV, net.minecraft.world.level.ClipContext.Block.COLLIDER,
-                    net.minecraft.world.level.ClipContext.Fluid.NONE, shooter
-            )).getType() != net.minecraft.world.phys.HitResult.Type.MISS) {
-                double midY = target.getY() + target.getBbHeight() * 0.50;
-                net.minecraft.world.phys.Vec3 midV = new Vec3(target.getX(), midY, target.getZ());
-                if (ow.clip(new net.minecraft.world.level.ClipContext(
-                        fromV, midV, net.minecraft.world.level.ClipContext.Block.COLLIDER,
-                        net.minecraft.world.level.ClipContext.Fluid.NONE, shooter
-                )).getType() == net.minecraft.world.phys.HitResult.Type.MISS) {
-                    aimY = midY;
-                }
+            double aimY = resolveCleanBallisticAimY(ow, shooter, target, isAntiTank, bulletSpeed);
+            if (Double.isNaN(aimY)) {
+                return false;
             }
             double dyRaw = aimY - sy;
             double dzRaw = target.getZ() - sz;
@@ -1248,7 +1284,7 @@ public final class CompanionAiService {
         for (Entity ent : list) {
             if (!isHostileTarget(ent)) continue;
             boolean friendly = isFriendlyEntity(ent);
-            boolean los = comp.hasLineOfSight(ent);
+            boolean los = !Double.isNaN(resolveCleanBallisticAimY(ow, comp, ent, role.isAntiTank(), role.bulletSpeed()));
             double hp = 40.0;
             double maxHp = 40.0;
             double armor = 0.0;

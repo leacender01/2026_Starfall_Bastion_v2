@@ -750,17 +750,26 @@ public final class ConvoyRoadGraph {
     }
 
     public String findNearestNode(double x, double z, double maxDist) {
-        return findNearestNodeAvoidingForward(x, z, maxDist, null);
+        return findNearestNodeAvoidingForward(x, Double.NaN, z, maxDist, null);
+    }
+
+    public String findNearestNode(double x, double refY, double z, double maxDist) {
+        return findNearestNodeAvoidingForward(x, refY, z, maxDist, null);
     }
 
     /**
      * Resolves nearest connected road node while optionally avoiding nodes lying ahead beyond an obstruction.
      */
     public String findNearestNodeAvoidingForward(double x, double z, double maxDist, double[] aheadObstacleXZ) {
+        return findNearestNodeAvoidingForward(x, Double.NaN, z, maxDist, aheadObstacleXZ);
+    }
+
+    public String findNearestNodeAvoidingForward(double x, double refY, double z, double maxDist, double[] aheadObstacleXZ) {
         String best = null;
-        double bestD = maxDist;
+        double bestScore = Double.MAX_VALUE;
         String fallback = null;
-        double fallbackD = maxDist;
+        double fallbackScore = Double.MAX_VALUE;
+        boolean useY = Double.isFinite(refY);
         double obsDx = aheadObstacleXZ != null ? (aheadObstacleXZ[0] - x) : 0.0;
         double obsDz = aheadObstacleXZ != null ? (aheadObstacleXZ[1] - z) : 0.0;
         double obsDist = Math.hypot(obsDx, obsDz);
@@ -779,8 +788,10 @@ public final class ConvoyRoadGraph {
                 if (!hasExt) continue;
             }
             double d = Math.hypot(n.x() - x, n.z() - z);
-            if (d <= fallbackD) {
-                fallbackD = d;
+            if (d > maxDist) continue;
+            double score = useY ? (d + Math.abs(n.y() - refY) * 2.5) : d;
+            if (score < fallbackScore) {
+                fallbackScore = score;
                 fallback = n.id();
             }
             if (aheadObstacleXZ != null && obsDist > 0.5) {
@@ -791,8 +802,8 @@ public final class ConvoyRoadGraph {
                     continue; // Skip far-side node beyond the crater/wall
                 }
             }
-            if (d <= bestD) {
-                bestD = d;
+            if (score < bestScore) {
+                bestScore = score;
                 best = n.id();
             }
         }
@@ -809,11 +820,17 @@ public final class ConvoyRoadGraph {
     }
 
     public String findExplicitNodeNear(double x, double z, double tol, String kindPrefix) {
+        return findExplicitNodeNear(x, Double.NaN, z, tol, kindPrefix);
+    }
+
+    public String findExplicitNodeNear(double x, double refY, double z, double tol, String kindPrefix) {
         String best = null;
         double bestD = tol;
+        boolean useY = Double.isFinite(refY);
         for (RoadNode n : nodes.values()) {
             if (adj.getOrDefault(n.id(), List.of()).isEmpty()) continue;
             if (!n.kind().startsWith(kindPrefix)) continue;
+            if (useY && Math.abs(n.y() - refY) > 6.0) continue;
             double d = Math.hypot(n.x() - x, n.z() - z);
             if (d <= bestD) {
                 bestD = d;
@@ -831,25 +848,140 @@ public final class ConvoyRoadGraph {
             double maxStartSnapDist,
             double[] aheadObstacleXZ
     ) {
+        return findRouteToOutpost(startX, Double.NaN, startZ, outpostId, extraBlockedEdges, cfg, maxStartSnapDist, aheadObstacleXZ);
+    }
+
+    public RouteResult findRouteToOutpost(
+            double startX, double startY, double startZ,
+            String outpostId,
+            Set<String> extraBlockedEdges,
+            LogisticsConfig cfg,
+            double maxStartSnapDist,
+            double[] aheadObstacleXZ
+    ) {
         String goalNode = outpostId != null ? ("op_bay:" + outpostId) : null;
         if (goalNode == null || !nodes.containsKey(goalNode) || adj.getOrDefault(goalNode, List.of()).isEmpty()) {
             return new RouteResult(false, List.of(), List.of(), List.of(), Double.MAX_VALUE, "");
         }
-        String startNode = findExplicitNodeNear(startX, startZ, 3.0, "HQ_GATE:");
+        String startNode = findExplicitNodeNear(startX, startY, startZ, 3.0, "HQ_GATE:");
         if (startNode == null) {
-            startNode = findExplicitNodeNear(startX, startZ, 2.0, "OUTPOST:");
+            startNode = findExplicitNodeNear(startX, startY, startZ, 2.0, "OUTPOST:");
         }
         if (startNode == null) {
-            startNode = findNearestNodeAvoidingForward(startX, startZ, maxStartSnapDist, aheadObstacleXZ);
+            startNode = findNearestNodeAvoidingForward(startX, startY, startZ, maxStartSnapDist, aheadObstacleXZ);
+        }
+        RoadNode sn = startNode != null ? nodes.get(startNode) : null;
+        double startNodeDist = sn != null ? Math.hypot(sn.x() - startX, sn.z() - startZ) : Double.MAX_VALUE;
+        boolean snVertMismatch = sn != null && Double.isFinite(startY) && Math.abs(sn.y() - startY) > 6.0;
+        EdgeProjection startProj = (startNode == null || startNodeDist > 18.0 || snVertMismatch)
+                ? findClosestExteriorEdgeProjection(startX, startZ, startY, Math.max(48.0, maxStartSnapDist), extraBlockedEdges)
+                : null;
+        boolean snVertAlignedProj = snVertMismatch && startProj != null && Math.abs(startProj.y() - startY) <= 6.0;
+        double snScore = sn != null ? (startNodeDist + (Double.isFinite(startY) ? Math.abs(sn.y() - startY) * 2.5 : 0.0)) : Double.MAX_VALUE;
+        double spScore = startProj != null ? (startProj.distMeters() + (Double.isFinite(startY) ? Math.abs(startProj.y() - startY) * 2.5 : 0.0)) : Double.MAX_VALUE;
+        if (startProj != null && (startNode == null || (snVertAlignedProj ? spScore < snScore : spScore + 8.0 < snScore))) {
+            RoadEdge e = startProj.edge();
+            List<double[]> poly = e.polyline();
+            int sSeg = startProj.segIdx();
+            double spd = cfg != null ? cfg.convoySpeedForRoadTier(e.roadTier()) : 0.45;
+            List<double[]> fwd = new ArrayList<>();
+            fwd.add(new double[]{startProj.x(), startProj.y(), startProj.z(), e.roadTier()});
+            for (int i = sSeg + 1; i < poly.size(); i++) {
+                double[] pt = poly.get(i);
+                appendDedupWaypoint(fwd, pt[0], pt[1], pt[2], e.roadTier());
+            }
+            List<double[]> rev = new ArrayList<>();
+            rev.add(new double[]{startProj.x(), startProj.y(), startProj.z(), e.roadTier()});
+            for (int i = Math.min(sSeg, poly.size() - 1); i >= 0; i--) {
+                double[] pt = poly.get(i);
+                appendDedupWaypoint(rev, pt[0], pt[1], pt[2], e.roadTier());
+            }
+            RouteResult bestRes = null;
+            double bestCost = Double.MAX_VALUE;
+            String[] exitNodes = {e.toNodeId(), e.fromNodeId()};
+            List<List<double[]>> exitPolys = List.of(fwd, rev);
+            for (int ci = 0; ci < 2; ci++) {
+                RouteResult mid = findRouteBetweenNodes(exitNodes[ci], goalNode, extraBlockedEdges, cfg);
+                if (!mid.reachable()) continue;
+                double leadCost = polylineLength(exitPolys.get(ci)) / Math.max(0.15, spd) + startProj.distMeters() * 1.5;
+                double total = leadCost + mid.totalCost();
+                if (total < bestCost) {
+                    bestCost = total;
+                    List<double[]> wps = new ArrayList<>();
+                    for (double[] p : exitPolys.get(ci)) appendDedupWaypoint(wps, p[0], p[1], p[2], p[3]);
+                    for (double[] p : mid.waypoints()) appendDedupWaypoint(wps, p[0], p[1], p[2], p[3]);
+                    List<String> keys = new ArrayList<>();
+                    keys.add(e.edgeKey());
+                    keys.addAll(mid.edgeKeys());
+                    List<Integer> tiers = new ArrayList<>();
+                    tiers.add(e.roadTier());
+                    tiers.addAll(mid.edgeTiers());
+                    bestRes = new RouteResult(true, wps, keys, tiers, total, mid.entryGateId());
+                }
+            }
+            if (bestRes != null) return bestRes;
         }
         if (startNode == null) {
             return new RouteResult(false, List.of(), List.of(), List.of(), Double.MAX_VALUE, "");
         }
-        RoadNode sn = nodes.get(startNode);
-        double snapPenalty = sn != null ? Math.hypot(sn.x() - startX, sn.z() - startZ) : 0.0;
         RouteResult res = findRouteBetweenNodes(startNode, goalNode, extraBlockedEdges, cfg);
         if (!res.reachable()) return res;
-        return new RouteResult(true, res.waypoints(), res.edgeKeys(), res.edgeTiers(), res.totalCost() + snapPenalty * 1.5, res.entryGateId());
+        return new RouteResult(true, res.waypoints(), res.edgeKeys(), res.edgeTiers(), res.totalCost() + startNodeDist * 1.5, res.entryGateId());
+    }
+
+    public record EdgeProjection(RoadEdge edge, int segIdx, double t, double x, double y, double z, double distMeters) {}
+
+    public EdgeProjection findClosestExteriorEdgeProjection(
+            double x, double z, double maxDist, Set<String> extraBlockedEdges
+    ) {
+        return findClosestExteriorEdgeProjection(x, z, Double.NaN, maxDist, extraBlockedEdges);
+    }
+
+    public EdgeProjection findClosestExteriorEdgeProjection(
+            double x, double z, double refY, double maxDist, Set<String> extraBlockedEdges
+    ) {
+        EdgeProjection best = null;
+        double bestScore = Double.MAX_VALUE;
+        boolean useY = Double.isFinite(refY);
+        for (RoadEdge e : edges.values()) {
+            if (isHqInternalEdgeKey(e.edgeKey())) continue;
+            if (damagedEdgeKeys.contains(e.edgeKey())) continue;
+            if (extraBlockedEdges != null && extraBlockedEdges.contains(e.edgeKey())) continue;
+            List<double[]> poly = e.polyline();
+            if (poly == null || poly.isEmpty()) continue;
+            if (poly.size() == 1) {
+                double[] pt = poly.get(0);
+                double d = Math.hypot(x - pt[0], z - pt[2]);
+                if (d <= maxDist) {
+                    double score = useY ? (d + Math.abs(pt[1] - refY) * 2.5) : d;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = new EdgeProjection(e, 0, 0.0, pt[0], pt[1], pt[2], d);
+                    }
+                }
+                continue;
+            }
+            for (int i = 0; i < poly.size() - 1; i++) {
+                double[] a = poly.get(i);
+                double[] b = poly.get(i + 1);
+                double dx = b[0] - a[0];
+                double dz = b[2] - a[2];
+                double len2 = dx * dx + dz * dz;
+                double t = len2 < 1e-6 ? 0.0 : Math.max(0.0, Math.min(1.0, ((x - a[0]) * dx + (z - a[2]) * dz) / len2));
+                double px = a[0] + dx * t;
+                double py = a[1] + (b[1] - a[1]) * t;
+                double pz = a[2] + dz * t;
+                double d = Math.hypot(x - px, z - pz);
+                if (d <= maxDist) {
+                    double score = useY ? (d + Math.abs(py - refY) * 2.5) : d;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = new EdgeProjection(e, i, t, px, py, pz, d);
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     public RouteResult findRoute(
@@ -860,30 +992,179 @@ public final class ConvoyRoadGraph {
             double maxStartSnapDist,
             double[] aheadObstacleXZ
     ) {
-        String startNode = findExplicitNodeNear(startX, startZ, 3.0, "HQ_GATE:");
+        return findRoute(startX, Double.NaN, startZ, goalX, Double.NaN, goalZ, extraBlockedEdges, cfg, maxStartSnapDist, aheadObstacleXZ);
+    }
+
+    public RouteResult findRoute(
+            double startX, double startY, double startZ,
+            double goalX, double goalY, double goalZ,
+            Set<String> extraBlockedEdges,
+            LogisticsConfig cfg,
+            double maxStartSnapDist,
+            double[] aheadObstacleXZ
+    ) {
+        String startNode = findExplicitNodeNear(startX, startY, startZ, 3.0, "HQ_GATE:");
         if (startNode == null) {
-            startNode = findExplicitNodeNear(startX, startZ, 2.0, "OUTPOST:");
+            startNode = findExplicitNodeNear(startX, startY, startZ, 2.0, "OUTPOST:");
         }
         if (startNode == null) {
-            startNode = findNearestNodeAvoidingForward(startX, startZ, maxStartSnapDist, aheadObstacleXZ);
+            startNode = findNearestNodeAvoidingForward(startX, startY, startZ, maxStartSnapDist, aheadObstacleXZ);
         }
-        String goalNode = findExplicitNodeNear(goalX, goalZ, 2.0, "OUTPOST:");
+        String goalNode = findExplicitNodeNear(goalX, goalY, goalZ, 2.0, "OUTPOST:");
         if (goalNode == null) {
-            goalNode = findExplicitNodeNear(goalX, goalZ, 3.0, "HQ_GATE:");
+            goalNode = findExplicitNodeNear(goalX, goalY, goalZ, 3.0, "HQ_GATE:");
         }
         if (goalNode == null) {
-            goalNode = findNearestNode(goalX, goalZ, 96.0);
+            goalNode = findNearestNode(goalX, goalY, goalZ, 96.0);
         }
-        if (startNode == null || goalNode == null) {
-            return new RouteResult(false, List.of(), List.of(), List.of(), Double.MAX_VALUE, "");
+        RoadNode sn = startNode != null ? nodes.get(startNode) : null;
+        RoadNode gn = goalNode != null ? nodes.get(goalNode) : null;
+        double startNodeDist = sn != null ? Math.hypot(sn.x() - startX, sn.z() - startZ) : Double.MAX_VALUE;
+        double goalNodeDist = gn != null ? Math.hypot(gn.x() - goalX, gn.z() - goalZ) : Double.MAX_VALUE;
+        boolean snVertMismatch = sn != null && Double.isFinite(startY) && Math.abs(sn.y() - startY) > 6.0;
+        boolean gnVertMismatch = gn != null && Double.isFinite(goalY) && Math.abs(gn.y() - goalY) > 6.0;
+
+        EdgeProjection startProj = (startNode == null || startNodeDist > 18.0 || snVertMismatch)
+                ? findClosestExteriorEdgeProjection(startX, startZ, startY, Math.max(48.0, maxStartSnapDist), extraBlockedEdges)
+                : null;
+        boolean snVertAlignedProj = snVertMismatch && startProj != null && Math.abs(startProj.y() - startY) <= 6.0;
+        double snScore = sn != null ? (startNodeDist + (Double.isFinite(startY) ? Math.abs(sn.y() - startY) * 2.5 : 0.0)) : Double.MAX_VALUE;
+        double spScore = startProj != null ? (startProj.distMeters() + (Double.isFinite(startY) ? Math.abs(startProj.y() - startY) * 2.5 : 0.0)) : Double.MAX_VALUE;
+        boolean useStartProj = startProj != null && (startNode == null || (snVertAlignedProj ? spScore < snScore : spScore + 8.0 < snScore));
+
+        EdgeProjection goalProj = (goalNode == null || goalNodeDist > 18.0 || gnVertMismatch)
+                ? findClosestExteriorEdgeProjection(goalX, goalZ, goalY, 96.0, extraBlockedEdges)
+                : null;
+        boolean gnVertAlignedProj = gnVertMismatch && goalProj != null && Math.abs(goalProj.y() - goalY) <= 6.0;
+        double gnScore = gn != null ? (goalNodeDist + (Double.isFinite(goalY) ? Math.abs(gn.y() - goalY) * 2.5 : 0.0)) : Double.MAX_VALUE;
+        double gpScore = goalProj != null ? (goalProj.distMeters() + (Double.isFinite(goalY) ? Math.abs(goalProj.y() - goalY) * 2.5 : 0.0)) : Double.MAX_VALUE;
+        boolean useGoalProj = goalProj != null && (goalNode == null || (gnVertAlignedProj ? gpScore < gnScore : gpScore + 8.0 < gnScore));
+
+        if (!useStartProj && !useGoalProj) {
+            if (startNode == null || goalNode == null) {
+                return new RouteResult(false, List.of(), List.of(), List.of(), Double.MAX_VALUE, "");
+            }
+            double snapPenalty = startNodeDist + goalNodeDist;
+            RouteResult res = findRouteBetweenNodes(startNode, goalNode, extraBlockedEdges, cfg);
+            if (!res.reachable()) return res;
+            return new RouteResult(true, res.waypoints(), res.edgeKeys(), res.edgeTiers(), res.totalCost() + snapPenalty * 1.5, res.entryGateId());
         }
-        RoadNode sn = nodes.get(startNode);
-        RoadNode gn = nodes.get(goalNode);
-        double snapPenalty = (sn != null ? Math.hypot(sn.x() - startX, sn.z() - startZ) : 0.0)
-                + (gn != null ? Math.hypot(gn.x() - goalX, gn.z() - goalZ) : 0.0);
-        RouteResult res = findRouteBetweenNodes(startNode, goalNode, extraBlockedEdges, cfg);
-        if (!res.reachable()) return res;
-        return new RouteResult(true, res.waypoints(), res.edgeKeys(), res.edgeTiers(), res.totalCost() + snapPenalty * 1.5, res.entryGateId());
+
+        // Same exterior edge fast path (exact 3D tunnel/highway centerline slice — zero overshoot/backtrack)
+        if (useStartProj && useGoalProj && startProj.edge().edgeKey().equals(goalProj.edge().edgeKey())) {
+            RoadEdge e = startProj.edge();
+            List<double[]> poly = e.polyline();
+            int sSeg = startProj.segIdx();
+            int gSeg = goalProj.segIdx();
+            List<double[]> wps = new ArrayList<>();
+            wps.add(new double[]{startProj.x(), startProj.y(), startProj.z(), e.roadTier()});
+            if (sSeg < gSeg) {
+                for (int i = sSeg + 1; i <= gSeg && i < poly.size(); i++) {
+                    double[] pt = poly.get(i);
+                    appendDedupWaypoint(wps, pt[0], pt[1], pt[2], e.roadTier());
+                }
+            } else if (sSeg > gSeg) {
+                for (int i = Math.min(sSeg, poly.size() - 1); i >= gSeg + 1; i--) {
+                    double[] pt = poly.get(i);
+                    appendDedupWaypoint(wps, pt[0], pt[1], pt[2], e.roadTier());
+                }
+            }
+            appendDedupWaypoint(wps, goalProj.x(), goalProj.y(), goalProj.z(), e.roadTier());
+            double spd = cfg != null ? cfg.convoySpeedForRoadTier(e.roadTier()) : 0.45;
+            double len = polylineLength(wps);
+            double totalCost = len / Math.max(0.15, spd) + (startProj.distMeters() + goalProj.distMeters()) * 1.5;
+            return new RouteResult(true, wps, List.of(e.edgeKey()), List.of(e.roadTier()), totalCost, "");
+        }
+
+        record StitchLeg(String nodeId, List<double[]> waypoints, List<String> edgeKeys, List<Integer> edgeTiers, double cost) {}
+        List<StitchLeg> startCands = new ArrayList<>(2);
+        if (useStartProj) {
+            RoadEdge e = startProj.edge();
+            List<double[]> poly = e.polyline();
+            int sSeg = startProj.segIdx();
+            double spd = cfg != null ? cfg.convoySpeedForRoadTier(e.roadTier()) : 0.45;
+            // Exit toward toNodeId: startProj -> poly[sSeg+1 .. end]
+            List<double[]> fwd = new ArrayList<>();
+            fwd.add(new double[]{startProj.x(), startProj.y(), startProj.z(), e.roadTier()});
+            for (int i = sSeg + 1; i < poly.size(); i++) {
+                double[] pt = poly.get(i);
+                appendDedupWaypoint(fwd, pt[0], pt[1], pt[2], e.roadTier());
+            }
+            startCands.add(new StitchLeg(e.toNodeId(), fwd, List.of(e.edgeKey()), List.of(e.roadTier()),
+                    polylineLength(fwd) / Math.max(0.15, spd) + startProj.distMeters() * 1.5));
+            // Exit toward fromNodeId: startProj -> poly[sSeg .. 0]
+            List<double[]> rev = new ArrayList<>();
+            rev.add(new double[]{startProj.x(), startProj.y(), startProj.z(), e.roadTier()});
+            for (int i = Math.min(sSeg, poly.size() - 1); i >= 0; i--) {
+                double[] pt = poly.get(i);
+                appendDedupWaypoint(rev, pt[0], pt[1], pt[2], e.roadTier());
+            }
+            startCands.add(new StitchLeg(e.fromNodeId(), rev, List.of(e.edgeKey()), List.of(e.roadTier()),
+                    polylineLength(rev) / Math.max(0.15, spd) + startProj.distMeters() * 1.5));
+        } else if (startNode != null) {
+            startCands.add(new StitchLeg(startNode, List.of(), List.of(), List.of(), startNodeDist * 1.5));
+        }
+
+        List<StitchLeg> goalCands = new ArrayList<>(2);
+        if (useGoalProj) {
+            RoadEdge e = goalProj.edge();
+            List<double[]> poly = e.polyline();
+            int gSeg = goalProj.segIdx();
+            double spd = cfg != null ? cfg.convoySpeedForRoadTier(e.roadTier()) : 0.45;
+            // Enter from fromNodeId: poly[0 .. gSeg] -> goalProj
+            List<double[]> fwd = new ArrayList<>();
+            for (int i = 0; i <= Math.min(gSeg, poly.size() - 1); i++) {
+                double[] pt = poly.get(i);
+                appendDedupWaypoint(fwd, pt[0], pt[1], pt[2], e.roadTier());
+            }
+            appendDedupWaypoint(fwd, goalProj.x(), goalProj.y(), goalProj.z(), e.roadTier());
+            goalCands.add(new StitchLeg(e.fromNodeId(), fwd, List.of(e.edgeKey()), List.of(e.roadTier()),
+                    polylineLength(fwd) / Math.max(0.15, spd) + goalProj.distMeters() * 1.5));
+            // Enter from toNodeId: poly[end .. gSeg+1] -> goalProj
+            List<double[]> rev = new ArrayList<>();
+            for (int i = poly.size() - 1; i >= gSeg + 1; i--) {
+                double[] pt = poly.get(i);
+                appendDedupWaypoint(rev, pt[0], pt[1], pt[2], e.roadTier());
+            }
+            appendDedupWaypoint(rev, goalProj.x(), goalProj.y(), goalProj.z(), e.roadTier());
+            goalCands.add(new StitchLeg(e.toNodeId(), rev, List.of(e.edgeKey()), List.of(e.roadTier()),
+                    polylineLength(rev) / Math.max(0.15, spd) + goalProj.distMeters() * 1.5));
+        } else if (goalNode != null) {
+            goalCands.add(new StitchLeg(goalNode, List.of(), List.of(), List.of(), goalNodeDist * 1.5));
+        }
+
+        double bestCost = Double.MAX_VALUE;
+        RouteResult bestRes = null;
+        for (StitchLeg sc : startCands) {
+            for (StitchLeg gc : goalCands) {
+                RouteResult mid = findRouteBetweenNodes(sc.nodeId(), gc.nodeId(), extraBlockedEdges, cfg);
+                if (!mid.reachable()) continue;
+                double total = sc.cost() + mid.totalCost() + gc.cost();
+                if (total < bestCost) {
+                    bestCost = total;
+                    List<double[]> wps = new ArrayList<>();
+                    for (double[] p : sc.waypoints()) appendDedupWaypoint(wps, p[0], p[1], p[2], p[3]);
+                    for (double[] p : mid.waypoints()) appendDedupWaypoint(wps, p[0], p[1], p[2], p[3]);
+                    for (double[] p : gc.waypoints()) appendDedupWaypoint(wps, p[0], p[1], p[2], p[3]);
+                    List<String> keys = new ArrayList<>(sc.edgeKeys());
+                    keys.addAll(mid.edgeKeys());
+                    keys.addAll(gc.edgeKeys());
+                    List<Integer> tiers = new ArrayList<>(sc.edgeTiers());
+                    tiers.addAll(mid.edgeTiers());
+                    tiers.addAll(gc.edgeTiers());
+                    bestRes = new RouteResult(true, wps, keys, tiers, total, mid.entryGateId());
+                }
+            }
+        }
+        return bestRes != null ? bestRes : new RouteResult(false, List.of(), List.of(), List.of(), Double.MAX_VALUE, "");
+    }
+
+    private static void appendDedupWaypoint(List<double[]> list, double x, double y, double z, double tier) {
+        if (!list.isEmpty()) {
+            double[] prev = list.get(list.size() - 1);
+            if (Math.hypot(prev[0] - x, prev[2] - z) < 1.0) return;
+        }
+        list.add(new double[]{x, y, z, tier});
     }
 
     public String findNearestHqNode(double x, double z, double maxDist) {

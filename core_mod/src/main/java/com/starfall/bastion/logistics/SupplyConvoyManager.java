@@ -1526,7 +1526,7 @@ public final class SupplyConvoyManager {
                 for (double[] p : leg.waypoints()) raw.add(new double[]{p[0], p[1], p[2]});
             }
         } else if (!startInHq && !endInHq) {
-            ConvoyRoadGraph.RouteResult rr = graph.findRoute(fromX, fromZ, toX, toZ, Set.of(), cfg, 110.0, null);
+            ConvoyRoadGraph.RouteResult rr = graph.findRoute(fromX, fromY, fromZ, toX, toY, toZ, Set.of(), cfg, 110.0, null);
             if (rr.reachable() && !rr.waypoints().isEmpty()) {
                 for (double[] p : rr.waypoints()) raw.add(new double[]{p[0], p[1], p[2]});
             }
@@ -1558,9 +1558,9 @@ public final class SupplyConvoyManager {
                 HqLegPlan hqLeg;
                 if (startInHq) {
                     hqLeg = planHqInteriorLeg(reg, graph, fromX, fromZ, fromY, gx, gz, gy, Set.of(), Set.of(), cfg, null);
-                    extRr = graph.findRoute(outX, outZ, toX, toZ, Set.of(), cfg, 110.0, null);
+                    extRr = graph.findRoute(outX, gy, outZ, toX, toY, toZ, Set.of(), cfg, 110.0, null);
                 } else {
-                    extRr = graph.findRoute(fromX, fromZ, outX, outZ, Set.of(), cfg, 110.0, null);
+                    extRr = graph.findRoute(fromX, fromY, fromZ, outX, gy, outZ, Set.of(), cfg, 110.0, null);
                     hqLeg = planHqInteriorLeg(reg, graph, gx, gz, gy, toX, toZ, toY, Set.of(), Set.of(), cfg, null);
                 }
                 if (!hqLeg.reachable() || hqLeg.waypoints().isEmpty()) continue;
@@ -2507,9 +2507,11 @@ public final class SupplyConvoyManager {
 
     public static void syncOutpostPadBlocks(ServerLevel ow, CampaignSavedData data, LogisticsStore.OutpostLogisticsState op) {
         if (ow == null || op == null) return;
+        if (!op.friendly) return;
         if (ow.getChunkSource().getChunkNow(op.padX >> 4, op.padZ >> 4) == null) return;
 
         StructureRegistry.StructureEntry outpostEntry = data != null ? data.getStructureRegistry().get(op.outpostId) : null;
+        if (outpostEntry != null && outpostEntry.buildState() == StructureRegistry.BuildState.UNDER_CONSTRUCTION) return;
         boolean justMaterialized = PENDING_MATERIALIZED_OUTPOSTS.remove(op.outpostId);
         // Lazily retrofit existing saves with the 7.3-wide flat circular perimeter ring road + 45-deg grading
         if (!op.ringRoadBuilt && outpostEntry != null && outpostEntry.materialized()) {
