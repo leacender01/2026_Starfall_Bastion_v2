@@ -872,4 +872,246 @@ public final class WarfrontDirectorLogic {
             }
         }
     }
+
+    /**
+     * Pure-Java exact segment-vs-circle intersection test in the XZ plane.
+     * Returns true if the closest point on segment (ax,az)->(bx,bz) to (cx,cz) is within radius r.
+     */
+    public static boolean segmentHitsCircleXZ(
+            double ax, double az, double bx, double bz, double cx, double cz, double r
+    ) {
+        double sx = bx - ax;
+        double sz = bz - az;
+        double len2 = sx * sx + sz * sz;
+        double t = len2 > 1e-9 ? ((cx - ax) * sx + (cz - az) * sz) / len2 : 0.0;
+        if (t < 0.0) t = 0.0;
+        else if (t > 1.0) t = 1.0;
+        double px = ax + t * sx;
+        double pz = az + t * sz;
+        double dx = px - cx;
+        double dz = pz - cz;
+        return dx * dx + dz * dz < r * r;
+    }
+
+    /**
+     * Pure-Java exact keepout wrapper supporting both rectangular AABBs (HQ slots/bastions/small outposts)
+     * and circular 49x49 outpost fortress walls (r=17.5m, strictly inside the 18.5m-22.5m dismount ring at all 360 deg).
+     */
+    public record KeepoutShape(int[] box, boolean circular, double cx, double cz, double r) {
+        public static KeepoutShape aabb(int minX, int minZ, int maxX, int maxZ) {
+            return new KeepoutShape(new int[]{minX, minZ, maxX, maxZ}, false, 0.0, 0.0, 0.0);
+        }
+
+        public static KeepoutShape circle(double cx, double cz, double r) {
+            int x0 = (int) Math.floor(cx - r);
+            int z0 = (int) Math.floor(cz - r);
+            int x1 = (int) Math.ceil(cx + r);
+            int z1 = (int) Math.ceil(cz + r);
+            return new KeepoutShape(new int[]{x0, z0, x1, z1}, true, cx, cz, r);
+        }
+
+        public boolean contains(double x, double z) {
+            if (circular) {
+                double dx = x - cx;
+                double dz = z - cz;
+                return dx * dx + dz * dz < r * r;
+            }
+            return box != null && box.length >= 4 && x >= box[0] && x <= box[2] && z >= box[1] && z <= box[3];
+        }
+
+        public boolean segmentHits(double ax, double az, double bx, double bz) {
+            if (circular) {
+                return segmentHitsCircleXZ(ax, az, bx, bz, cx, cz, r);
+            }
+            if (box == null || box.length < 4) return false;
+            double minX = box[0], minZ = box[1], maxX = box[2], maxZ = box[3];
+            double dx = bx - ax;
+            double dz = bz - az;
+            double t0 = 0.0, t1 = 1.0;
+            double[] p = {-dx, dx, -dz, dz};
+            double[] q = {ax - minX, maxX - ax, az - minZ, maxZ - az};
+            for (int i = 0; i < 4; i++) {
+                if (Math.abs(p[i]) < 1e-12) {
+                    if (q[i] < 0.0) return false;
+                } else {
+                    double t = q[i] / p[i];
+                    if (p[i] < 0.0) {
+                        if (t > t1) return false;
+                        if (t > t0) t0 = t;
+                    } else {
+                        if (t < t0) return false;
+                        if (t < t1) t1 = t;
+                    }
+                }
+            }
+            return t0 <= t1;
+        }
+    }
+
+    /**
+     * Plans a clean detour around circular or rectangular keepouts without diagonal corner trapping.
+     */
+    public static boolean appendKeepoutSafePath(
+            List<double[]> out,
+            double[] prev,
+            double[] cur,
+            List<KeepoutShape> keepouts,
+            double maxStep,
+            int depth
+    ) {
+        if (keepouts != null && !keepouts.isEmpty()) {
+            KeepoutShape blocking = null;
+            for (KeepoutShape k : keepouts) {
+                if (k.contains(prev[0], prev[2]) || k.contains(cur[0], cur[2])) continue;
+                if (k.segmentHits(prev[0], prev[2], cur[0], cur[2])) {
+                    blocking = k;
+                    break;
+                }
+            }
+            if (blocking != null) {
+                if (depth >= 3) {
+                    return false;
+                }
+                double midY = 0.5 * (prev[1] + cur[1]);
+                if (blocking.circular()) {
+                    // Tangential arc around the circle at R = r + 3.5 (21.0m) strictly clears r=17.5m on all 360 deg
+                    double ringR = blocking.r() + 3.5;
+                    double a0 = Math.atan2(prev[2] - blocking.cz(), prev[0] - blocking.cx());
+                    double a1 = Math.atan2(cur[2] - blocking.cz(), cur[0] - blocking.cx());
+                    double delta = a1 - a0;
+                    while (delta > Math.PI) delta -= Math.PI * 2.0;
+                    while (delta < -Math.PI) delta += Math.PI * 2.0;
+                    // Try shorter arc first, then longer arc if obstructed by another keepout
+                    double[] arcDeltas = {delta, delta >= 0.0 ? delta - Math.PI * 2.0 : delta + Math.PI * 2.0};
+                    for (double dAng : arcDeltas) {
+                        int segs = Math.max(2, (int) Math.ceil(Math.abs(dAng) / Math.toRadians(25.0)));
+                        List<double[]> chain = new ArrayList<>(segs);
+                        boolean clear = true;
+                        for (int s = 1; s < segs; s++) {
+                            double ang = a0 + (dAng * s) / segs;
+                            double wx = blocking.cx() + Math.cos(ang) * ringR;
+                            double wz = blocking.cz() + Math.sin(ang) * ringR;
+                            if (pointInsideAnyKeepoutShape(wx, wz, keepouts)) {
+                                clear = false;
+                                break;
+                            }
+                            chain.add(new double[]{wx, midY, wz});
+                        }
+                        if (!clear) continue;
+                        double[] cPrev = prev;
+                        boolean segsOk = true;
+                        for (double[] wp : chain) {
+                            if (segmentHitsAnyNonExemptShape(cPrev[0], cPrev[2], wp[0], wp[2], keepouts)) {
+                                segsOk = false;
+                                break;
+                            }
+                            cPrev = wp;
+                        }
+                        if (segsOk && !segmentHitsAnyNonExemptShape(cPrev[0], cPrev[2], cur[0], cur[2], keepouts)) {
+                            cPrev = prev;
+                            for (double[] wp : chain) {
+                                appendDensifiedSegmentXZ(out, cPrev, wp, maxStep);
+                                cPrev = wp;
+                            }
+                            appendDensifiedSegmentXZ(out, cPrev, cur, maxStep);
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
+                int[] box = blocking.box();
+                double pad = 3.0;
+                double[][] corners = new double[][]{
+                        {box[0] - pad, midY, box[1] - pad},
+                        {box[2] + pad, midY, box[1] - pad},
+                        {box[0] - pad, midY, box[3] + pad},
+                        {box[2] + pad, midY, box[3] + pad}
+                };
+                double[] bestCorner = null;
+                double bestLen = Double.MAX_VALUE;
+                for (double[] c : corners) {
+                    if (pointInsideAnyKeepoutShape(c[0], c[2], keepouts)) continue;
+                    if (segmentHitsAnyNonExemptShape(prev[0], prev[2], c[0], c[2], keepouts)) continue;
+                    if (segmentHitsAnyNonExemptShape(c[0], c[2], cur[0], cur[2], keepouts)) continue;
+                    double l = Math.hypot(c[0] - prev[0], c[2] - prev[2]) + Math.hypot(cur[0] - c[0], cur[2] - c[2]);
+                    if (l < bestLen) {
+                        bestLen = l;
+                        bestCorner = c;
+                    }
+                }
+                if (bestCorner != null) {
+                    return appendKeepoutSafePath(out, prev, bestCorner, keepouts, maxStep, depth + 1)
+                            && appendKeepoutSafePath(out, bestCorner, cur, keepouts, maxStep, depth + 1);
+                }
+                double[][][] chains = new double[][][]{
+                        {corners[0], corners[1]},
+                        {corners[2], corners[3]},
+                        {corners[0], corners[2]},
+                        {corners[1], corners[3]}
+                };
+                double[] bestC1 = null;
+                double[] bestC2 = null;
+                double bestChain = Double.MAX_VALUE;
+                for (double[][] ch : chains) {
+                    double[] a = ch[0], b = ch[1];
+                    for (int flip = 0; flip < 2; flip++) {
+                        double[] p1 = flip == 0 ? a : b;
+                        double[] p2 = flip == 0 ? b : a;
+                        if (pointInsideAnyKeepoutShape(p1[0], p1[2], keepouts) || pointInsideAnyKeepoutShape(p2[0], p2[2], keepouts)) continue;
+                        if (segmentHitsAnyNonExemptShape(prev[0], prev[2], p1[0], p1[2], keepouts)) continue;
+                        if (segmentHitsAnyNonExemptShape(p1[0], p1[2], p2[0], p2[2], keepouts)) continue;
+                        if (segmentHitsAnyNonExemptShape(p2[0], p2[2], cur[0], cur[2], keepouts)) continue;
+                        double l = Math.hypot(p1[0] - prev[0], p1[2] - prev[2])
+                                + Math.hypot(p2[0] - p1[0], p2[2] - p1[2])
+                                + Math.hypot(cur[0] - p2[0], cur[2] - p2[2]);
+                        if (l < bestChain) {
+                            bestChain = l;
+                            bestC1 = p1;
+                            bestC2 = p2;
+                        }
+                    }
+                }
+                if (bestC1 != null) {
+                    return appendKeepoutSafePath(out, prev, bestC1, keepouts, maxStep, depth + 1)
+                            && appendKeepoutSafePath(out, bestC1, bestC2, keepouts, maxStep, depth + 1)
+                            && appendKeepoutSafePath(out, bestC2, cur, keepouts, maxStep, depth + 1);
+                }
+                return false;
+            }
+        }
+        appendDensifiedSegmentXZ(out, prev, cur, maxStep);
+        return true;
+    }
+
+    private static boolean pointInsideAnyKeepoutShape(double x, double z, List<KeepoutShape> keepouts) {
+        if (keepouts == null) return false;
+        for (KeepoutShape k : keepouts) {
+            if (k.contains(x, z)) return true;
+        }
+        return false;
+    }
+
+    private static boolean segmentHitsAnyNonExemptShape(
+            double ax, double az, double bx, double bz, List<KeepoutShape> keepouts
+    ) {
+        if (keepouts == null || keepouts.isEmpty()) return false;
+        for (KeepoutShape k : keepouts) {
+            if (k.contains(ax, az) || k.contains(bx, bz)) continue;
+            if (k.segmentHits(ax, az, bx, bz)) return true;
+        }
+        return false;
+    }
+
+    private static void appendDensifiedSegmentXZ(List<double[]> out, double[] from, double[] to, double maxStep) {
+        double dx = to[0] - from[0];
+        double dy = to[1] - from[1];
+        double dz = to[2] - from[2];
+        double dist = Math.hypot(dx, dz);
+        int steps = Math.max(1, (int) Math.ceil(dist / maxStep));
+        for (int s = 1; s <= steps; s++) {
+            double t = (double) s / (double) steps;
+            out.add(new double[]{from[0] + dx * t, from[1] + dy * t, from[2] + dz * t});
+        }
+    }
 }

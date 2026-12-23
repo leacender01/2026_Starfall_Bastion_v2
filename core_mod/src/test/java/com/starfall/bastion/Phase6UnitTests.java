@@ -313,6 +313,53 @@ public final class Phase6UnitTests {
         check(!WarfrontDirectorLogic.pointInPolygonXZ(95.0, 95.0, octagon), "octagon rejects exterior AABB corner (95,95)");
         check(WarfrontDirectorLogic.pointInPolygonXZ(50.0, 50.0, octagon), "octagon contains interior (50,50)");
 
+        // RC6: Exact circular keepout (r=17.5m) routes cleanly around 49x49 outposts for ALL 360-deg
+        // diagonal dismount/approach points (r=19.0m infantry & r=20.5m vehicle rings) without trapping!
+        List<WarfrontDirectorLogic.KeepoutShape> circKeep = List.of(
+                WarfrontDirectorLogic.KeepoutShape.circle(200.5, 200.5, 17.5)
+        );
+        for (int deg = 0; deg < 360; deg += 15) {
+            double rad = Math.toRadians(deg);
+            for (double rTest : new double[]{19.0, 20.5, 22.5}) {
+                double[] startPt = {200.5 + Math.cos(rad) * rTest, 65.0, 200.5 + Math.sin(rad) * rTest};
+                double[] goalFar = {0.5, 65.0, 0.5};
+                List<double[]> routed = new java.util.ArrayList<>();
+                boolean okOut = WarfrontDirectorLogic.appendKeepoutSafePath(routed, startPt, goalFar, circKeep, 11.0, 0);
+                check(okOut && !routed.isEmpty(), "circular keepout exit trapped at deg=" + deg + " r=" + rTest);
+                double[] prev = startPt;
+                for (double[] wp : routed) {
+                    check(!WarfrontDirectorLogic.segmentHitsCircleXZ(prev[0], prev[2], wp[0], wp[2], 200.5, 200.5, 17.45),
+                            "circular keepout path clipped wall at deg=" + deg + " r=" + rTest);
+                    prev = wp;
+                }
+                List<double[]> routedIn = new java.util.ArrayList<>();
+                boolean okIn = WarfrontDirectorLogic.appendKeepoutSafePath(routedIn, goalFar, startPt, circKeep, 11.0, 0);
+                check(okIn && !routedIn.isEmpty(), "circular keepout entry trapped at deg=" + deg + " r=" + rTest);
+            }
+        }
+        // Rectangular AABB keepout still detours cleanly around HQ slots/bastions
+        List<WarfrontDirectorLogic.KeepoutShape> boxKeep = List.of(
+                WarfrontDirectorLogic.KeepoutShape.aabb(-10, -10, 10, 10)
+        );
+        List<double[]> boxOut = new java.util.ArrayList<>();
+        check(WarfrontDirectorLogic.appendKeepoutSafePath(boxOut, new double[]{0, 64, -30}, new double[]{0, 64, 30}, boxKeep, 11.0, 0)
+                && !boxOut.isEmpty(), "rectangular AABB keepout detour succeeds");
+
+        // RC6: Frontline pair always selects opposing enemy outpost even during grace period for two-leg advance
+        StructureRegistry regRc6 = new StructureRegistry();
+        regRc6.register(makeOutpost("rc6_f", StructureRegistry.StructureKind.OUTPOST_FRIENDLY, 1, 0, 200));
+        regRc6.register(makeOutpost("rc6_e", StructureRegistry.StructureKind.OUTPOST_ENEMY, 2, 0, 420));
+        regRc6.register(makeRoad("rc6_r", 0, 214, 0, 406));
+        WarfrontStore wsRc6 = new WarfrontStore();
+        WarfrontStore.OutpostWarState stF = new WarfrontStore.OutpostWarState("rc6_f", WarfrontStore.Faction.FRIENDLY, 1, 40);
+        stF.graceUntilGameTime = 999999L;
+        wsRc6.putOutpost(stF);
+        wsRc6.putOutpost(new WarfrontStore.OutpostWarState("rc6_e", WarfrontStore.Faction.ENEMY, 2, 40));
+        var adjRc6 = WarfrontDirectorLogic.computeFrontlineAdjacency(regRc6, wsRc6);
+        var pairRc6 = WarfrontDirectorLogic.pickActiveFrontlinePair(adjRc6, regRc6, wsRc6, 0, 0);
+        check("rc6_f".equals(pairRc6.friendlyOutpostId()) && "rc6_e".equals(pairRc6.enemyOutpostId()),
+                "RC6 two-leg staging/advance pair resolves opposing enemy outpost");
+
         System.out.println("[Phase6UnitTests] PASS " + passed + "/" + passed + " checks");
     }
 

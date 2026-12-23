@@ -1601,15 +1601,23 @@ public final class SupplyConvoyManager {
             raw.add(new double[]{toX, toY, toZ});
         }
 
-        // Densify segments to ~11m max step and skirt solid outpost/HQ building keepouts
-        List<int[]> keepouts = new ArrayList<>();
+        // Densify segments to ~11m max step and skirt solid circular outpost walls (r=17.5m) & rectangular HQ keepouts
+        List<com.starfall.bastion.warfront.WarfrontDirectorLogic.KeepoutShape> keepouts = new ArrayList<>();
         for (StructureRegistry.StructureEntry e : reg.all()) {
             if (e.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY
                     || e.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY) {
-                keepouts.add(OutpostLogisticsLogic.innerFortressKeepoutBox(e));
+                if ((e.maxX() - e.minX()) >= 44 && (e.maxZ() - e.minZ()) >= 44) {
+                    double ocx = (e.minX() + e.maxX()) * 0.5 + 0.5;
+                    double ocz = (e.minZ() + e.maxZ()) * 0.5 + 0.5;
+                    keepouts.add(com.starfall.bastion.warfront.WarfrontDirectorLogic.KeepoutShape.circle(ocx, ocz, 17.5));
+                } else {
+                    int[] kb = OutpostLogisticsLogic.innerFortressKeepoutBox(e);
+                    keepouts.add(com.starfall.bastion.warfront.WarfrontDirectorLogic.KeepoutShape.aabb(kb[0], kb[1], kb[2], kb[3]));
+                }
             } else if (e.kind() == StructureRegistry.StructureKind.HQ_SLOT
                     || e.kind() == StructureRegistry.StructureKind.HQ_BASTION) {
-                keepouts.add(new int[]{e.minX() - 1, e.minZ() - 1, e.maxX() + 1, e.maxZ() + 1});
+                keepouts.add(com.starfall.bastion.warfront.WarfrontDirectorLogic.KeepoutShape.aabb(
+                        e.minX() - 1, e.minZ() - 1, e.maxX() + 1, e.maxZ() + 1));
             }
         }
 
@@ -1618,7 +1626,7 @@ public final class SupplyConvoyManager {
             double[] cur = raw.get(i);
             double dist = Math.hypot(cur[0] - cursor[0], cur[2] - cursor[2]);
             if (dist < 1.5) continue;
-            if (!appendKeepoutSafeSegment(out, cursor, cur, keepouts, 11.0, 0)) {
+            if (!com.starfall.bastion.warfront.WarfrontDirectorLogic.appendKeepoutSafePath(out, cursor, cur, keepouts, 11.0, 0)) {
                 return List.of();
             }
             cursor = cur;
@@ -1628,121 +1636,6 @@ public final class SupplyConvoyManager {
         }
         com.starfall.bastion.warfront.WarfrontDirectorLogic.trimLeadingBackwardWaypoint(out, fromX, fromZ);
         return out;
-    }
-
-    private static boolean pointInsideAnyKeepout(double x, double z, List<int[]> keepouts) {
-        if (keepouts == null) return false;
-        for (int[] k : keepouts) {
-            if (k.length >= 4 && x >= k[0] && x <= k[2] && z >= k[1] && z <= k[3]) return true;
-        }
-        return false;
-    }
-
-    private static boolean segmentHitsAnyOtherKeepout(double ax, double az, double bx, double bz, List<int[]> keepouts) {
-        if (keepouts == null || keepouts.isEmpty()) return false;
-        for (int[] box : keepouts) {
-            if (box.length < 4) continue;
-            boolean startInside = ax >= box[0] && ax <= box[2] && az >= box[1] && az <= box[3];
-            boolean endInside = bx >= box[0] && bx <= box[2] && bz >= box[1] && bz <= box[3];
-            if (startInside || endInside) continue;
-            if (ConvoyRoadGraph.segmentHitsAnyKeepout(ax, az, bx, bz, List.of(box))) return true;
-        }
-        return false;
-    }
-
-    private static boolean appendKeepoutSafeSegment(
-            List<double[]> out, double[] prev, double[] cur, List<int[]> keepouts, double maxStep, int depth
-    ) {
-        if (keepouts != null && !keepouts.isEmpty()) {
-            int[] blockingBox = null;
-            for (int[] box : keepouts) {
-                if (box.length < 4) continue;
-                boolean startInside = prev[0] >= box[0] && prev[0] <= box[2] && prev[2] >= box[1] && prev[2] <= box[3];
-                boolean endInside = cur[0] >= box[0] && cur[0] <= box[2] && cur[2] >= box[1] && cur[2] <= box[3];
-                if (startInside || endInside) continue;
-                if (ConvoyRoadGraph.segmentHitsAnyKeepout(prev[0], prev[2], cur[0], cur[2], List.of(box))) {
-                    blockingBox = box;
-                    break;
-                }
-            }
-            if (blockingBox != null) {
-                if (depth >= 2) {
-                    return false;
-                }
-                int[] box = blockingBox;
-                double pad = 3.0;
-                double[][] corners = new double[][]{
-                        {box[0] - pad, 0.5 * (prev[1] + cur[1]), box[1] - pad},
-                        {box[2] + pad, 0.5 * (prev[1] + cur[1]), box[1] - pad},
-                        {box[0] - pad, 0.5 * (prev[1] + cur[1]), box[3] + pad},
-                        {box[2] + pad, 0.5 * (prev[1] + cur[1]), box[3] + pad}
-                };
-                double[] bestCorner = null;
-                double bestLen = Double.MAX_VALUE;
-                for (double[] c : corners) {
-                    if (pointInsideAnyKeepout(c[0], c[2], keepouts)) continue;
-                    if (segmentHitsAnyOtherKeepout(prev[0], prev[2], c[0], c[2], keepouts)) continue;
-                    if (segmentHitsAnyOtherKeepout(c[0], c[2], cur[0], cur[2], keepouts)) continue;
-                    double l = Math.hypot(c[0] - prev[0], c[2] - prev[2]) + Math.hypot(cur[0] - c[0], cur[2] - c[2]);
-                    if (l < bestLen) {
-                        bestLen = l;
-                        bestCorner = c;
-                    }
-                }
-                if (bestCorner != null) {
-                    return appendKeepoutSafeSegment(out, prev, bestCorner, keepouts, maxStep, depth + 1)
-                            && appendKeepoutSafeSegment(out, bestCorner, cur, keepouts, maxStep, depth + 1);
-                }
-                // Opposite-side crossing: route via the shorter all-keepout-clear 2-corner perimeter chain
-                double[][] chainA = new double[][]{corners[0], corners[1]};
-                double[][] chainB = new double[][]{corners[2], corners[3]};
-                double[][] chainC = new double[][]{corners[0], corners[2]};
-                double[][] chainD = new double[][]{corners[1], corners[3]};
-                double[][][] chains = new double[][][]{chainA, chainB, chainC, chainD};
-                double[] bestC1 = null;
-                double[] bestC2 = null;
-                double bestChain = Double.MAX_VALUE;
-                for (double[][] ch : chains) {
-                    double[] a = ch[0], b = ch[1];
-                    for (int flip = 0; flip < 2; flip++) {
-                        double[] p1 = flip == 0 ? a : b;
-                        double[] p2 = flip == 0 ? b : a;
-                        if (pointInsideAnyKeepout(p1[0], p1[2], keepouts) || pointInsideAnyKeepout(p2[0], p2[2], keepouts)) continue;
-                        if (segmentHitsAnyOtherKeepout(prev[0], prev[2], p1[0], p1[2], keepouts)) continue;
-                        if (segmentHitsAnyOtherKeepout(p1[0], p1[2], p2[0], p2[2], keepouts)) continue;
-                        if (segmentHitsAnyOtherKeepout(p2[0], p2[2], cur[0], cur[2], keepouts)) continue;
-                        double l = Math.hypot(p1[0] - prev[0], p1[2] - prev[2])
-                                + Math.hypot(p2[0] - p1[0], p2[2] - p1[2])
-                                + Math.hypot(cur[0] - p2[0], cur[2] - p2[2]);
-                        if (l < bestChain) {
-                            bestChain = l;
-                            bestC1 = p1;
-                            bestC2 = p2;
-                        }
-                    }
-                }
-                if (bestC1 != null) {
-                    return appendKeepoutSafeSegment(out, prev, bestC1, keepouts, maxStep, depth + 1)
-                            && appendKeepoutSafeSegment(out, bestC1, bestC2, keepouts, maxStep, depth + 1)
-                            && appendKeepoutSafeSegment(out, bestC2, cur, keepouts, maxStep, depth + 1);
-                }
-                return false;
-            }
-        }
-        appendDensifiedSegment(out, prev, cur, maxStep);
-        return true;
-    }
-
-    private static void appendDensifiedSegment(List<double[]> out, double[] from, double[] to, double maxStep) {
-        double dx = to[0] - from[0];
-        double dy = to[1] - from[1];
-        double dz = to[2] - from[2];
-        double dist = Math.hypot(dx, dz);
-        int steps = Math.max(1, (int) Math.ceil(dist / maxStep));
-        for (int s = 1; s <= steps; s++) {
-            double t = (double) s / (double) steps;
-            out.add(new double[]{from[0] + dx * t, from[1] + dy * t, from[2] + dz * t});
-        }
     }
 
     private static boolean isPointOnUnbuiltRoadSegment(StructureRegistry reg, double x, double z) {

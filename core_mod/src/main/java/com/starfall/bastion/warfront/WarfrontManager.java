@@ -298,6 +298,7 @@ public final class WarfrontManager {
         rec.alive = false;
         WarfrontSquadAiService.cleanupUnitCaches(uid, rec.entityUuid);
         ws.removeUnit(uid);
+        WarfrontSquadAiService.evictSquadCachesIfEmpty(ws, rec.squadId);
         if (rec.faction == WarfrontStore.Faction.ENEMY) {
             if (rec.isGarrison && !rec.laneKey.isBlank() && ws.countAliveGarrisonForOutpost(rec.laneKey) == 0) {
                 WarfrontStore.OutpostWarState op = ws.getOutpost(rec.laneKey);
@@ -414,6 +415,7 @@ public final class WarfrontManager {
             rec.alive = false;
             WarfrontSquadAiService.cleanupUnitCaches(uid, rec.entityUuid);
             ws.removeUnit(uid);
+            WarfrontSquadAiService.evictSquadCachesIfEmpty(ws, rec.squadId);
             if (rec.faction == WarfrontStore.Faction.ENEMY) {
                 var diff = StarfallConfig.get().core().difficulties().get(data.getDifficulty().id());
                 double credMult = diff != null ? diff.creditDropMult() : 1.0;
@@ -459,22 +461,34 @@ public final class WarfrontManager {
             return new CoreCampaignManager.ActionResult(false, "未知姿態：" + orderRaw + "（可用：defend_hq / hold_outposts / assault / rally）");
         }
         if (ord == WarfrontStore.FriendlyGlobalOrder.ASSAULT) {
-            if (targetOutpostId == null || data.getStructureRegistry().get(targetOutpostId) == null) {
+            StructureRegistry.StructureEntry targetOp = targetOutpostId != null ? data.getStructureRegistry().get(targetOutpostId) : null;
+            if (targetOp == null || (targetOp.kind() != StructureRegistry.StructureKind.OUTPOST_ENEMY
+                    && targetOp.kind() != StructureRegistry.StructureKind.OUTPOST_FRIENDLY)) {
                 return new CoreCampaignManager.ActionResult(false, "assault 必須指定有效的前哨 ID。");
             }
             ws.setAssaultTargetOutpostId(targetOutpostId);
+        } else {
+            ws.setAssaultTargetOutpostId("");
         }
         ws.setFriendlyOrder(ord);
         ws.setExplicitOrderSet(true);
         WarfrontSquadAiService.invalidateAllRoutes();
-        String nextTarget = ord == WarfrontStore.FriendlyGlobalOrder.ASSAULT
-                ? ws.getAssaultTargetOutpostId()
-                : WarfrontSquadAiService.resolveFriendlyOrderTargetId(data, ws);
+        String dropTarget = WarfrontSquadAiService.resolveFriendlyShuttleStagingTargetId(data, ws);
+        String advTarget = WarfrontSquadAiService.resolveFriendlyInfantryAdvanceTargetId(data, ws, dropTarget);
         for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
             if (u.faction == WarfrontStore.Faction.FRIENDLY && !(u.isShuttleApc && u.shuttleReturning)) {
-                u.targetOutpostId = nextTarget;
-                u.patrolPeerOutpostId = "";
-                u.patrolReverse = false;
+                boolean isOutboundShuttle = u.isShuttleApc && !u.shuttleReturning;
+                boolean isMountedRider = u.ridingVehicleId != null && !u.ridingVehicleId.isBlank();
+                if (isOutboundShuttle || isMountedRider) {
+                    u.targetOutpostId = dropTarget;
+                    u.patrolPeerOutpostId = ord == WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS
+                            || ord == WarfrontStore.FriendlyGlobalOrder.ASSAULT ? advTarget : "";
+                    u.patrolReverse = false;
+                } else {
+                    u.targetOutpostId = advTarget;
+                    u.patrolPeerOutpostId = "";
+                    u.patrolReverse = false;
+                }
             }
         }
         data.setDirty();
@@ -510,7 +524,8 @@ public final class WarfrontManager {
         double sz = stage[2];
         String goal = (targetOutpostId != null && !targetOutpostId.isBlank()) ? targetOutpostId : "";
         if (goal.isBlank() && ws.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS) {
-            goal = WarfrontSquadAiService.resolveFriendlyOrderTargetId(data, ws);
+            String staging = WarfrontSquadAiService.resolveFriendlyShuttleStagingTargetId(data, ws);
+            goal = WarfrontSquadAiService.resolveFriendlyInfantryAdvanceTargetId(data, ws, staging);
         }
         if (goal == null || goal.isBlank()) {
             goal = ws.getAssaultTargetOutpostId();

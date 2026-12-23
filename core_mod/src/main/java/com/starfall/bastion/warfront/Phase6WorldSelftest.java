@@ -1091,6 +1091,286 @@ public final class Phase6WorldSelftest {
         } catch (Throwable t) {
             r.check("rc5_lost_outpost_retargets_outbound_units", false, t.toString());
         }
+
+        // 18. RC6: All 15 HQ_SLOT, 4 HQ_GATE, and HQ_BASTION entries remain intact with solid blocks above groundY,
+        //     and SlicedBuildScheduler strictly enforces HQ_BUILD FIFO even when head cursor chunk is unloaded.
+        try {
+            StructureRegistry reg = data.getStructureRegistry();
+            SiteAnchor hq = data.getHqAnchor();
+            int slotCount = 0;
+            int gateCount = 0;
+            int bastionCount = 0;
+            List<String> emptyStructures = new ArrayList<>();
+            for (StructureRegistry.StructureEntry se : reg.all()) {
+                boolean isSlot = se.kind() == StructureRegistry.StructureKind.HQ_SLOT;
+                boolean isGate = se.kind() == StructureRegistry.StructureKind.HQ_GATE;
+                boolean isBastion = se.kind() == StructureRegistry.StructureKind.HQ_BASTION;
+                if (!isSlot && !isGate && !isBastion) continue;
+                if (isSlot) slotCount++;
+                if (isGate) gateCount++;
+                if (isBastion) bastionCount++;
+                if (!se.materialized()) {
+                    emptyStructures.add(se.id() + "(unmat)");
+                    continue;
+                }
+                int scanMinY = Math.max(ow.getMinBuildHeight(), se.originY() + 1);
+                int scanMaxY = Math.min(ow.getMaxBuildHeight() - 1, Math.max(scanMinY + 1, Math.min(se.maxY(), se.originY() + 10)));
+                int nonAir = 0;
+                BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
+                int cachedCx = Integer.MIN_VALUE;
+                int cachedCz = Integer.MIN_VALUE;
+                net.minecraft.world.level.chunk.LevelChunk chunk = null;
+                for (int x = se.minX(); x <= se.maxX(); x++) {
+                    int cx = x >> 4;
+                    for (int z = se.minZ(); z <= se.maxZ(); z++) {
+                        int cz = z >> 4;
+                        if (cx != cachedCx || cz != cachedCz || chunk == null) {
+                            chunk = ow.getChunk(cx, cz);
+                            cachedCx = cx;
+                            cachedCz = cz;
+                        }
+                        for (int y = scanMinY; y <= scanMaxY; y++) {
+                            mp.set(x, y, z);
+                            net.minecraft.world.level.block.state.BlockState bs = chunk.getBlockState(mp);
+                            if (!bs.isAir() && !bs.is(Blocks.LIGHT)) {
+                                nonAir++;
+                                if (nonAir >= 15) break;
+                            }
+                        }
+                        if (nonAir >= 15) break;
+                    }
+                    if (nonAir >= 15) break;
+                }
+                if (nonAir < 15) {
+                    emptyStructures.add(se.id() + "(blocks=" + nonAir + ",oy=" + se.originY() + ")");
+                }
+            }
+            // Test SlicedBuildScheduler strict FIFO with unloaded head HQ_BUILD ahead of loaded HQ_BUILD
+            com.starfall.bastion.building.SlicedBuildScheduler testSched =
+                    new com.starfall.bastion.building.SlicedBuildScheduler();
+            int farX = hq.x() + 16000;
+            int farZ = hq.z() + 16000;
+            var farJob = new com.starfall.bastion.building.SlicedBuildScheduler.BuildJob(
+                    "rc6_far_hq",
+                    com.starfall.bastion.building.SlicedBuildScheduler.JobCategory.HQ_BUILD,
+                    "rc6_far_struct",
+                    List.of(new com.starfall.bastion.building.ChunkSectionBatchWriter.BlockEdit(farX, hq.y() + 1, farZ, Blocks.STONE.defaultBlockState())),
+                    null
+            );
+            var nearJob = new com.starfall.bastion.building.SlicedBuildScheduler.BuildJob(
+                    "rc6_near_hq",
+                    com.starfall.bastion.building.SlicedBuildScheduler.JobCategory.HQ_BUILD,
+                    "rc6_near_struct",
+                    List.of(new com.starfall.bastion.building.ChunkSectionBatchWriter.BlockEdit(hq.x(), hq.y() + 25, hq.z(), Blocks.STONE.defaultBlockState())),
+                    null
+            );
+            testSched.enqueue(farJob);
+            testSched.enqueue(nearJob);
+            boolean farWasUnloaded = ow.getChunkSource().getChunkNow(farX >> 4, farZ >> 4) == null;
+            testSched.tick(ow, data, StarfallConfig.get().buildings());
+            boolean fifoHeld = farWasUnloaded && nearJob.cursor == 0 && testSched.pendingJobCount() == 2;
+            ow.setBlock(new BlockPos(hq.x(), hq.y() + 25, hq.z()), Blocks.AIR.defaultBlockState(), 2);
+            boolean ok = slotCount >= 15 && gateCount == 4 && bastionCount >= 4 && emptyStructures.isEmpty() && fifoHeld;
+            r.check("rc6_hq_slots_and_gates_intact", ok,
+                    String.format(Locale.ROOT, "slots=%d gates=%d bastions=%d empty=%s farUnloaded=%s fifoHeld=%s",
+                            slotCount, gateCount, bastionCount, emptyStructures, farWasUnloaded, fifoHeld));
+        } catch (Throwable t) {
+            r.check("rc6_hq_slots_and_gates_intact", false, t.toString());
+        }
+
+        // 19. RC6: Two-leg friendly shuttle advance (HQ -> friendly outpost drop -> dismounted troops march to enemy outpost)
+        try {
+            WarfrontStore ws = data.getWarfrontStore();
+            StructureRegistry reg = data.getStructureRegistry();
+            SiteAnchor hq = data.getHqAnchor();
+            String fOpId = "rc6_leg_f";
+            String eOpId = "rc6_leg_e";
+            int fx = hq.x() + 300;
+            int fz = hq.z() + 300;
+            int ex = hq.x() + 520;
+            int ez = hq.z() + 300;
+            StructureRegistry.StructureEntry fOp = new StructureRegistry.StructureEntry(
+                    fOpId, StructureRegistry.StructureKind.OUTPOST_FRIENDLY, "outposts/friendly_universal_t1",
+                    "", 1, 1, fx - 24, hq.y() - 1, fz - 24, 0, fx - 24, hq.y() - 1, fz - 24, fx + 24, hq.y() + 12, fz + 24,
+                    fx - 24, fz - 24, fx + 24, fz + 24,
+                    StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED, 10, 10, true, 1, List.of(), 0
+            );
+            StructureRegistry.StructureEntry eOp = new StructureRegistry.StructureEntry(
+                    eOpId, StructureRegistry.StructureKind.OUTPOST_ENEMY, "outposts/enemy_universal_t1",
+                    "", 1, 1, ex - 24, hq.y() - 1, ez - 24, 0, ex - 24, hq.y() - 1, ez - 24, ex + 24, hq.y() + 12, ez + 24,
+                    ex - 24, ez - 24, ex + 24, ez + 24,
+                    StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED, 10, 10, true, 1, List.of(), 0
+            );
+            reg.register(fOp);
+            reg.register(eOp);
+            ws.putOutpost(new WarfrontStore.OutpostWarState(fOpId, WarfrontStore.Faction.FRIENDLY, 1, 40));
+            ws.putOutpost(new WarfrontStore.OutpostWarState(eOpId, WarfrontStore.Faction.ENEMY, 1, 40));
+            WarfrontStore.FriendlyGlobalOrder prevOrder = ws.getFriendlyOrder();
+            ws.setFriendlyOrder(WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS);
+            String apcId = null;
+            List<WarfrontStore.SquadUnitRecord> pax = new ArrayList<>();
+            try {
+                apcId = WarfrontSquadAiService.spawnShuttleWithSquad(ow, data, WarfrontStore.Faction.FRIENDLY,
+                        WarfrontSquadAiService.pickFriendlyShuttleEntityId(0),
+                        List.of("rifleman", "heavy", "medic", "at"),
+                        fx + 20.5, hq.y() + 1.0, fz + 0.5, "hq", fOpId, eOpId, false);
+                WarfrontStore.SquadUnitRecord apc = apcId != null ? ws.getUnit(apcId) : null;
+                boolean outboundOk = apc != null && fOpId.equals(apc.targetOutpostId) && eOpId.equals(apc.patrolPeerOutpostId);
+                int dm = apc != null ? WarfrontSquadAiService.dismountShuttlePassengers(ow, data, apc, false) : 0;
+                if (apc != null) {
+                    for (WarfrontStore.SquadUnitRecord u : ws.allUnitsSnapshot()) {
+                        if (u.squadId.equals(apc.squadId) && !u.isVehicle) pax.add(u);
+                    }
+                }
+                boolean advTargetOk = pax.size() == 4;
+                boolean forwardPtOk = pax.size() == 4;
+                for (WarfrontStore.SquadUnitRecord p : pax) {
+                    if (!fOpId.equals(p.originStopId) || !eOpId.equals(p.targetOutpostId) || !p.patrolPeerOutpostId.isEmpty()) {
+                        advTargetOk = false;
+                    }
+                    double[] goalPt = WarfrontSquadAiService.resolveOutpostPointForUnit(data, eOp, p);
+                    if (Math.hypot(goalPt[0] - (ex + 0.5), goalPt[2] - (ez + 0.5)) > 23.0) {
+                        forwardPtOk = false;
+                    }
+                }
+                boolean apcRtbOk = apc != null && apc.shuttleReturning && "hq".equals(apc.targetOutpostId) && apc.patrolPeerOutpostId.isEmpty();
+                r.check("rc6_dismount_marches_to_enemy_outpost", outboundOk && dm == 4 && advTargetOk && forwardPtOk && apcRtbOk,
+                        String.format(Locale.ROOT, "outbound=%s dm=%d advTarget=%s fwdPt=%s apcRtb=%s",
+                                outboundOk, dm, advTargetOk, forwardPtOk, apcRtbOk));
+            } finally {
+                if (apcId != null) {
+                    WarfrontStore.SquadUnitRecord apc = ws.getUnit(apcId);
+                    if (apc != null) {
+                        WarfrontSquadAiService.discardUnitEntity(ow, ws, apc);
+                        ws.removeUnit(apc.id);
+                    }
+                }
+                for (WarfrontStore.SquadUnitRecord p : pax) {
+                    WarfrontSquadAiService.discardUnitEntity(ow, ws, p);
+                    ws.removeUnit(p.id);
+                }
+                ws.removeOutpost(fOpId);
+                ws.removeOutpost(eOpId);
+                reg.remove(fOpId);
+                reg.remove(eOpId);
+                ws.setFriendlyOrder(prevOrder);
+            }
+        } catch (Throwable t) {
+            r.check("rc6_dismount_marches_to_enemy_outpost", false, t.toString());
+        }
+
+        // 20. RC6: Enemy shuttle mid-highway combat-dismount + unmaterialized enemy outpost virtual garrison
+        try {
+            WarfrontStore ws = data.getWarfrontStore();
+            StructureRegistry reg = data.getStructureRegistry();
+            SiteAnchor hq = data.getHqAnchor();
+            String eSrcId = "rc6_mid_esrc";
+            String fDstId = "rc6_mid_fdst";
+            int sx = hq.x() + 900;
+            int sz = hq.z() + 900;
+            int dx = hq.x() + 600;
+            int dz = hq.z() + 900;
+            // Register eSrcId as UNMATERIALIZED (materialized=false) to verify virtual garrison spawning
+            reg.register(new StructureRegistry.StructureEntry(
+                    eSrcId, StructureRegistry.StructureKind.OUTPOST_ENEMY, "outposts/enemy_universal_t1",
+                    "", 1, 1, sx - 24, hq.y() - 1, sz - 24, 0, sx - 24, hq.y() - 1, sz - 24, sx + 24, hq.y() + 12, sz + 24,
+                    sx - 24, sz - 24, sx + 24, sz + 24,
+                    StructureRegistry.BuildState.PLANNED, StructureRegistry.ConstructionMode.INSTANT_SLICED, 0, 10, false, 1, List.of(), 0
+            ));
+            reg.register(new StructureRegistry.StructureEntry(
+                    fDstId, StructureRegistry.StructureKind.OUTPOST_FRIENDLY, "outposts/friendly_universal_t1",
+                    "", 1, 1, dx - 24, hq.y() - 1, dz - 24, 0, dx - 24, hq.y() - 1, dz - 24, dx + 24, hq.y() + 12, dz + 24,
+                    dx - 24, dz - 24, dx + 24, dz + 24,
+                    StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED, 10, 10, true, 1, List.of(), 0
+            ));
+            ws.putOutpost(new WarfrontStore.OutpostWarState(eSrcId, WarfrontStore.Faction.ENEMY, 1, 40));
+            ws.putOutpost(new WarfrontStore.OutpostWarState(fDstId, WarfrontStore.Faction.FRIENDLY, 1, 40));
+            WarfrontStore.SquadUnitRecord fNear = new WarfrontStore.SquadUnitRecord("rc6_mid_f");
+            fNear.alive = true; fNear.virtualized = true; fNear.faction = WarfrontStore.Faction.FRIENDLY;
+            fNear.x = sx - 120.0; fNear.y = hq.y() + 1.0; fNear.z = sz + 0.5;
+            ws.putUnit(fNear);
+            String eApcId = null;
+            List<WarfrontStore.SquadUnitRecord> ePax = new ArrayList<>();
+            try {
+                // Enemy shuttle midway (~180m from fDstId) encounters fNear at 20m -> must dismount!
+                eApcId = WarfrontSquadAiService.spawnShuttleWithSquad(ow, data, WarfrontStore.Faction.ENEMY,
+                        WarfrontSquadAiService.pickEnemyShuttleEntityId(false),
+                        List.of("rifleman", "heavy", "rifleman", "rifleman"),
+                        sx - 100.0, hq.y() + 1.0, sz + 0.5, eSrcId, fDstId, "", false);
+                WarfrontStore.SquadUnitRecord eApc = eApcId != null ? ws.getUnit(eApcId) : null;
+                if (eApc != null) {
+                    eApc.shuttleAgeTicks = 120;
+                    for (WarfrontStore.SquadUnitRecord u : ws.allUnitsSnapshot()) {
+                        if (u.squadId.equals(eApc.squadId) && !u.isVehicle) ePax.add(u);
+                    }
+                    int stride = Math.max(1, StarfallConfig.get().warfront().aiTickSliceStride());
+                    for (int t = 0; t < stride + 2; t++) {
+                        WarfrontSquadAiService.tick(srv, ow, data, 700 + t, false);
+                        if (eApc.shuttleReturning) break;
+                    }
+                }
+                boolean midDismountOk = eApc != null && eApc.shuttleReturning
+                        && ePax.size() == 4 && ePax.stream().allMatch(p -> p.ridingVehicleId.isEmpty());
+
+                // Move friendly unit within 140m of UNMATERIALIZED eSrcId -> virtual garrison must spawn!
+                fNear.x = sx - 130.0;
+                WarfrontSquadAiService.stepEnemyOutpostGarrisons(srv, ow, data, StarfallConfig.get().warfront());
+                int vGar = 0;
+                int pGar = 0;
+                List<String> spawnedGarIds = new ArrayList<>();
+                for (WarfrontStore.SquadUnitRecord u : ws.allUnitsSnapshot()) {
+                    if (u.alive && u.isGarrison && eSrcId.equals(u.laneKey)) {
+                        spawnedGarIds.add(u.id);
+                        if (u.virtualized && u.entityUuid.isEmpty()) vGar++;
+                        else pGar++;
+                    }
+                }
+                boolean vGarOk = vGar > 0 && pGar == 0;
+                // Flip eSrcId to FRIENDLY -> surviving enemy garrisons must be released (isGarrison=false, laneKey="")
+                WarfrontStore.OutpostWarState eSrcSt = ws.getOutpost(eSrcId);
+                WarfrontSquadAiService.onOutpostOwnershipChanged(ow, data, eSrcId, WarfrontStore.Faction.FRIENDLY);
+                int orphanGar = 0;
+                for (String gid : spawnedGarIds) {
+                    WarfrontStore.SquadUnitRecord gu = ws.getUnit(gid);
+                    if (gu != null && gu.alive && gu.isGarrison && eSrcId.equals(gu.laneKey)) orphanGar++;
+                }
+                for (String gid : spawnedGarIds) {
+                    WarfrontStore.SquadUnitRecord gu = ws.getUnit(gid);
+                    if (gu != null) {
+                        WarfrontSquadAiService.discardUnitEntity(ow, ws, gu);
+                        ws.removeUnit(gid);
+                    }
+                }
+                if (eSrcSt != null) eSrcSt.owner = WarfrontStore.Faction.ENEMY;
+                r.check("rc6_enemy_shuttle_midroad_dismount_and_virtual_garrison", midDismountOk && vGarOk && orphanGar == 0,
+                        String.format(Locale.ROOT, "midDismount=%s vGar=%d pGar=%d orphanGar=%d", midDismountOk, vGar, pGar, orphanGar));
+            } finally {
+                ws.removeUnit(fNear.id);
+                if (eApcId != null) {
+                    WarfrontStore.SquadUnitRecord eApc = ws.getUnit(eApcId);
+                    if (eApc != null) {
+                        WarfrontSquadAiService.discardUnitEntity(ow, ws, eApc);
+                        ws.removeUnit(eApc.id);
+                    }
+                }
+                for (WarfrontStore.SquadUnitRecord p : ePax) {
+                    WarfrontSquadAiService.discardUnitEntity(ow, ws, p);
+                    ws.removeUnit(p.id);
+                }
+                for (WarfrontStore.SquadUnitRecord u : ws.allUnitsSnapshot()) {
+                    if (u.isGarrison && eSrcId.equals(u.laneKey)) {
+                        WarfrontSquadAiService.discardUnitEntity(ow, ws, u);
+                        ws.removeUnit(u.id);
+                    }
+                }
+                ws.removeOutpost(eSrcId);
+                ws.removeOutpost(fDstId);
+                reg.remove(eSrcId);
+                reg.remove(fDstId);
+            }
+        } catch (Throwable t) {
+            r.check("rc6_enemy_shuttle_midroad_dismount_and_virtual_garrison", false, t.toString());
+        }
     }
 
     private static void runRestartCheck(MinecraftServer srv, ServerLevel ow, CampaignSavedData data, ActiveRun r) {

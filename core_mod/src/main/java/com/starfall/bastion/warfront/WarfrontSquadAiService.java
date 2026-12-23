@@ -418,6 +418,14 @@ public final class WarfrontSquadAiService {
             double ox, double oy, double oz, String targetOutpostId, String laneKey,
             boolean isBloodMoon, boolean isContractTarget, boolean isGarrison
     ) {
+        return spawnEnemySquad(ow, data, roles, ox, oy, oz, targetOutpostId, laneKey, isBloodMoon, isContractTarget, isGarrison, true);
+    }
+
+    public static int spawnEnemySquad(
+            ServerLevel ow, CampaignSavedData data, List<String> roles,
+            double ox, double oy, double oz, String targetOutpostId, String laneKey,
+            boolean isBloodMoon, boolean isContractTarget, boolean isGarrison, boolean allowMaterialize
+    ) {
         WarfrontConfig cfg = StarfallConfig.get().warfront();
         WarfrontStore ws = data.getWarfrontStore();
         var diffPreset = StarfallConfig.get().core().difficulties().get(data.getDifficulty().id());
@@ -475,8 +483,13 @@ public final class WarfrontSquadAiService {
             u.createdDay = day;
 
             String label = u.isHvtCommander ? "§4[HVT 指揮官]" : (isGarrison ? "§c[駐軍] " + rDef.label() : rDef.label());
-            Entity ent = materializeInfantry(ow, data, u, label, maxHp, rDef.armor(), rDef.moveSpeed(), rDef.gunId(), false);
+            Entity ent = allowMaterialize
+                    ? materializeInfantry(ow, data, u, label, maxHp, rDef.armor(), rDef.moveSpeed(), rDef.gunId(), false)
+                    : null;
             u.virtualized = (ent == null);
+            if (!allowMaterialize) {
+                u.entityUuid = "";
+            }
             ws.putUnit(u);
             spawned++;
         }
@@ -904,8 +917,9 @@ public final class WarfrontSquadAiService {
     ) {
         if (apc == null) return 0;
         WarfrontStore ws = data.getWarfrontStore();
+        StructureRegistry reg = data.getStructureRegistry();
         StructureRegistry.StructureEntry opDrop = apc.targetOutpostId != null && !apc.targetOutpostId.isBlank()
-                ? data.getStructureRegistry().get(apc.targetOutpostId) : null;
+                ? reg.get(apc.targetOutpostId) : null;
         double rad = Math.toRadians(apc.headingYaw);
         double fx = -Math.sin(rad);
         double fz = Math.cos(rad);
@@ -958,9 +972,10 @@ public final class WarfrontSquadAiService {
             }
             if (isOutpostDrop) {
                 if (nearOutpostDrop) {
-                    int[] keep = OutpostLogisticsLogic.innerFortressKeepoutBox(opDrop);
-                    double wallR = Math.min(keep[2] - keep[0], keep[3] - keep[1]) * 0.5;
-                    if (wallR + 1.5 <= 22.5) {
+                    boolean isCircular49 = (opDrop.maxX() - opDrop.minX()) >= 44 && (opDrop.maxZ() - opDrop.minZ()) >= 44;
+                    if (isCircular49) {
+                        int[] keep = OutpostLogisticsLogic.innerFortressKeepoutBox(opDrop);
+                        double wallR = Math.min(keep[2] - keep[0], keep[3] - keep[1]) * 0.5;
                         // All standard 49x49 outposts have a circular r=17m fortress wall; clamp radially
                         // to [minSafeR, 22.5] so non-cardinal/diagonal dismounts never collapse onto r=22.5m.
                         double minSafeR = Math.max(OUTPOST_RING_MIN_R, wallR + 1.5);
@@ -980,6 +995,25 @@ public final class WarfrontSquadAiService {
             }
             double dy = resolveWalkableGroundY(ow, Mth.floor(dx), Mth.floor(dz), Mth.floor(apc.y));
             u.x = dx; u.y = dy; u.z = dz;
+            if (u.faction == WarfrontStore.Faction.FRIENDLY) {
+                String adv = (u.patrolPeerOutpostId != null && !u.patrolPeerOutpostId.isBlank())
+                        ? u.patrolPeerOutpostId : apc.patrolPeerOutpostId;
+                boolean advInvalid = adv == null || adv.isBlank()
+                        || (!"hq".equals(adv) && (reg.get(adv) == null
+                        || (ws.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS
+                        && reg.get(adv).kind() != StructureRegistry.StructureKind.OUTPOST_ENEMY)));
+                if (advInvalid) {
+                    adv = resolveFriendlyInfantryAdvanceTargetId(data, ws, apc.targetOutpostId);
+                }
+                if (opDrop != null && opDrop.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY) {
+                    u.originStopId = opDrop.id();
+                }
+                if (adv != null && !adv.isBlank()) {
+                    u.targetOutpostId = adv;
+                }
+                u.patrolPeerOutpostId = "";
+                u.patrolReverse = false;
+            }
             if (destroyedBlast) {
                 u.hp = Math.max(1.0f, u.hp - u.maxHp * 0.40f);
             }
@@ -995,10 +1029,14 @@ public final class WarfrontSquadAiService {
             cleanupUnitCaches(u.id, null);
             dismounted++;
         }
+        if (dismounted > 0 && apc.squadId != null && !apc.squadId.isBlank()) {
+            SQUAD_ROUTE_CACHE.remove(apc.squadId);
+        }
 
         if (!destroyedBlast && apc.alive && apc.isShuttleApc && !apc.shuttleReturning) {
             apc.shuttleReturning = true;
             apc.targetOutpostId = (apc.originStopId != null && !apc.originStopId.isBlank()) ? apc.originStopId : "hq";
+            apc.patrolPeerOutpostId = "";
             apc.shuttleAgeTicks = 0;
             UNIT_ROUTE_CACHE.remove(apc.id);
             UNIT_WP_IDX.remove(apc.id);
@@ -1017,9 +1055,25 @@ public final class WarfrontSquadAiService {
 
     private static void recycleShuttle(ServerLevel ow, WarfrontStore ws, WarfrontStore.SquadUnitRecord apc) {
         if (apc == null) return;
+        String sqId = apc.squadId;
         apc.alive = false;
         discardUnitEntity(ow, ws, apc);
         ws.removeUnit(apc.id);
+        evictSquadCachesIfEmpty(ws, sqId);
+    }
+
+    public static void evictSquadCachesIfEmpty(WarfrontStore ws, String squadId) {
+        if (squadId == null || squadId.isBlank()) return;
+        if (ws != null) {
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
+                if (u.alive && squadId.equals(u.squadId)) {
+                    return;
+                }
+            }
+        }
+        SQUAD_ROUTE_CACHE.remove(squadId);
+        SQUAD_FOCUS_TARGET.remove(squadId);
+        SQUAD_FOCUS_TICK.remove(squadId);
     }
 
     static void clearVehicleStepTickForTest(String unitId) {
@@ -1481,6 +1535,11 @@ public final class WarfrontSquadAiService {
                     u.x = vEnt.getX();
                     u.y = vEnt.getY();
                     u.z = vEnt.getZ();
+                    if (!ow.isPositionEntityTicking(vEnt.blockPosition())) {
+                        for (Entity pax : vEnt.getPassengers()) {
+                            vEnt.positionRider(pax);
+                        }
+                    }
                     if (vEnt instanceof VehicleEntity ve) {
                         u.maxHp = Math.max(20.0f, ve.getMaxHealth());
                         u.hp = ve.getHealth();
@@ -1532,8 +1591,12 @@ public final class WarfrontSquadAiService {
                     }
                 } else {
                     Vec3 dropPos = resolveObjectivePos(data, u);
+                    StructureRegistry.StructureEntry dropOp = (u.targetOutpostId != null && !u.targetOutpostId.isBlank() && !"hq".equals(u.targetOutpostId))
+                            ? reg.get(u.targetOutpostId) : null;
+                    boolean friendlyAssaultingEnemyOp = u.faction == WarfrontStore.Faction.FRIENDLY
+                            && dropOp != null && dropOp.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY;
                     double distToDrop = dropPos != null ? Math.hypot(dropPos.x - u.x, dropPos.z - u.z) : Double.MAX_VALUE;
-                    boolean atDrop = distToDrop <= SHUTTLE_DISMOUNT_DIST;
+                    boolean atDrop = distToDrop <= (friendlyAssaultingEnemyOp ? 18.0 : SHUTTLE_DISMOUNT_DIST);
                     boolean hullLow = u.hp <= u.maxHp * 0.70f;
                     double[] lastApcPos = UNIT_LAST_POS.get(u.id);
                     if (lastApcPos == null || Math.hypot(u.x - lastApcPos[0], u.z - lastApcPos[1]) > 0.75
@@ -1545,15 +1608,65 @@ public final class WarfrontSquadAiService {
                     boolean stalledOutbound = u.shuttleAgeTicks >= SHUTTLE_OUTBOUND_MAX_TICKS
                             || (u.shuttleAgeTicks >= 600 && (activeWarfrontTicks - stuckSince) >= SHUTTLE_STALL_THRESHOLD_TICKS);
                     boolean enemyNear = false;
-                    // Only combat-dismount for unmounted enemies within 22m when already within 65m of dropPos
-                    if (!atDrop && !hullLow && !stalledOutbound && distToDrop <= SHUTTLE_DROP_PROXIMITY_FOR_COMBAT) {
-                        double cR2 = SHUTTLE_COMBAT_DISMOUNT_DIST * SHUTTLE_COMBAT_DISMOUNT_DIST;
-                        for (WarfrontStore.SquadUnitRecord o : list) {
-                            if (!o.alive || o.faction == u.faction || o.isShuttleApc) continue;
-                            if (o.ridingVehicleId != null && !o.ridingVehicleId.isBlank()) continue;
-                            if ((o.x - u.x) * (o.x - u.x) + (o.z - u.z) * (o.z - u.z) <= cR2) {
-                                enemyNear = true;
-                                break;
+                    if (!atDrop && !hullLow && !stalledOutbound) {
+                        if (u.faction == WarfrontStore.Faction.ENEMY) {
+                            boolean pastOriginClear = u.shuttleAgeTicks >= 60;
+                            if (!pastOriginClear && u.originStopId != null && !u.originStopId.isBlank() && !"hq".equals(u.originStopId)) {
+                                StructureRegistry.StructureEntry origOp = reg.get(u.originStopId);
+                                if (origOp != null) {
+                                    double ocx = (origOp.minX() + origOp.maxX()) * 0.5 + 0.5;
+                                    double ocz = (origOp.minZ() + origOp.maxZ()) * 0.5 + 0.5;
+                                    if (Math.hypot(u.x - ocx, u.z - ocz) >= 28.0) {
+                                        pastOriginClear = true;
+                                    }
+                                }
+                            }
+                            if (pastOriginClear) {
+                                double cR2 = 26.0 * 26.0;
+                                for (WarfrontStore.SquadUnitRecord o : list) {
+                                    if (!o.alive || o.faction != WarfrontStore.Faction.FRIENDLY || o.isShuttleApc) continue;
+                                    if (o.ridingVehicleId != null && !o.ridingVehicleId.isBlank()) continue;
+                                    if ((o.x - u.x) * (o.x - u.x) + (o.z - u.z) * (o.z - u.z) <= cR2) {
+                                        enemyNear = true;
+                                        break;
+                                    }
+                                }
+                                if (!enemyNear) {
+                                    for (ServerPlayer sp : players) {
+                                        if (!sp.isAlive() || sp.level() != ow || sp.isSpectator() || sp.isCreative()) continue;
+                                        if (com.starfall.bastion.core.DownedAndRelicManager.isPlayerDowned(srv, sp.getUUID())) continue;
+                                        double dx = sp.getX() - u.x;
+                                        double dz = sp.getZ() - u.z;
+                                        if (dx * dx + dz * dz <= cR2) {
+                                            enemyNear = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (!enemyNear) {
+                                    for (var comp : data.getCompanionStore().allCompanions()) {
+                                        if (!comp.alive) continue;
+                                        Entity cEnt = findEntity(ow, comp.entityUuid);
+                                        if (cEnt == null) continue;
+                                        double dx = cEnt.getX() - u.x;
+                                        double dz = cEnt.getZ() - u.z;
+                                        if (dx * dx + dz * dz <= cR2) {
+                                            enemyNear = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (distToDrop <= (friendlyAssaultingEnemyOp ? 42.0 : SHUTTLE_DROP_PROXIMITY_FOR_COMBAT)) {
+                            double cR = friendlyAssaultingEnemyOp ? 28.0 : SHUTTLE_COMBAT_DISMOUNT_DIST;
+                            double cR2 = cR * cR;
+                            for (WarfrontStore.SquadUnitRecord o : list) {
+                                if (!o.alive || o.faction == u.faction || o.isShuttleApc) continue;
+                                if (o.ridingVehicleId != null && !o.ridingVehicleId.isBlank()) continue;
+                                if ((o.x - u.x) * (o.x - u.x) + (o.z - u.z) * (o.z - u.z) <= cR2) {
+                                    enemyNear = true;
+                                    break;
+                                }
                             }
                         }
                     }
@@ -1627,7 +1740,9 @@ public final class WarfrontSquadAiService {
             }
 
             Entity ent = findEntity(ow, u.entityUuid);
-            if (ent == null && keepLoaded) {
+            boolean garrisonReady = !u.isGarrison || u.laneKey == null || u.laneKey.isBlank()
+                    || reg.get(u.laneKey) == null || reg.get(u.laneKey).materialized();
+            if (ent == null && keepLoaded && garrisonReady) {
                 int lastMat = UNIT_LAST_MAT_TICK.getOrDefault(u.id, -999);
                 if (tickCounter - lastMat >= 20 || tickCounter < lastMat) {
                     UNIT_LAST_MAT_TICK.put(u.id, tickCounter);
@@ -1697,15 +1812,18 @@ public final class WarfrontSquadAiService {
         NEXT_NAV_UNIT_BY_PARITY[currentSliceParity] = BEST_DEF_ID_BY_PARITY[currentSliceParity];
         double totalMs = (System.nanoTime() - tStart) / 1_000_000.0;
         double dirMs = (tDir - tStart) / 1_000_000.0;
-        if (totalMs >= maxTickMsSinceReset) {
-            maxTickMsSinceReset = totalMs;
-            lastTickBreakdown = String.format(java.util.Locale.ROOT,
-                    "max=%.3fms dir[%s]=%.3fms ai=%.3fms units=%d routePlans=%d nav=%d scans=%d graphReady=%s",
+        if (totalMs >= maxTickMsSinceReset || totalMs > 2.8) {
+            String curBreakdown = String.format(java.util.Locale.ROOT,
+                    "ms=%.3f dir[%s]=%.3fms ai=%.3fms units=%d routePlans=%d nav=%d scans=%d graphReady=%s",
                     totalMs, dirTag, dirMs, Math.max(0.0, totalMs - dirMs),
                     list.size(), routePlansThisTick, navCallsThisTick, targetScansThisTick, SupplyConvoyManager.isRoadGraphCacheReady());
-        }
-        if (totalMs > 2.8) {
-            LOGGER.warn("[StarfallWarfrontAI] Slow tick #{} {}", tickCounter, lastTickBreakdown);
+            if (totalMs >= maxTickMsSinceReset) {
+                maxTickMsSinceReset = totalMs;
+                lastTickBreakdown = "max=" + curBreakdown;
+            }
+            if (totalMs > 2.8) {
+                LOGGER.warn("[StarfallWarfrontAI] Slow tick #{} {}", tickCounter, curBreakdown);
+            }
         }
     }
 
@@ -1739,10 +1857,11 @@ public final class WarfrontSquadAiService {
         SiteAnchor hq = data.getHqAnchor();
         if (hq == null) return;
         double[] stage = SupplyConvoyManager.resolveSafeHqRoadStaging(data, barracks, hq.x() + 0.5, hq.y() + 1.0, hq.z() + 0.5, false);
-        String target = resolveFriendlyOrderTargetId(data, ws);
+        String dropTarget = resolveFriendlyShuttleStagingTargetId(data, ws);
+        String advanceTarget = resolveFriendlyInfantryAdvanceTargetId(data, ws, dropTarget);
         int n = 0;
-        if (!"hq".equals(target)) {
-            StructureRegistry.StructureEntry tOp = reg.get(target);
+        if (!"hq".equals(dropTarget)) {
+            StructureRegistry.StructureEntry tOp = reg.get(dropTarget);
             double targetDist = tOp != null
                     ? Math.hypot((tOp.minX() + tOp.maxX()) * 0.5 - stage[0], (tOp.minZ() + tOp.maxZ()) * 0.5 - stage[2])
                     : 0.0;
@@ -1752,16 +1871,18 @@ public final class WarfrontSquadAiService {
                     ws.setFriendlyWaveCooldownTicks(100);
                     return;
                 }
-                // HOLD_OUTPOSTS squads hold & defend the frontline friendly outpost (no peer flip to enemy outpost)
-                String peer = "";
+                // Two-leg mechanized advance: APC drops troops at forward side of dropTarget,
+                // then dismounted infantry march on foot toward advanceTarget (opposing enemy outpost).
                 String vehId = pickFriendlyShuttleEntityId(bTier);
                 String apcId = spawnShuttleWithSquad(ow, data, WarfrontStore.Faction.FRIENDLY, vehId, roles,
-                        stage[0], stage[1], stage[2], "hq", target, peer, false);
+                        stage[0], stage[1], stage[2], "hq", dropTarget, advanceTarget, false);
                 if (apcId != null) n = Math.min(4, roles.size());
             }
         }
         if (n == 0) {
-            n = spawnFriendlySquad(ow, data, roles, stage[0], stage[1], stage[2], target, false);
+            String footTarget = (!"hq".equals(dropTarget) && advanceTarget != null && !advanceTarget.isBlank())
+                    ? advanceTarget : dropTarget;
+            n = spawnFriendlySquad(ow, data, roles, stage[0], stage[1], stage[2], footTarget, false);
         }
         if (n > 0) {
             ws.setFriendlyWaveCycleIndex(ws.getFriendlyWaveCycleIndex() + 1);
@@ -1774,7 +1895,7 @@ public final class WarfrontSquadAiService {
      * Spawns standing daytime+nighttime garrisons at OUTPOST_ENEMY sites when approached,
      * preventing players from walking into empty T1-T5 enemy outposts for free captures.
      */
-    private static void stepEnemyOutpostGarrisons(
+    static void stepEnemyOutpostGarrisons(
             MinecraftServer srv, ServerLevel ow, CampaignSavedData data, WarfrontConfig cfg
     ) {
         WarfrontStore ws = data.getWarfrontStore();
@@ -1785,7 +1906,7 @@ public final class WarfrontSquadAiService {
         for (WarfrontStore.OutpostWarState st : ws.allOutposts()) {
             if (st.owner != WarfrontStore.Faction.ENEMY) continue;
             StructureRegistry.StructureEntry op = reg.get(st.outpostId);
-            if (op == null || !op.materialized()) continue;
+            if (op == null) continue;
             double cx = (op.minX() + op.maxX()) * 0.5;
             double cz = (op.minZ() + op.maxZ()) * 0.5;
 
@@ -1807,7 +1928,9 @@ public final class WarfrontSquadAiService {
                         && now >= st.garrisonCooldownUntilGameTime
                         && ws.countAliveEnemyRegularUnits() < cfg.maxActiveEnemyUnits() - 2) {
                     List<String> roles = WarfrontDirectorLogic.selectGarrisonRolesForTier(st.tier);
-                    spawnEnemySquad(ow, data, roles, cx, op.originY() + 1.0, cz, st.outpostId, st.outpostId, false, false, true);
+                    // Spawn virtualized garrison even when op is unmaterialized so off-screen friendly
+                    // marches cannot capture empty enemy outposts for free; tick() materializes once built.
+                    spawnEnemySquad(ow, data, roles, cx, op.originY() + 1.0, cz, st.outpostId, st.outpostId, false, false, true, op.materialized());
                 }
             } else if (nearestDistSq > 210.0 * 210.0) {
                 // Recycle unengaged full-HP garrison cleanly when everyone leaves (no cooldown triggered)
@@ -1823,6 +1946,7 @@ public final class WarfrontSquadAiService {
                         if (u.alive && u.isGarrison && st.outpostId.equals(u.laneKey)) {
                             discardUnitEntity(ow, ws, u);
                             ws.removeUnit(u.id);
+                            evictSquadCachesIfEmpty(ws, u.squadId);
                         }
                     }
                     data.setDirty();
@@ -2014,6 +2138,7 @@ public final class WarfrontSquadAiService {
                         e.alive = false;
                         cleanupUnitCaches(e.id, e.entityUuid);
                         ws.removeUnit(e.id);
+                        evictSquadCachesIfEmpty(ws, e.squadId);
                         data.getLedger().grantTeamTreasuryCredits(6L);
                         if (e.isGarrison && ws.countAliveGarrisonForOutpost(e.laneKey) == 0) {
                             WarfrontStore.OutpostWarState op = ws.getOutpost(e.laneKey);
@@ -2028,6 +2153,7 @@ public final class WarfrontSquadAiService {
                         f.alive = false;
                         cleanupUnitCaches(f.id, f.entityUuid);
                         ws.removeUnit(f.id);
+                        evictSquadCachesIfEmpty(ws, f.squadId);
                         break;
                     }
                     break;
@@ -2097,7 +2223,11 @@ public final class WarfrontSquadAiService {
         double step = Math.min(dist, vSpd * stride);
         u.x += (dx / dist) * step;
         u.z += (dz / dist) * step;
-        u.y = wp[1];
+        if (ow != null && ow.areEntitiesLoaded(ChunkPos.asLong(BlockPos.containing(u.x, wp[1], u.z)))) {
+            u.y = resolveWalkableGroundY(ow, Mth.floor(u.x), Mth.floor(u.z), Mth.floor(wp[1]));
+        } else {
+            u.y = wp[1];
+        }
         u.headingYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
     }
 
@@ -2375,6 +2505,10 @@ public final class WarfrontSquadAiService {
             return;
         }
         int prevWpIdx = Math.min(Math.max(0, UNIT_WP_IDX.getOrDefault(u.id, 0)), Math.max(0, route.size() - 1));
+        double[] prevCurWp = route.get(prevWpIdx);
+        if (Math.hypot(prevCurWp[0] - mob.getX(), prevCurWp[2] - mob.getZ()) > 24.0) {
+            prevWpIdx = Math.max(prevWpIdx, WarfrontDirectorLogic.projectNearestForwardWaypointIndex(route, mob.getX(), mob.getZ()));
+        }
         int wpIdx = advanceWaypointIndexLookahead(route, prevWpIdx, mob.getX(), mob.getZ(), 5.0);
         boolean advanced = wpIdx > prevWpIdx;
         UNIT_WP_IDX.put(u.id, wpIdx);
@@ -2392,11 +2526,18 @@ public final class WarfrontSquadAiService {
                         ? data.getStructureRegistry().get(u.targetOutpostId) : null;
                 if (opTarget != null && (opTarget.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY
                         || opTarget.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY)) {
-                    double ocx = (opTarget.minX() + opTarget.maxX()) * 0.5 + 0.5;
-                    double ocz = (opTarget.minZ() + opTarget.maxZ()) * 0.5 + 0.5;
-                    double[] clamped = clampToOutpostRing(hx, hz, ocx, ocz, OUTPOST_RING_MIN_R, 22.5);
-                    hx = clamped[0];
-                    hz = clamped[1];
+                    boolean isCircular49 = (opTarget.maxX() - opTarget.minX()) >= 44 && (opTarget.maxZ() - opTarget.minZ()) >= 44;
+                    if (isCircular49) {
+                        double ocx = (opTarget.minX() + opTarget.maxX()) * 0.5 + 0.5;
+                        double ocz = (opTarget.minZ() + opTarget.maxZ()) * 0.5 + 0.5;
+                        double[] clamped = clampToOutpostRing(hx, hz, ocx, ocz, OUTPOST_RING_MIN_R, 22.5);
+                        hx = clamped[0];
+                        hz = clamped[1];
+                    } else {
+                        double[] pushed = pushOutsideOutpostKeepout(opTarget, hx, hz, 1.5);
+                        hx = pushed[0];
+                        hz = pushed[1];
+                    }
                 }
                 if (mob.distanceToSqr(hx, mob.getY(), hz) > 4.0) {
                     moveMobThrottled(ow, mob, u, hx, curWp[1], hz, moveSpeed * 0.85, tickCounter, false);
@@ -2448,10 +2589,13 @@ public final class WarfrontSquadAiService {
                     navCallsThisTick++;
                     if (isReserved) NEXT_NAV_UNIT_BY_PARITY[currentSliceParity] = "";
                     UNIT_LAST_NAV_TICK.put(u.id, tickCounter);
-                    double snapTy = resolveWalkableGroundY(ow, Mth.floor(tx), Mth.floor(tz), Mth.floor(ty));
-                    if (!pm.getNavigation().moveTo(tx, snapTy, tz, 1.15)) {
-                        double dx = tx - mob.getX();
-                        double dz = tz - mob.getZ();
+                    double[] navGoal = clampNavTarget(ow, mob, tx, tz);
+                    double navTx = navGoal[0];
+                    double navTz = navGoal[1];
+                    double snapTy = resolveWalkableGroundY(ow, Mth.floor(navTx), Mth.floor(navTz), Mth.floor(ty));
+                    if (!pm.getNavigation().moveTo(navTx, snapTy, navTz, 1.15)) {
+                        double dx = navTx - mob.getX();
+                        double dz = navTz - mob.getZ();
                         double d = Math.hypot(dx, dz);
                         if (d > 0.1) {
                             double step = Math.min(5.0, d);
@@ -2492,13 +2636,27 @@ public final class WarfrontSquadAiService {
                 if (mob instanceof PathfinderMob pm && navCallsThisTick < MAX_NAV_CALLS_PER_TICK) {
                     navCallsThisTick++;
                     pm.getNavigation().stop();
-                    double snapTy = resolveWalkableGroundY(ow, Mth.floor(tx), Mth.floor(tz), Mth.floor(ty));
-                    pm.getNavigation().moveTo(tx, snapTy, tz, 1.15);
+                    double[] navGoal = clampNavTarget(ow, mob, tx, tz);
+                    double snapTy = resolveWalkableGroundY(ow, Mth.floor(navGoal[0]), Mth.floor(navGoal[1]), Mth.floor(ty));
+                    pm.getNavigation().moveTo(navGoal[0], snapTy, navGoal[1], 1.15);
                     UNIT_LAST_NAV_TICK.put(u.id, tickCounter);
                 }
                 UNIT_STUCK_SINCE_TICK.put(u.id, activeWarfrontTicks);
             }
         }
+    }
+
+    private static double[] clampNavTarget(ServerLevel ow, Mob mob, double tx, double tz) {
+        double navDx = tx - mob.getX();
+        double navDz = tz - mob.getZ();
+        double navDist = Math.hypot(navDx, navDz);
+        if (navDist > 28.0) {
+            CampaignSavedData curData = CampaignSavedData.get(ow);
+            return clampCombatTargetOutsideOutposts(curData,
+                    mob.getX() + (navDx / navDist) * 24.0,
+                    mob.getZ() + (navDz / navDist) * 24.0);
+        }
+        return new double[]{tx, tz};
     }
 
     private static double[] pushOutsideOutpostKeepout(StructureRegistry.StructureEntry op, double x, double z, double margin) {
@@ -2551,12 +2709,14 @@ public final class WarfrontSquadAiService {
         double sin = Math.sin(ang);
         double r = OUTPOST_RING_MIN_R + 1.0; // 19.5m default (outside r=17m wall, inside contestRadius=24m)
         if (op != null) {
+            boolean isCircular49 = (op.maxX() - op.minX()) >= 44 && (op.maxZ() - op.minZ()) >= 44;
             int[] keep = OutpostLogisticsLogic.innerFortressKeepoutBox(op);
             double hx = 0.5 * (keep[2] - keep[0]) + 2.5;
             double hz = 0.5 * (keep[3] - keep[1]) + 2.5;
             double tx = Math.abs(cos) > 1e-4 ? hx / Math.abs(cos) : Double.MAX_VALUE;
             double tz = Math.abs(sin) > 1e-4 ? hz / Math.abs(sin) : Double.MAX_VALUE;
-            r = Math.max(OUTPOST_RING_MIN_R, Math.min(OUTPOST_RING_MAX_R, Math.min(tx, tz)));
+            double rayR = Math.min(tx, tz);
+            r = isCircular49 ? Math.max(OUTPOST_RING_MIN_R, Math.min(OUTPOST_RING_MAX_R, rayR)) : Math.max(OUTPOST_RING_MIN_R, rayR);
         }
         return new double[]{cx + cos * r, cz + sin * r};
     }
@@ -2570,10 +2730,13 @@ public final class WarfrontSquadAiService {
                     && op.kind() != StructureRegistry.StructureKind.OUTPOST_ENEMY) continue;
             double ocx = (op.minX() + op.maxX()) * 0.5 + 0.5;
             double ocz = (op.minZ() + op.maxZ()) * 0.5 + 0.5;
-            if (Math.hypot(cx - ocx, cz - ocz) < OUTPOST_RING_MIN_R) {
-                double[] clamped = clampToOutpostRing(cx, cz, ocx, ocz, OUTPOST_RING_MIN_R, 10000.0);
-                cx = clamped[0];
-                cz = clamped[1];
+            boolean isCircular49 = (op.maxX() - op.minX()) >= 44 && (op.maxZ() - op.minZ()) >= 44;
+            if (isCircular49) {
+                if (Math.hypot(cx - ocx, cz - ocz) < OUTPOST_RING_MIN_R) {
+                    double[] clamped = clampToOutpostRing(cx, cz, ocx, ocz, OUTPOST_RING_MIN_R, 10000.0);
+                    cx = clamped[0];
+                    cz = clamped[1];
+                }
             } else {
                 double[] pushed = pushOutsideOutpostKeepout(op, cx, cz, 1.5);
                 cx = pushed[0];
@@ -2611,7 +2774,7 @@ public final class WarfrontSquadAiService {
                 && !u.patrolPeerOutpostId.equals(u.originStopId);
         String activeTargetId = isPatrol
                 ? (u.patrolReverse ? u.originStopId : u.patrolPeerOutpostId)
-                : (u.targetOutpostId == null ? "" : u.targetOutpostId);
+                : resolveEffectiveInfantryTargetId(data, data.getWarfrontStore(), u);
         String key = u.squadId + ":" + activeTargetId + (isPatrol ? (u.patrolReverse ? ":rev" : ":fwd") : "");
         Vec3 sharedGoal = resolveSquadSharedRouteGoal(data, u, activeTargetId, goal);
         CachedRoute cr = SQUAD_ROUTE_CACHE.get(u.squadId);
@@ -2731,6 +2894,12 @@ public final class WarfrontSquadAiService {
                     );
                     synchronized (ROUTE_CACHE_LOCK) {
                         if (routeEpoch == epoch) {
+                            if (ROUTE_MEMO_CACHE.size() >= 512) {
+                                ROUTE_MEMO_CACHE.entrySet().removeIf(en -> en.getValue().roadRev() != readyRev);
+                                if (ROUTE_MEMO_CACHE.size() >= 512) {
+                                    ROUTE_MEMO_CACHE.clear();
+                                }
+                            }
                             long exp = wps.isEmpty() ? (System.currentTimeMillis() + 10_000L) : Long.MAX_VALUE;
                             ROUTE_MEMO_CACHE.put(memoKey, new CachedRoute(NEXT_ROUTE_GEN.getAndIncrement(), targetKey, readyRev, wps, exp));
                         }
@@ -2909,16 +3078,22 @@ public final class WarfrontSquadAiService {
             }
         }
 
-        // Friendly HOLD_OUTPOSTS defends the frontline friendly outpost perimeter distributed by squad angle
-        if (u.faction == WarfrontStore.Faction.FRIENDLY && ws.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS && !u.isSpearhead && !u.isShuttleApc) {
-            if (u.targetOutpostId != null && !u.targetOutpostId.isBlank() && !"hq".equals(u.targetOutpostId)) {
-                StructureRegistry.StructureEntry fOp = reg.get(u.targetOutpostId);
-                if (fOp != null) {
-                    double[] ext = resolveOutpostPointForUnit(data, fOp, u);
+        // Friendly HOLD_OUTPOSTS dismounted infantry push the opposing enemy outpost (origin-defense guard included)
+        if (u.faction == WarfrontStore.Faction.FRIENDLY && !u.isVehicle && !u.isShuttleApc) {
+            String effTarget = resolveEffectiveInfantryTargetId(data, ws, u);
+            if (!effTarget.isBlank() && !"hq".equals(effTarget)) {
+                StructureRegistry.StructureEntry effOp = reg.get(effTarget);
+                if (effOp != null) {
+                    double[] ext = resolveOutpostPointForUnit(data, effOp, u);
                     return new Vec3(ext[0], ext[1], ext[2]);
                 }
+            } else if ("hq".equals(effTarget)) {
+                return cachedSafeHqRallyGoal != null ? cachedSafeHqRallyGoal
+                        : (hq == null ? null : new Vec3(hq.x() + 10.5, hq.y() + 1.0, hq.z() + 10.5));
             }
-            if (cachedHoldOutpostGoal != null) return cachedHoldOutpostGoal;
+            if (ws.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS && cachedHoldOutpostGoal != null) {
+                return cachedHoldOutpostGoal;
+            }
         }
 
         if (u.targetOutpostId != null && !u.targetOutpostId.isBlank() && !"hq".equals(u.targetOutpostId)) {
@@ -2945,6 +3120,18 @@ public final class WarfrontSquadAiService {
     ) {
         double cx = (op.minX() + op.maxX()) * 0.5 + 0.5;
         double cz = (op.minZ() + op.maxZ()) * 0.5 + 0.5;
+        // Outbound friendly APC targeting a friendly staging outpost drops troops on the FORWARD
+        // side facing its patrolPeerOutpostId (the opposing enemy outpost).
+        if (data != null && u != null && u.isShuttleApc && !u.shuttleReturning
+                && u.faction == WarfrontStore.Faction.FRIENDLY
+                && op.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY
+                && u.patrolPeerOutpostId != null && !u.patrolPeerOutpostId.isBlank()
+                && !u.patrolPeerOutpostId.equals(op.id())) {
+            StructureRegistry.StructureEntry advOp = data.getStructureRegistry().get(u.patrolPeerOutpostId);
+            if (advOp != null) {
+                return new double[]{(advOp.minX() + advOp.maxX()) * 0.5 + 0.5, (advOp.minZ() + advOp.maxZ()) * 0.5 + 0.5};
+            }
+        }
         if (data != null && u != null && u.originStopId != null && !u.originStopId.isBlank()
                 && !"hq".equals(u.originStopId) && !u.originStopId.equals(op.id())) {
             StructureRegistry.StructureEntry origOp = data.getStructureRegistry().get(u.originStopId);
@@ -2974,31 +3161,156 @@ public final class WarfrontSquadAiService {
     }
 
     /**
-     * Dynamically retargets all HOLD_OUTPOSTS friendly infantry, outbound shuttles, and their
-     * mounted passengers away from a lost outpost to the next surviving border friendly outpost (or HQ).
+     * Dynamically retargets friendly and enemy squads on outpost capture or loss:
+     * - On FRIENDLY capture: push victorious HOLD_OUTPOSTS infantry/spearheads & outbound shuttle drop-peers
+     *   forward to the next enemy outpost.
+     * - On ENEMY loss: retarget outbound HOLD_OUTPOSTS shuttles/riders to surviving staging outpost,
+     *   update dismounted infantry targets, and push surviving enemy squads onto an adjacent friendly outpost.
      */
     public static void onOutpostOwnershipChanged(
             ServerLevel ow, CampaignSavedData data, String outpostId, WarfrontStore.Faction nextOwner
     ) {
         cachedHoldOutpostGoal = null;
         if (data == null || outpostId == null || outpostId.isBlank()) return;
-        if (nextOwner != WarfrontStore.Faction.ENEMY) return;
         WarfrontStore ws = data.getWarfrontStore();
-        if (ws.getFriendlyOrder() != WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS) return;
-        String nextTarget = resolveFriendlyOrderTargetId(data, ws);
-        if (outpostId.equals(nextTarget)) {
-            nextTarget = "hq";
-        }
+        StructureRegistry reg = data.getStructureRegistry();
         boolean changed = false;
-        for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
-            if (!u.alive || u.faction != WarfrontStore.Faction.FRIENDLY) continue;
-            if (u.isShuttleApc && u.shuttleReturning) continue;
-            boolean targetLost = outpostId.equals(u.targetOutpostId);
-            boolean peerLost = outpostId.equals(u.patrolPeerOutpostId);
-            if (!targetLost && !peerLost) continue;
-            if (targetLost) {
-                u.targetOutpostId = nextTarget;
+
+        if (nextOwner == WarfrontStore.Faction.FRIENDLY) {
+            // Always release/retarget any surviving enemy garrisons tied to outpostId BEFORE order early-return
+            // so defenders pushed outside contestRadius=24m are never orphaned forever.
+            String fallbackEnemyStop = "hq";
+            var adjCap = OutpostContestAndContractService.getCachedAdjacency(data);
+            for (String nb : adjCap.neighbors().getOrDefault(outpostId, Set.of())) {
+                StructureRegistry.StructureEntry nbOp = reg.get(nb);
+                WarfrontStore.OutpostWarState nbSt = ws.getOutpost(nb);
+                boolean isEnemyNb = nbSt != null ? nbSt.owner == WarfrontStore.Faction.ENEMY
+                        : (nbOp != null && nbOp.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY);
+                if (isEnemyNb && nbOp != null) {
+                    fallbackEnemyStop = nb;
+                    break;
+                }
             }
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
+                if (!u.alive || u.faction != WarfrontStore.Faction.ENEMY || !u.isGarrison) continue;
+                if (!outpostId.equals(u.laneKey)) continue;
+                u.isGarrison = false;
+                u.laneKey = "";
+                u.originStopId = outpostId;
+                u.targetOutpostId = fallbackEnemyStop;
+                u.patrolPeerOutpostId = "";
+                u.patrolReverse = false;
+                UNIT_ROUTE_CACHE.remove(u.id);
+                UNIT_WP_IDX.remove(u.id);
+                UNIT_ROUTE_GEN.remove(u.id);
+                if (u.squadId != null && !u.squadId.isBlank()) {
+                    SQUAD_ROUTE_CACHE.remove(u.squadId);
+                }
+                changed = true;
+            }
+            if (ws.getFriendlyOrder() != WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS) {
+                if (changed) data.setDirty();
+                return;
+            }
+            String nextAdv = resolveFriendlyInfantryAdvanceTargetId(data, ws, outpostId);
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
+                if (!u.alive || u.faction != WarfrontStore.Faction.FRIENDLY) continue;
+                if (u.isShuttleApc && u.shuttleReturning) continue;
+                boolean isOutboundShuttle = u.isShuttleApc && !u.shuttleReturning;
+                boolean isMountedRider = u.ridingVehicleId != null && !u.ridingVehicleId.isBlank();
+                if (isOutboundShuttle || isMountedRider) {
+                    if (outpostId.equals(u.targetOutpostId) || outpostId.equals(u.patrolPeerOutpostId)) {
+                        u.patrolPeerOutpostId = nextAdv;
+                        UNIT_ROUTE_CACHE.remove(u.id);
+                        UNIT_WP_IDX.remove(u.id);
+                        UNIT_ROUTE_GEN.remove(u.id);
+                        changed = true;
+                    }
+                } else if (outpostId.equals(u.targetOutpostId) || outpostId.equals(u.patrolPeerOutpostId)) {
+                    u.originStopId = outpostId;
+                    u.targetOutpostId = nextAdv;
+                    u.patrolPeerOutpostId = "";
+                    u.patrolReverse = false;
+                    UNIT_ROUTE_CACHE.remove(u.id);
+                    UNIT_WP_IDX.remove(u.id);
+                    UNIT_ROUTE_GEN.remove(u.id);
+                    if (u.squadId != null && !u.squadId.isBlank()) {
+                        SQUAD_ROUTE_CACHE.remove(u.squadId);
+                    }
+                    changed = true;
+                }
+            }
+            if (changed) data.setDirty();
+            return;
+        }
+
+        // nextOwner == ENEMY
+        if (ws.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS) {
+            boolean anyFriendlyOutpostLeft = false;
+            for (StructureRegistry.StructureEntry se : reg.all()) {
+                if (se.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY) {
+                    WarfrontStore.OutpostWarState ost = ws.getOutpost(se.id());
+                    if (ost == null || ost.owner == WarfrontStore.Faction.FRIENDLY) {
+                        anyFriendlyOutpostLeft = true;
+                        break;
+                    }
+                }
+            }
+            String nextStaging = resolveFriendlyShuttleStagingTargetId(data, ws);
+            if (anyFriendlyOutpostLeft && outpostId.equals(nextStaging)) {
+                nextStaging = "hq";
+            }
+            String nextAdv = resolveFriendlyInfantryAdvanceTargetId(data, ws, nextStaging);
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
+                if (!u.alive || u.faction != WarfrontStore.Faction.FRIENDLY) continue;
+                if (u.isShuttleApc && u.shuttleReturning) continue;
+                boolean targetLost = outpostId.equals(u.targetOutpostId);
+                boolean peerLost = outpostId.equals(u.patrolPeerOutpostId);
+                boolean origLost = outpostId.equals(u.originStopId);
+                if (!targetLost && !peerLost && !origLost) continue;
+                boolean isOutboundShuttle = u.isShuttleApc && !u.shuttleReturning;
+                boolean isMountedRider = u.ridingVehicleId != null && !u.ridingVehicleId.isBlank();
+                if (isOutboundShuttle || isMountedRider) {
+                    if (targetLost) u.targetOutpostId = nextStaging;
+                    if (origLost) u.originStopId = (!isOutboundShuttle && anyFriendlyOutpostLeft) ? nextStaging : "hq";
+                    if (peerLost || targetLost) u.patrolPeerOutpostId = nextAdv;
+                } else {
+                    if (origLost) u.originStopId = anyFriendlyOutpostLeft ? nextStaging : "hq";
+                    if (targetLost) {
+                        u.targetOutpostId = (!anyFriendlyOutpostLeft && nextAdv != null && !nextAdv.isBlank())
+                                ? nextAdv
+                                : ((!outpostId.equals(nextAdv) && nextAdv != null && !nextAdv.isBlank()) ? nextAdv : nextStaging);
+                    }
+                    u.patrolPeerOutpostId = "";
+                    u.patrolReverse = false;
+                }
+                UNIT_ROUTE_CACHE.remove(u.id);
+                UNIT_WP_IDX.remove(u.id);
+                UNIT_ROUTE_GEN.remove(u.id);
+                if (u.squadId != null && !u.squadId.isBlank()) {
+                    SQUAD_ROUTE_CACHE.remove(u.squadId);
+                }
+                changed = true;
+            }
+        }
+        // Push surviving non-garrison enemy squads that captured outpostId onto an adjacent friendly outpost (or HQ)
+        String nextEnemyGoal = "hq";
+        var adj = OutpostContestAndContractService.getCachedAdjacency(data);
+        for (String nb : adj.neighbors().getOrDefault(outpostId, Set.of())) {
+            StructureRegistry.StructureEntry nbOp = reg.get(nb);
+            WarfrontStore.OutpostWarState nbSt = ws.getOutpost(nb);
+            boolean isFriendlyNb = nbSt != null ? nbSt.owner == WarfrontStore.Faction.FRIENDLY
+                    : (nbOp != null && nbOp.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY);
+            if (isFriendlyNb && nbOp != null) {
+                nextEnemyGoal = nb;
+                break;
+            }
+        }
+        for (WarfrontStore.SquadUnitRecord u : ws.allUnits()) {
+            if (!u.alive || u.faction != WarfrontStore.Faction.ENEMY || u.isGarrison || u.isShuttleApc || u.isContractTarget) continue;
+            if (!outpostId.equals(u.targetOutpostId)) continue;
+            u.originStopId = outpostId;
+            u.targetOutpostId = nextEnemyGoal;
             u.patrolPeerOutpostId = "";
             u.patrolReverse = false;
             UNIT_ROUTE_CACHE.remove(u.id);
@@ -3032,25 +3344,166 @@ public final class WarfrontSquadAiService {
         }
     }
 
-    public static String resolveFriendlyOrderTargetId(CampaignSavedData data, WarfrontStore ws) {
+    public static String resolveFriendlyShuttleStagingTargetId(CampaignSavedData data, WarfrontStore ws) {
+        StructureRegistry reg = data.getStructureRegistry();
         SiteAnchor hq = data.getHqAnchor();
+        int hqX = hq != null ? hq.x() : 0;
+        int hqZ = hq != null ? hq.z() : 0;
         return switch (ws.getFriendlyOrder()) {
-            case ASSAULT -> ws.getAssaultTargetOutpostId();
+            case DEFEND_HQ, RALLY -> "hq";
             case HOLD_OUTPOSTS -> {
                 var adj = OutpostContestAndContractService.getCachedAdjacency(data);
-                var pair = WarfrontDirectorLogic.pickActiveFrontlinePair(adj, data.getStructureRegistry(), ws,
-                        hq != null ? hq.x() : 0, hq != null ? hq.z() : 0);
+                var pair = WarfrontDirectorLogic.pickActiveFrontlinePair(adj, reg, ws, hqX, hqZ);
                 String candId = pair.friendlyOutpostId();
                 if (!candId.isEmpty()) {
-                    StructureRegistry.StructureEntry op = data.getStructureRegistry().get(candId);
+                    StructureRegistry.StructureEntry op = reg.get(candId);
                     if (op != null && op.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY) {
                         yield candId;
                     }
                 }
+                if (!pair.enemyOutpostId().isEmpty() && reg.get(pair.enemyOutpostId()) != null) {
+                    yield pair.enemyOutpostId();
+                }
                 yield "hq";
             }
-            case DEFEND_HQ, RALLY -> "hq";
+            case ASSAULT -> {
+                String assaultId = ws.getAssaultTargetOutpostId();
+                if (assaultId == null || assaultId.isBlank()) yield "hq";
+                StructureRegistry.StructureEntry assaultOp = reg.get(assaultId);
+                if (assaultOp != null && assaultOp.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY && hq != null) {
+                    double ax = (assaultOp.minX() + assaultOp.maxX()) * 0.5 + 0.5;
+                    double az = (assaultOp.minZ() + assaultOp.maxZ()) * 0.5 + 0.5;
+                    double dHqAssault = Math.hypot(ax - hqX, az - hqZ);
+                    var adj = OutpostContestAndContractService.getCachedAdjacency(data);
+                    String bestNb = null;
+                    double bestDist = Double.MAX_VALUE;
+                    for (String nb : adj.neighbors().getOrDefault(assaultId, Set.of())) {
+                        StructureRegistry.StructureEntry nbOp = reg.get(nb);
+                        WarfrontStore.OutpostWarState nbSt = ws.getOutpost(nb);
+                        boolean isFriendly = nbSt != null ? nbSt.owner == WarfrontStore.Faction.FRIENDLY
+                                : (nbOp != null && nbOp.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY);
+                        if (!isFriendly || nbOp == null) continue;
+                        double nx = (nbOp.minX() + nbOp.maxX()) * 0.5 + 0.5;
+                        double nz = (nbOp.minZ() + nbOp.maxZ()) * 0.5 + 0.5;
+                        double dHqNb = Math.hypot(nx - hqX, nz - hqZ);
+                        double dNbAssault = Math.hypot(ax - nx, az - nz);
+                        if (dHqNb > 65.0 && dNbAssault < dHqAssault && dNbAssault < bestDist) {
+                            bestDist = dNbAssault;
+                            bestNb = nb;
+                        }
+                    }
+                    if (bestNb != null) yield bestNb;
+                }
+                yield (assaultOp != null && (assaultOp.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY
+                        || assaultOp.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY))
+                        ? assaultId : "hq";
+            }
         };
+    }
+
+    public static String resolveFriendlyInfantryAdvanceTargetId(CampaignSavedData data, WarfrontStore ws, String stagingStopId) {
+        StructureRegistry reg = data.getStructureRegistry();
+        SiteAnchor hq = data.getHqAnchor();
+        int hqX = hq != null ? hq.x() : 0;
+        int hqZ = hq != null ? hq.z() : 0;
+        return switch (ws.getFriendlyOrder()) {
+            case DEFEND_HQ, RALLY -> "hq";
+            case ASSAULT -> {
+                String a = ws.getAssaultTargetOutpostId();
+                yield (a != null && !a.isBlank() && reg.get(a) != null) ? a : "hq";
+            }
+            case HOLD_OUTPOSTS -> {
+                var adj = OutpostContestAndContractService.getCachedAdjacency(data);
+                if (stagingStopId != null && !stagingStopId.isBlank() && !"hq".equals(stagingStopId)) {
+                    StructureRegistry.StructureEntry sOp = reg.get(stagingStopId);
+                    WarfrontStore.OutpostWarState sSt = ws.getOutpost(stagingStopId);
+                    boolean stagingIsEnemy = sSt != null ? sSt.owner == WarfrontStore.Faction.ENEMY
+                            : (sOp != null && sOp.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY);
+                    if (sOp != null && stagingIsEnemy) {
+                        // On all-enemy maps where stagingStopId itself is still uncaptured, capture it first!
+                        yield stagingStopId;
+                    }
+                    double sx = sOp != null ? (sOp.minX() + sOp.maxX()) * 0.5 + 0.5 : hqX;
+                    double sz = sOp != null ? (sOp.minZ() + sOp.maxZ()) * 0.5 + 0.5 : hqZ;
+                    String bestEnemy = null;
+                    double bestScore = -Double.MAX_VALUE;
+                    for (String nb : adj.neighbors().getOrDefault(stagingStopId, Set.of())) {
+                        StructureRegistry.StructureEntry nbOp = reg.get(nb);
+                        WarfrontStore.OutpostWarState nbSt = ws.getOutpost(nb);
+                        boolean isEnemy = nbSt != null ? nbSt.owner == WarfrontStore.Faction.ENEMY
+                                : (nbOp != null && nbOp.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY);
+                        if (!isEnemy || nbOp == null) continue;
+                        double nx = (nbOp.minX() + nbOp.maxX()) * 0.5 + 0.5;
+                        double nz = (nbOp.minZ() + nbOp.maxZ()) * 0.5 + 0.5;
+                        double heat = nbSt != null ? nbSt.laneHeat : 0.0;
+                        double score = heat * 4.0 - Math.hypot(nx - sx, nz - sz) * 0.02;
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestEnemy = nb;
+                        }
+                    }
+                    if (bestEnemy != null) yield bestEnemy;
+                }
+                var pair = WarfrontDirectorLogic.pickActiveFrontlinePair(adj, reg, ws, hqX, hqZ);
+                if (!pair.enemyOutpostId().isEmpty()) {
+                    yield pair.enemyOutpostId();
+                }
+                if (stagingStopId != null && !stagingStopId.isBlank() && !"hq".equals(stagingStopId)) {
+                    StructureRegistry.StructureEntry sCheck = reg.get(stagingStopId);
+                    if (sCheck != null && (sCheck.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY
+                            || sCheck.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY)) {
+                        yield stagingStopId;
+                    }
+                }
+                yield !pair.friendlyOutpostId().isEmpty() ? pair.friendlyOutpostId() : "hq";
+            }
+        };
+    }
+
+    private static String resolveEffectiveInfantryTargetId(CampaignSavedData data, WarfrontStore ws, WarfrontStore.SquadUnitRecord u) {
+        if (u == null) return "";
+        if (u.faction == WarfrontStore.Faction.FRIENDLY && !u.isVehicle
+                && (u.ridingVehicleId == null || u.ridingVehicleId.isBlank())
+                && ws.getFriendlyOrder() == WarfrontStore.FriendlyGlobalOrder.HOLD_OUTPOSTS) {
+            StructureRegistry reg = data.getStructureRegistry();
+            // Origin-under-attack defense: pull back briefly to clear attackers actively capturing our staging outpost
+            if (u.originStopId != null && !u.originStopId.isBlank() && !"hq".equals(u.originStopId)) {
+                WarfrontStore.OutpostWarState origSt = ws.getOutpost(u.originStopId);
+                StructureRegistry.StructureEntry origOp = reg.get(u.originStopId);
+                if (origSt != null && origSt.owner == WarfrontStore.Faction.FRIENDLY
+                        && origSt.contestProgress < -1.0 && origOp != null) {
+                    double ocx = (origOp.minX() + origOp.maxX()) * 0.5 + 0.5;
+                    double ocz = (origOp.minZ() + origOp.maxZ()) * 0.5 + 0.5;
+                    if (Math.hypot(u.x - ocx, u.z - ocz) <= 140.0) {
+                        return u.originStopId;
+                    }
+                }
+            }
+            // Auto-promote idle friendly squads parked at HQ or a friendly outpost toward the opposing enemy outpost
+            StructureRegistry.StructureEntry curTarget = (u.targetOutpostId != null && !u.targetOutpostId.isBlank() && !"hq".equals(u.targetOutpostId))
+                    ? reg.get(u.targetOutpostId) : null;
+            boolean parkedAtHq = u.targetOutpostId == null || u.targetOutpostId.isBlank() || "hq".equals(u.targetOutpostId);
+            boolean parkedAtFriendly = curTarget != null && curTarget.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY;
+            if (parkedAtHq || (!u.isSpearhead && parkedAtFriendly)) {
+                String adv = resolveFriendlyInfantryAdvanceTargetId(data, ws, u.targetOutpostId);
+                if (adv != null && !adv.isBlank() && !adv.equals(u.targetOutpostId)) {
+                    if (!parkedAtHq) {
+                        u.originStopId = u.targetOutpostId;
+                    }
+                    u.targetOutpostId = adv;
+                    u.patrolPeerOutpostId = "";
+                    u.patrolReverse = false;
+                    if (u.squadId != null && !u.squadId.isBlank()) {
+                        SQUAD_ROUTE_CACHE.remove(u.squadId);
+                    }
+                }
+            }
+        }
+        return u.targetOutpostId == null ? "" : u.targetOutpostId;
+    }
+
+    public static String resolveFriendlyOrderTargetId(CampaignSavedData data, WarfrontStore ws) {
+        return resolveFriendlyShuttleStagingTargetId(data, ws);
     }
 
     private static void setAttr(AttributeInstance inst, double val) {

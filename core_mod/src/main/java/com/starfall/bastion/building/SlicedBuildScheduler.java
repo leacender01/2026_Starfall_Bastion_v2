@@ -254,11 +254,25 @@ public final class SlicedBuildScheduler {
         if (normalQueue.isEmpty()) {
             return null;
         }
+        // Rule A: HQ_BUILD jobs have strict write-order dependencies (hq_perimeter clears pads to air
+        // before slot/gate/bastion templates stamp over them, and hq_finalize_marker must run last).
+        // Always return the first HQ_BUILD job in strict FIFO order even if its cursor chunk is unloaded.
+        for (BuildJob j : normalQueue) {
+            if (j != null && j.category == JobCategory.HQ_BUILD) {
+                return j;
+            }
+        }
+        // Rule B: SLOT_UPGRADE jobs also execute strictly FIFO ahead of background streaming.
+        for (BuildJob j : normalQueue) {
+            if (j != null && j.category == JobCategory.SLOT_UPGRADE) {
+                return j;
+            }
+        }
+        // Rule C: Only STREAM_BUILD jobs remain; prefer loaded-chunk outposts > citadel/POI > roads by proximity.
         List<net.minecraft.server.level.ServerPlayer> players = level.players();
         StructureRegistry reg = data != null ? data.getStructureRegistry() : null;
         BuildJob best = null;
-        boolean bestIsOutpost = false;
-        boolean bestIsHq = false;
+        int bestPriority = -1;
         double bestDistSq = Double.MAX_VALUE;
         int prefetchedSkipped = 0;
 
@@ -276,13 +290,19 @@ public final class SlicedBuildScheduler {
                 }
                 continue;
             }
-            boolean isOutpost = false;
+            int priority = 0;
             if (reg != null && j.structureId != null && !j.structureId.isEmpty()) {
                 StructureRegistry.StructureEntry se = reg.get(j.structureId);
-                isOutpost = se != null && (se.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY
-                        || se.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY);
+                if (se != null) {
+                    if (se.kind() == StructureRegistry.StructureKind.OUTPOST_FRIENDLY
+                            || se.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY) {
+                        priority = 2;
+                    } else if (se.kind() == StructureRegistry.StructureKind.CITADEL_SHELL
+                            || se.kind() == StructureRegistry.StructureKind.POI) {
+                        priority = 1;
+                    }
+                }
             }
-            boolean isHq = (j.category == JobCategory.HQ_BUILD);
             double distSq = Double.MAX_VALUE;
             if (!players.isEmpty()) {
                 for (net.minecraft.server.level.ServerPlayer sp : players) {
@@ -295,24 +315,13 @@ public final class SlicedBuildScheduler {
             } else {
                 distSq = 0.0;
             }
-            boolean better = false;
-            if (best == null) {
-                better = true;
-            } else if (isOutpost != bestIsOutpost) {
-                better = isOutpost;
-            } else if (isHq != bestIsHq && !bestIsOutpost) {
-                better = isHq;
-            } else if (distSq < bestDistSq) {
-                better = true;
-            }
-            if (better) {
+            if (best == null || priority > bestPriority || (priority == bestPriority && distSq < bestDistSq)) {
                 best = j;
-                bestIsOutpost = isOutpost;
-                bestIsHq = isHq;
+                bestPriority = priority;
                 bestDistSq = distSq;
             }
         }
-        return best;
+        return best != null ? best : normalQueue.peekFirst();
     }
 
     private static void prefetchUpcomingChunks(ServerLevel level, BuildJob job, int maxDistinctChunks) {

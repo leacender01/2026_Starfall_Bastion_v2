@@ -473,6 +473,7 @@ public final class OutpostContestAndContractService {
             if (!u.isContractTarget) continue;
             WarfrontSquadAiService.discardUnitEntity(ow, ws, u);
             ws.removeUnit(u.id);
+            WarfrontSquadAiService.evictSquadCachesIfEmpty(ws, u.squadId);
         }
     }
 
