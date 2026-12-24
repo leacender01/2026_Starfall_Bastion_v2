@@ -84,6 +84,16 @@ public final class Phase6WorldSelftest {
         int warmupSkirmishCd = 0;
         int warmupFriendlyOpCount = 0;
         int warmupGraceOkCount = 0;
+        String rc8ApcId = "";
+        String rc8ScoutId = "";
+        String rc8OpId = "";
+        List<String> rc8SquadIds = new ArrayList<>();
+        double rc8OpCx = 0.0, rc8OpCz = 0.0;
+        double rc8StartX = 0.0, rc8StartZ = 0.0;
+        double rc8StartDistOp = 0.0;
+        double rc8GoalDistOp = 0.0;
+        double rc8MaxSpd = 0.0;
+        boolean rc8Returned = false;
 
         ActiveRun(CommandSourceStack src, String stage, TerrainMode mode) {
             this.src = src;
@@ -230,6 +240,47 @@ public final class Phase6WorldSelftest {
                 }
                 if (eHurt || fHurt || r.waitTicks >= 80) {
                     finishSandbagLosCombatTest(ow, data, r, eHurt || fHurt, eHurt, fHurt);
+                    setupRc8EnemyShuttleRetreatTest(ow, data, r);
+                    r.step = 27;
+                    r.waitTicks = 0;
+                }
+                return;
+            }
+
+            if (r.step == 27) {
+                r.waitTicks++;
+                var ws = data.getWarfrontStore();
+                WarfrontStore.SquadUnitRecord apc = !r.rc8ApcId.isEmpty() ? ws.getUnit(r.rc8ApcId) : null;
+                if (apc == null) {
+                    finishRc8EnemyShuttleRetreatTest(ow, data, r, false);
+                    WarfrontSquadAiService.resetMaxTickStats();
+                    r.step = 3;
+                    r.waitTicks = 0;
+                    return;
+                }
+                WarfrontSquadAiService.tick(srv, ow, data, 1200 + r.waitTicks, false);
+                if (!r.rc8Returned && apc.shuttleReturning) {
+                    r.rc8Returned = true;
+                    Vec3 rg = WarfrontSquadAiService.resolveEnemyShuttleOffscreenRetreatGoal(ow, data, apc);
+                    r.rc8GoalDistOp = rg != null ? Math.hypot(rg.x - r.rc8OpCx, rg.z - r.rc8OpCz) : 0.0;
+                    r.rc8StartX = apc.x;
+                    r.rc8StartZ = apc.z;
+                    r.rc8StartDistOp = Math.hypot(r.rc8StartX - r.rc8OpCx, r.rc8StartZ - r.rc8OpCz);
+                }
+                if (r.rc8Returned) {
+                    r.rc8MaxSpd = Math.max(r.rc8MaxSpd, WarfrontSquadAiService.getGroundVehicleSpeed(apc.id));
+                    double moved = Math.hypot(apc.x - r.rc8StartX, apc.z - r.rc8StartZ);
+                    double endOp = Math.hypot(apc.x - r.rc8OpCx, apc.z - r.rc8OpCz);
+                    if ((moved >= 3.0 && endOp >= r.rc8StartDistOp + 1.5) || !apc.alive) {
+                        finishRc8EnemyShuttleRetreatTest(ow, data, r, true);
+                        WarfrontSquadAiService.resetMaxTickStats();
+                        r.step = 3;
+                        r.waitTicks = 0;
+                        return;
+                    }
+                }
+                if (r.waitTicks >= 160) {
+                    finishRc8EnemyShuttleRetreatTest(ow, data, r, false);
                     WarfrontSquadAiService.resetMaxTickStats();
                     r.step = 3;
                     r.waitTicks = 0;
@@ -729,7 +780,7 @@ public final class Phase6WorldSelftest {
                 apc.targetOutpostId = tmpOpId;
                 apc.originStopId = "hq";
                 apc.headingYaw = -135.0f;
-                // 45-deg diagonal corner at r = 27.58m (inside <= 36.0m nearOutpostDrop zone)
+                // 45-deg diagonal corner at r = 27.58m (inside <= 30.0m nearOutpostDrop zone)
                 apc.x = ocx + 19.5;
                 apc.y = ty + 1.0;
                 apc.z = ocz + 19.5;
@@ -1564,6 +1615,162 @@ public final class Phase6WorldSelftest {
             }
         } catch (Throwable t) {
             r.check("rc7_offscreen_highway_reinforcement_spawn", false, t.toString());
+        }
+
+        // 24. RC8: Enemy shuttle retreat runs across real server ticks in ActiveRun step 27 (no Thread.sleep!)
+
+        // 25. RC8: Pond water bed rejected as dry headroom (bridge stays dry) & opposite-side perimeter sweep
+        try {
+            SiteAnchor hq = data.getHqAnchor();
+            WarfrontStore ws = data.getWarfrontStore();
+            StructureRegistry reg = data.getStructureRegistry();
+            int bx = hq.x() + 42;
+            int by = hq.y() + 26;
+            int bz = hq.z() + 42;
+            var bottomSlab = Blocks.STONE_SLAB.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.SlabBlock.TYPE, net.minecraft.world.level.block.state.properties.SlabType.BOTTOM);
+            // Build 3m-wide bottom-slab bridge (z = bz-1..bz+1) over 2-block-deep pond (z = bz-4..bz+4)
+            for (int x = bx - 2; x <= bx + 4; x++) {
+                for (int z = bz - 4; z <= bz + 4; z++) {
+                    ow.setBlock(new BlockPos(x, by - 2, z), Blocks.STONE.defaultBlockState(), 2);
+                    if (z >= bz - 1 && z <= bz + 1) {
+                        ow.setBlock(new BlockPos(x, by - 1, z), Blocks.STONE.defaultBlockState(), 2);
+                        ow.setBlock(new BlockPos(x, by, z), bottomSlab, 2);
+                    } else {
+                        ow.setBlock(new BlockPos(x, by - 1, z), Blocks.WATER.defaultBlockState(), 2);
+                        ow.setBlock(new BlockPos(x, by, z), Blocks.WATER.defaultBlockState(), 2);
+                    }
+                    ow.setBlock(new BlockPos(x, by + 1, z), Blocks.AIR.defaultBlockState(), 2);
+                    ow.setBlock(new BlockPos(x, by + 2, z), Blocks.AIR.defaultBlockState(), 2);
+                }
+            }
+            String opId = "rc8_sweep_op";
+            int ocx = hq.x() + 500;
+            int ocz = hq.z() + 500;
+            StructureRegistry.StructureEntry sweepOp = new StructureRegistry.StructureEntry(
+                    opId, StructureRegistry.StructureKind.OUTPOST_FRIENDLY, "outposts/friendly_universal_t1",
+                    "", 1, 1, ocx - 24, by, ocz - 24, 0,
+                    ocx - 24, by, ocz - 24, ocx + 24, by + 14, ocz + 24,
+                    ocx - 24, ocz - 24, ocx + 24, ocz + 24,
+                    StructureRegistry.BuildState.COMPLETED, StructureRegistry.ConstructionMode.INSTANT_SLICED,
+                    100, 100, true, 1, List.of(), 0
+            );
+            reg.register(sweepOp);
+            WarfrontStore.SquadUnitRecord defRec = new WarfrontStore.SquadUnitRecord("rc8_def_test");
+            defRec.faction = WarfrontStore.Faction.FRIENDLY;
+            defRec.alive = true;
+            defRec.x = ocx + 0.5;
+            defRec.z = ocz + 0.5 - 20.0;
+            defRec.slotIndex = 0;
+            WarfrontStore.SquadUnitRecord atkRec = new WarfrontStore.SquadUnitRecord("rc8_atk_test");
+            atkRec.faction = WarfrontStore.Faction.ENEMY;
+            atkRec.alive = true;
+            atkRec.x = ocx + 0.5;
+            atkRec.z = ocz + 0.5 + 20.0;
+            ws.putUnit(defRec);
+            ws.putUnit(atkRec);
+            try {
+                double[] clamped = WarfrontSquadAiService.clampOffsetToWalkableFloor(ow, bx + 1.5, by + 0.5, bz + 0.5, 0.0, 2.4);
+                boolean stayedOnDryBridge = clamped[1] >= by + 0.4 && Math.abs(clamped[2] - (bz + 0.5)) < 1.8;
+                // Non-tautological pond rejection checks: direct headroom & column scan MUST reject water bed,
+                // and resolveWalkableGroundY at refY=by MUST return fallback by (neither bed by-1 nor water surface by+1)
+                boolean headroomRejected = !WarfrontSquadAiService.hasWalkableHeadroom(ow, bx + 1, by - 1, bz + 3);
+                double scanPond = WarfrontSquadAiService.scanLocalWalkableColumnY(ow, bx + 1, bz + 3, by - 1, 3, 6);
+                boolean scanRejected = Double.isNaN(scanPond);
+                double pondY = WarfrontSquadAiService.resolveWalkableGroundY(ow, bx + 1, bz + 3, by);
+                boolean pondFallbackSafe = Math.abs(pondY - by) < 0.01;
+                defRec.isGarrison = false;
+                double[] sweep = WarfrontSquadAiService.findOpposingPerimeterSweepPoint(ow, data, defRec, defRec.x, defRec.z, sweepOp);
+                double sweepR = sweep != null ? Math.hypot(sweep[0] - (ocx + 0.5), sweep[1] - (ocz + 0.5)) : 0.0;
+                boolean sweepMovedSouth = sweep != null && sweep[1] > defRec.z + 1.0 && sweepR >= 18.5 && sweepR <= 22.5;
+                r.check("rc8_bridge_pond_headroom_and_perimeter_sweep",
+                        stayedOnDryBridge && headroomRejected && scanRejected && pondFallbackSafe && sweepMovedSouth,
+                        String.format(Locale.ROOT, "bridgeY=%.2f(base=%d) bridgeZ=%.2f(center=%.1f) dryOk=%s headRej=%s scanNaN=%s pondY=%.2f(ok=%s) sweepZ=%.2f(defZ=%.1f r=%.2f) sweepOk=%s",
+                                clamped[1], by, clamped[2], bz + 0.5, stayedOnDryBridge, headroomRejected, scanRejected, pondY, pondFallbackSafe,
+                                sweep != null ? sweep[1] : Double.NaN, defRec.z, sweepR, sweepMovedSouth));
+            } finally {
+                ws.removeUnit(defRec.id);
+                ws.removeUnit(atkRec.id);
+                reg.remove(opId);
+                for (int x = bx - 2; x <= bx + 4; x++) {
+                    for (int z = bz - 4; z <= bz + 4; z++) {
+                        for (int y = by - 2; y <= by + 2; y++) {
+                            ow.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            r.check("rc8_bridge_pond_headroom_and_perimeter_sweep", false, t.toString());
+        }
+    }
+
+    private static void setupRc8EnemyShuttleRetreatTest(ServerLevel ow, CampaignSavedData data, ActiveRun r) {
+        WarfrontStore ws = data.getWarfrontStore();
+        StructureRegistry reg = data.getStructureRegistry();
+        StructureRegistry.StructureEntry enemyOp = null;
+        for (StructureRegistry.StructureEntry se : reg.all()) {
+            if (se.kind() == StructureRegistry.StructureKind.OUTPOST_ENEMY) {
+                enemyOp = se;
+                break;
+            }
+        }
+        if (enemyOp == null) {
+            r.rc8ApcId = "";
+            return;
+        }
+        r.rc8OpId = enemyOp.id();
+        r.rc8OpCx = (enemyOp.minX() + enemyOp.maxX()) * 0.5 + 0.5;
+        r.rc8OpCz = (enemyOp.minZ() + enemyOp.maxZ()) * 0.5 + 0.5;
+        double sx = r.rc8OpCx + 21.0;
+        double sy = enemyOp.originY() + 1.0;
+        double sz = r.rc8OpCz;
+        String apcId = WarfrontSquadAiService.spawnShuttleWithSquad(
+                ow, data, WarfrontStore.Faction.ENEMY,
+                WarfrontSquadAiService.pickEnemyShuttleEntityId(false),
+                List.of("rifleman", "heavy"),
+                sx, sy, sz, 0.0f,
+                enemyOp.id(), enemyOp.id(), "", false, true, enemyOp.id());
+        r.rc8ApcId = apcId != null ? apcId : "";
+        WarfrontStore.SquadUnitRecord apc = apcId != null ? ws.getUnit(apcId) : null;
+        if (apc != null) {
+            r.rc8SquadIds.add(apc.squadId);
+        }
+        // Virtual friendly scout 80m away (< 260m) prevents premature garrison recycle on headless 0-player server
+        WarfrontStore.SquadUnitRecord scout = new WarfrontStore.SquadUnitRecord("rc8_scout_keep");
+        scout.faction = WarfrontStore.Faction.FRIENDLY;
+        scout.alive = true;
+        scout.virtualized = true;
+        scout.x = r.rc8OpCx + 80.0;
+        scout.y = sy;
+        scout.z = r.rc8OpCz;
+        ws.putUnit(scout);
+        r.rc8ScoutId = scout.id;
+    }
+
+    private static void finishRc8EnemyShuttleRetreatTest(ServerLevel ow, CampaignSavedData data, ActiveRun r, boolean doneHint) {
+        WarfrontStore ws = data.getWarfrontStore();
+        WarfrontStore.SquadUnitRecord apc = !r.rc8ApcId.isEmpty() ? ws.getUnit(r.rc8ApcId) : null;
+        try {
+            if (apc == null) {
+                r.check("rc8_enemy_shuttle_retreats_offscreen_not_parked", false, "apc missing or no OUTPOST_ENEMY");
+                return;
+            }
+            double movedDist = Math.hypot(apc.x - r.rc8StartX, apc.z - r.rc8StartZ);
+            double endDistOp = Math.hypot(apc.x - r.rc8OpCx, apc.z - r.rc8OpCz);
+            boolean movedAway = apc.alive && movedDist >= 3.0 && endDistOp >= r.rc8StartDistOp + 1.5;
+            r.check("rc8_enemy_shuttle_retreats_offscreen_not_parked",
+                    doneHint && r.rc8Returned && r.rc8GoalDistOp >= 80.0 && movedAway,
+                    String.format(Locale.ROOT, "ret=%s goalDistOp=%.1f moved=%.2f startDistOp=%.1f endDistOp=%.1f virt=%s maxSpd=%.3f ticks=%d alive=%s",
+                            r.rc8Returned, r.rc8GoalDistOp, movedDist, r.rc8StartDistOp, endDistOp, apc.virtualized, r.rc8MaxSpd, r.waitTicks, apc.alive));
+        } finally {
+            if (!r.rc8ScoutId.isEmpty()) ws.removeUnit(r.rc8ScoutId);
+            for (WarfrontStore.SquadUnitRecord u : ws.allUnitsSnapshot()) {
+                if ((!r.rc8ApcId.isEmpty() && r.rc8ApcId.equals(u.id)) || r.rc8SquadIds.contains(u.squadId)) {
+                    WarfrontSquadAiService.discardUnitEntity(ow, ws, u);
+                    ws.removeUnit(u.id);
+                }
+            }
         }
     }
 

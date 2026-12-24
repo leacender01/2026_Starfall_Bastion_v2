@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.7.0-rc8 (Phase 6 敵軍運兵車視距外撤退與步兵過橋／池塘／交戰防發呆版)
+- **敵軍運兵車改為下車後掉頭往後方公路撤退並於視距外消失（`WarfrontSquadAiService`）**：修復 `resolveOffscreenEnemyHighwaySpawn` 將 `originStopId` 設為目標敵哨自己、導致下車返航時停在敵哨原地發呆（且 `<=160m` 防消失保護鎖住 4 分鐘）的根因；新增 `resolveEnemyShuttleOffscreenRetreatGoal` 自動挑選遠離玩家之視距外（`>=168m`）後方公路撤退點（若玩家追近撤退點則自動續選更遠路段），返航調頭放寬轉向率避免卡死；擴大離線公路搜尋範圍至 `2000m`、改落前哨外緣且禁止無公路荒野硬生載具；強化去程運兵車到達哨站外環即卸載與卡頓快卸，並修正非接駁戰鬥載具需具備射線淨空才於 `26m` 內停駐開火。
+- **步兵過橋／淺水池塘／半磚尋路與交戰防發呆修復（`WarfrontSquadAiService`）**：`hasWalkableHeadroom` 嚴禁將液體（`cs.liquid()`）當成可站立淨空，避免橋旁編隊偏移踩入水底導致 `GroundPathNavigation` 拒絕過橋；`moveMobThrottled` 修正半磚樓梯座標向下取整 trap 與 0 進度 partial `Path` 假成功回圈，卡頓 `24t` 自動收攏至橋樑／公路中心線單列通行、`36t` 強制 `MoveControl` 推進、`88t` 安全跨過半磚台階；將小隊空白掃描冷卻改為每單位獨立（`UNIT_EMPTY_SCAN_TICK` / `UNIT_FOCUS_TARGET`），新增受擊反擊（`getLastHurtByMob()`）、目標超射程主動貼近、以及圓形前哨背對敵人時自動沿外環包抄掃掠（`findOpposingPerimeterSweepPoint`）；順手修正 R6 兩項 MEDIUM（`stepEnemyOutpostGarrisons` 僅回收 `<=32m` 隱形駐軍、`DawnStructureRestoreService` 跳過 `removedBoxes` 內之 `postDawnOrigList` 舊方塊）。
+- **備註**：此版本為多人連線實測用 **RC8 測試版**（`MASTER_WORKORDER.md` 尚未正式勾選 `[x] Phase 6`）。
+
 ## v0.7.0-rc7 (Phase 6 哨站奪取換裝、視距外敵軍運兵車增援與隧道高低差防鎖敵版)
 - **前哨站奪取雙向換裝重建（`BuildingEngineManager` / `OutpostContestAndContractService`）**：`flipOutpostOwnership` 改為同步呼叫 `swapOutpostFactionBlueprint`（並新增 `resolveSwappedOutpostBlueprint` 完整對應 `outposts/enemy_*` ↔ `outposts/friendly_*` 全部 28 套 T1–T5 藍圖），以 `<3ms/tick` 分幀排程重建為新陣營造型，修復 `T5`（`sizeY=18`）清高上限並重設完整度與殘影；失守時清除已渲染之原礦貨箱並暫停貨台同步直至重建完成；`WarfrontManager.onServerStarted` 新增 `retrofitMismatchedOutpostBlueprintsInWorld` 自動原地補建 RC6 既有存檔中已佔領但未換裝的前哨（免洗世界）。
 - **敵軍改採視距外公路運兵車增援（`ConvoyRoadGraph` / `WarfrontSquadAiService`）**：`ConvoyRoadGraph.findRoute` 新增中段道路折線 3D 投影與雙向拼接，讓長公路／隧道中途生成或下車之載具與部隊精確沿公路中心線行駛（不再因距節點 `>110m` 斷路或橫切山體）；新增 `resolveOffscreenEnemyHighwaySpawn`（距所有存活玩家 `>=154m`），將白日巡邏、夜晚突擊、Heat Lv3 機槍皮卡與玩家已在視野內時的敵哨增援駐軍全部改由後方公路派運兵車開入前線，提高 `MAX_ENEMY_SHUTTLES = 6`；無玩家或 `>=180m` 視距外才保留虛擬駐軍防空城白嫖。

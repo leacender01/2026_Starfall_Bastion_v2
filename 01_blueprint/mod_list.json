@@ -1448,11 +1448,11 @@
       "name": "Starfall Bastion Core",
       "source": "local",
       "filename": "starfall_bastion-0.1.0.jar",
-      "sha1": "7e05ba789c6cba2e3517e3e4599648cf3f1489cf",
+      "sha1": "b59f5dc53d80cab4668a087b24111bef1de50678",
       "side": "both",
       "category": "core",
       "author": "StarfallBastion",
-      "sha512": "8021cdd3a3948d015f28b1ec76d19952d1a0c88500f5dade6ad7480b7d8bbd788fafd0748191514933160bac3f66298d0cc8954015909746de10c1e63cee6a99"
+      "sha512": "c84ebdf169be0ae2b3fbc9ae5805043516d76ba242811d8d6a55e24da2ce0a08b6aa2252c6f068aa7e47662337c1bbc2d4ca696391ab35be8f49962ecc14afc9"
     }
   ]
 }

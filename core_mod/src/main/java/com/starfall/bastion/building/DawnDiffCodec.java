@@ -106,6 +106,7 @@ public final class DawnDiffCodec {
     private static final int MAGIC_V2 = 0x53464432; // "SFD2"
     private static final int MAGIC = 0x53464433; // "SFD3"
     private static final int PENDING_MAGIC = 0x53465031; // "SFP1"
+    private static final int PENDING_MAGIC_V2 = 0x53465032; // "SFP2" (persists subLow/floorY per changed pad)
 
     private DawnDiffCodec() {}
 
@@ -433,13 +434,15 @@ public final class DawnDiffCodec {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (GZIPOutputStream gz = new GZIPOutputStream(baos);
              DataOutputStream dos = new DataOutputStream(gz)) {
-            dos.writeInt(PENDING_MAGIC);
+            dos.writeInt(PENDING_MAGIC_V2);
             dos.writeInt(rec.dayNumber());
             dos.writeInt(rec.dirtyStructureIds().size());
             for (String s : rec.dirtyStructureIds()) dos.writeUTF(s);
             dos.writeInt(rec.changedPadsXZ().size());
             for (int[] p : rec.changedPadsXZ()) {
                 dos.writeInt(p[0]); dos.writeInt(p[1]); dos.writeInt(p[2]); dos.writeInt(p[3]);
+                dos.writeInt(p.length >= 5 ? p[4] : Integer.MIN_VALUE);
+                dos.writeInt(p.length >= 6 ? p[5] : Integer.MIN_VALUE);
             }
             dos.writeInt(rec.removedBoxes().size());
             for (int[] b : rec.removedBoxes()) {
@@ -461,14 +464,21 @@ public final class DawnDiffCodec {
              GZIPInputStream gz = new GZIPInputStream(bais);
              DataInputStream dis = new DataInputStream(gz)) {
             int magic = dis.readInt();
-            if (magic != PENDING_MAGIC) throw new IOException("Invalid pending magic");
+            if (magic != PENDING_MAGIC && magic != PENDING_MAGIC_V2) throw new IOException("Invalid pending magic");
+            boolean isV2 = (magic == PENDING_MAGIC_V2);
             int day = dis.readInt();
             int sc = dis.readInt();
             List<String> ids = new ArrayList<>(sc);
             for (int i = 0; i < sc; i++) ids.add(dis.readUTF());
             int pc = dis.readInt();
             List<int[]> pads = new ArrayList<>(pc);
-            for (int i = 0; i < pc; i++) pads.add(new int[]{dis.readInt(), dis.readInt(), dis.readInt(), dis.readInt()});
+            for (int i = 0; i < pc; i++) {
+                if (isV2) {
+                    pads.add(new int[]{dis.readInt(), dis.readInt(), dis.readInt(), dis.readInt(), dis.readInt(), dis.readInt()});
+                } else {
+                    pads.add(new int[]{dis.readInt(), dis.readInt(), dis.readInt(), dis.readInt()});
+                }
+            }
             int rc = dis.readInt();
             List<int[]> boxes = new ArrayList<>(rc);
             for (int i = 0; i < rc; i++) boxes.add(new int[]{dis.readInt(), dis.readInt(), dis.readInt(), dis.readInt(), dis.readInt(), dis.readInt()});
