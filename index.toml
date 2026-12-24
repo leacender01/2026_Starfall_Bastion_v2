@@ -54,7 +54,7 @@ hash = "8e583ac5bffa5f59fca9e4671b190cdb45858a6505f22e0e9c7d67a712b7fde4"
 
 [[files]]
 file = "config/starfall_build_meta.json"
-hash = "59f59c4bb59b3bdf3f4c6bb4479772febf7fd4b763cee6ba3b8c02d7cfc4554b"
+hash = "75d565dd31326011d7f70a00170347137118f8caa5b2211c60f4fe62095371ba"
 
 [[files]]
 file = "config/superbwarfare-server.toml"
@@ -1704,7 +1704,7 @@ metafile = true
 
 [[files]]
 file = "mods/starfall-bastion.pw.toml"
-hash = "6714bbd0bc46a94ab35b1821ddb1d8b52270896a9d8f07ade4d69ed4bc025097"
+hash = "9707fd2d8e6e0b0bc91cce6001f9f101ef5f44f2452d2beb029d7de2a501a6d6"
 metafile = true
 
 [[files]]
