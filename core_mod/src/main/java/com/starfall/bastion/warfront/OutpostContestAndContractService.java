@@ -170,13 +170,13 @@ public final class OutpostContestAndContractService {
             int enemyCount = 0;
 
             for (ServerPlayer sp : srv.getPlayerList().getPlayers()) {
-                if (!sp.isAlive() || sp.level() != ow || sp.isSpectator()) continue;
+                if (sp.level() != ow || (!sp.isSpectator() && !sp.isAlive())) continue;
                 double pdx = sp.getX() - cx;
                 double pdz = sp.getZ() - cz;
                 if (pdx * pdx + pdz * pdz <= 72.0 * 72.0) {
                     playerSuppressesGarrison = true;
                 }
-                if (sp.isCreative() || DownedAndRelicManager.isPlayerDowned(srv, sp.getUUID())) continue;
+                if (sp.isSpectator() || sp.isCreative() || DownedAndRelicManager.isPlayerDowned(srv, sp.getUUID())) continue;
                 if (sp.distanceToSqr(cx, cy, cz) <= rad * rad) {
                     friendlyCount++;
                     playerNear = true;

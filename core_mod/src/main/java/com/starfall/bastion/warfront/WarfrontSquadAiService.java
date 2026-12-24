@@ -42,6 +42,7 @@ import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -649,7 +650,7 @@ public final class WarfrontSquadAiService {
             boolean hasAnyAlivePlayer = false;
             boolean playerInMatRange = false;
             for (ServerPlayer sp : ow.getServer().getPlayerList().getPlayers()) {
-                if (!sp.isAlive() || sp.level() != ow || sp.isSpectator()) continue;
+                if (!isOverworldObserver(sp, ow)) continue;
                 hasAnyAlivePlayer = true;
                 if (Math.hypot(sp.getX() - x, sp.getZ() - z) <= effMatR) {
                     playerInMatRange = true;
@@ -951,11 +952,28 @@ public final class WarfrontSquadAiService {
 
     public record HighwaySpawnPoint(double x, double y, double z, float headingYaw, String originStopId, boolean offscreenValid) {}
 
+    static boolean isOverworldObserver(ServerPlayer sp, ServerLevel ow) {
+        return sp != null && sp.level() == ow && (sp.isSpectator() || sp.isAlive());
+    }
+
+    static double computeMinObserverDistSq(ServerLevel ow, List<ServerPlayer> observers, double x, double z) {
+        if (observers == null || observers.isEmpty()) return Double.MAX_VALUE;
+        double md2 = Double.MAX_VALUE;
+        for (ServerPlayer sp : observers) {
+            if (!isOverworldObserver(sp, ow)) continue;
+            double dx = sp.getX() - x;
+            double dz = sp.getZ() - z;
+            double d2 = dx * dx + dz * dz;
+            if (d2 < md2) md2 = d2;
+        }
+        return md2;
+    }
+
     private static double minAlivePlayerDistXZ(ServerLevel ow, double x, double z) {
         if (ow == null || ow.getServer() == null) return Double.MAX_VALUE;
         double minD = Double.MAX_VALUE;
         for (ServerPlayer sp : ow.getServer().getPlayerList().getPlayers()) {
-            if (!sp.isAlive() || sp.level() != ow || sp.isSpectator()) continue;
+            if (!isOverworldObserver(sp, ow)) continue;
             double d = Math.hypot(sp.getX() - x, sp.getZ() - z);
             if (d < minD) minD = d;
         }
@@ -1165,7 +1183,7 @@ public final class WarfrontSquadAiService {
             int simDist = ow.getServer().getPlayerList().getSimulationDistance();
             double effMatR = Math.max(80.0, Math.min(cfg.materializeRadius(), Math.max(1, simDist - 1) * 16.0));
             for (ServerPlayer sp : ow.getServer().getPlayerList().getPlayers()) {
-                if (!sp.isAlive() || sp.level() != ow || sp.isSpectator()) continue;
+                if (!isOverworldObserver(sp, ow)) continue;
                 hasAnyAlivePlayer = true;
                 if (Math.hypot(sp.getX() - ox, sp.getZ() - oz) <= effMatR) {
                     playerInMatRange = true;
@@ -1703,7 +1721,7 @@ public final class WarfrontSquadAiService {
                         BlockPos supBp = BlockPos.containing(safe[0], nextY - 0.1, safe[1]);
                         var supState = ow.getBlockState(supBp);
                         boolean liquidAtNext = !supState.getFluidState().isEmpty()
-                                || !ow.getBlockState(BlockPos.containing(safe[0], nextY, safe[1])).getFluidState().isEmpty();
+                                || !ow.getBlockState(BlockPos.containing(safe[0], Math.floor(nextY - 0.1) + 1.0, safe[1])).getFluidState().isEmpty();
                         boolean hasSolidSupport = !supState.getCollisionShape(ow, supBp).isEmpty()
                                 && (!com.starfall.bastion.defense.MffsShieldService.isForceFieldBlock(supState)
                                 || com.starfall.bastion.defense.MffsAllyFilter.isEnemyCitadelField(supBp));
@@ -1731,7 +1749,9 @@ public final class WarfrontSquadAiService {
                                 int rbz = Mth.floor(safe[1] - Math.sin(bRad));
                                 if (ow.hasChunk(lbx >> 4, lbz >> 4) && ow.hasChunk(rbx >> 4, rbz >> 4)
                                         && hasWalkableHeadroom(ow, lbx, sy + 1, lbz)
-                                        && hasWalkableHeadroom(ow, rbx, sy + 1, rbz)) {
+                                        && hasWalkableHeadroom(ow, lbx, sy + 2, lbz)
+                                        && hasWalkableHeadroom(ow, rbx, sy + 1, rbz)
+                                        && hasWalkableHeadroom(ow, rbx, sy + 2, rbz)) {
                                     nextY = sy + shape.max(net.minecraft.core.Direction.Axis.Y);
                                     supportOk = true;
                                     break;
@@ -1983,27 +2003,21 @@ public final class WarfrontSquadAiService {
         List<ServerPlayer> players = srv.getPlayerList().getPlayers();
         boolean hasAlivePlayer = false;
         for (ServerPlayer sp : players) {
-            if (sp.isAlive() && sp.level() == ow && !sp.isSpectator()) {
+            if (isOverworldObserver(sp, ow)) {
                 hasAlivePlayer = true;
                 break;
             }
         }
 
         int listSize = list.size();
-        // Precompute per-unit player XZ distance squared and dismounted squad grouping for cohesive virtualization
+        // Precompute per-unit observer camera XZ distance squared and dismounted squad grouping for cohesive virtualization
         double[] unitPlayerD2 = new double[listSize];
         Map<String, List<Integer>> dismountedBySquad = new HashMap<>();
         for (int i = 0; i < listSize; i++) {
             WarfrontStore.SquadUnitRecord r = list.get(i);
             double md2 = Double.MAX_VALUE;
             if (r.alive) {
-                for (ServerPlayer sp : players) {
-                    if (!sp.isAlive() || sp.level() != ow || sp.isSpectator()) continue;
-                    double dx = sp.getX() - r.x;
-                    double dz = sp.getZ() - r.z;
-                    double d2 = dx * dx + dz * dz;
-                    if (d2 < md2) md2 = d2;
-                }
+                md2 = computeMinObserverDistSq(ow, players, r.x, r.z);
                 if (!r.isVehicle && (r.ridingVehicleId == null || r.ridingVehicleId.isBlank())
                         && r.squadId != null && !r.squadId.isBlank()) {
                     dismountedBySquad.computeIfAbsent(r.squadId, k -> new ArrayList<>(4)).add(i);
@@ -2539,7 +2553,7 @@ public final class WarfrontSquadAiService {
 
             double nearestPlayerDistSq = Double.MAX_VALUE;
             for (ServerPlayer sp : players) {
-                if (!sp.isAlive() || sp.level() != ow || sp.isSpectator()) continue;
+                if (!isOverworldObserver(sp, ow)) continue;
                 double d2 = (sp.getX() - cx) * (sp.getX() - cx) + (sp.getZ() - cz) * (sp.getZ() - cz);
                 if (d2 < nearestPlayerDistSq) nearestPlayerDistSq = d2;
             }
@@ -2684,7 +2698,7 @@ public final class WarfrontSquadAiService {
         List<String> roles = List.of("rifleman", "rifleman", "heavy", "rifleman");
         boolean hasAlivePlayers = false;
         for (ServerPlayer pl : srv.getPlayerList().getPlayers()) {
-            if (pl.isAlive() && pl.level() == ow && !pl.isSpectator()) {
+            if (isOverworldObserver(pl, ow)) {
                 hasAlivePlayers = true;
                 break;
             }
@@ -2775,7 +2789,7 @@ public final class WarfrontSquadAiService {
         HighwaySpawnPoint sp = resolveOffscreenEnemyHighwaySpawn(ow, data, opE, fcx, fcz);
         boolean hasAlivePlayers = false;
         for (ServerPlayer pl : srv.getPlayerList().getPlayers()) {
-            if (pl.isAlive() && pl.level() == ow && !pl.isSpectator()) {
+            if (isOverworldObserver(pl, ow)) {
                 hasAlivePlayers = true;
                 break;
             }
@@ -3964,8 +3978,15 @@ public final class WarfrontSquadAiService {
         return best;
     }
 
-    private static boolean isValidOpponent(Entity e, boolean shooterIsFriendly) {
+    static boolean isValidOpponent(Entity e, boolean shooterIsFriendly) {
         if (e == null || BaseMerchantService.isMerchantEntity(e) || e.getTags().contains(TAG_WF_DRIVER)) return false;
+        if (e instanceof Player p) {
+            if (p.isSpectator() || p.isCreative()) return false;
+            if (p instanceof ServerPlayer sp && sp.getServer() != null
+                    && com.starfall.bastion.core.DownedAndRelicManager.isPlayerDowned(sp.getServer(), sp.getUUID())) {
+                return false;
+            }
+        }
         if (e instanceof VehicleEntity ve && ve.isWreck()) return false;
         if (isMountedInIntactShuttle(e)) return false;
         if (shooterIsFriendly) {
@@ -4032,7 +4053,7 @@ public final class WarfrontSquadAiService {
         double nearestPlayerD = Double.MAX_VALUE;
         if (ow != null && ow.getServer() != null) {
             for (ServerPlayer sp : ow.getServer().getPlayerList().getPlayers()) {
-                if (!sp.isAlive() || sp.level() != ow || sp.isSpectator()) continue;
+                if (!isOverworldObserver(sp, ow)) continue;
                 hasPlayer = true;
                 double d = Math.hypot(sp.getX() - u.x, sp.getZ() - u.z);
                 if (d < nearestPlayerD) {
@@ -4204,7 +4225,11 @@ public final class WarfrontSquadAiService {
         double selfAng = Math.atan2(selfZ - ocz, selfX - ocx);
         double oppAng = Math.atan2(oppZ - ocz, oppX - ocx);
         double delta = Mth.wrapDegrees((float) Math.toDegrees(oppAng - selfAng));
-        double stepRad = Math.toRadians(Math.max(-34.0, Math.min(34.0, delta))) + ((self.slotIndex & 3) - 1.5) * 0.08;
+        double clampedDelta = Math.abs(delta) > 165.0
+                ? ((self.slotIndex & 1) == 0 ? 34.0 : -34.0)
+                : Math.max(-34.0, Math.min(34.0, delta));
+        double fanRad = ((self.slotIndex & 3) - 1.5) * 0.08;
+        double stepRad = Math.toRadians(clampedDelta) + (clampedDelta >= 0.0 ? -fanRad : fanRad);
         return computeGarrisonRingPos(op, ocx, ocz, selfAng + stepRad);
     }
 

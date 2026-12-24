@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7.0-rc9 (Phase 6 旁觀者／創造模式鏡頭實體化修復版)
+- **旁觀者與創造模式觀戰者可完整看見友軍／敵軍部隊與載具（`WarfrontSquadAiService`）**：修復 9 處鏡頭觀測／實體化／卸載與駐軍觸發迴圈（`spawnEnemyVehicle`、`minAlivePlayerDistXZ`、`spawnShuttleWithSquad`、`tick()` `hasAlivePlayer` 與 `unitPlayerD2`、`stepEnemyOutpostGarrisons`、`stepDaytimeFrontlineSkirmish`、`stepNightFrontlineSurge`、`resolveEnemyShuttleOffscreenRetreatGoal`）誤寫 `!sp.isSpectator()`，導致玩家切旁觀者飛巡戰線時所有部隊剛生成就轉為虛擬化且永遠不會實體化；抽離統一 `isOverworldObserver(sp, ow)`（`computeMinObserverDistSq`）專管鏡頭實體化與視距外邊界。
+- **嚴格排除旁觀者／創造／倒地玩家受擊與誤佔點（`WarfrontSquadAiService` / `OutpostContestAndContractService`）**：`isValidOpponent` 明確排除旁觀者、創造與倒地玩家，防止敵軍向觀戰鏡頭開火；去程敵車遭遇判定與哨站環狀繞行維持排除旁觀者／創造；據點爭奪允許旁觀者於 `72m` 內抑制未實體化隱形駐軍，但不計入友軍人數也不觸發 `playerNear`。
+- **順帶收斂 R8 審計微調**：圓形哨站正對角（`|delta| > 165°`）固定單側繞行方向防抖動、`entitiesLoaded` 邊界微推 `liquidAtNext` 改查半磚上方整格、`chunkPresent` 邊界微推左右肩部補齊 3 格淨空檢查。
+- **備註**：此版本為多人連線實測用 **RC9 測試版**（`MASTER_WORKORDER.md` 尚未正式勾選 `[x] Phase 6`）。
+
 ## v0.7.0-rc8 (Phase 6 敵軍運兵車視距外撤退與步兵過橋／池塘／交戰防發呆版)
 - **敵軍運兵車改為下車後掉頭往後方公路撤退並於視距外消失（`WarfrontSquadAiService`）**：修復 `resolveOffscreenEnemyHighwaySpawn` 將 `originStopId` 設為目標敵哨自己、導致下車返航時停在敵哨原地發呆（且 `<=160m` 防消失保護鎖住 4 分鐘）的根因；新增 `resolveEnemyShuttleOffscreenRetreatGoal` 自動挑選遠離玩家之視距外（`>=168m`）後方公路撤退點（若玩家追近撤退點則自動續選更遠路段），返航調頭放寬轉向率避免卡死；擴大離線公路搜尋範圍至 `2000m`、改落前哨外緣且禁止無公路荒野硬生載具；強化去程運兵車到達哨站外環即卸載與卡頓快卸，並修正非接駁戰鬥載具需具備射線淨空才於 `26m` 內停駐開火。
 - **步兵過橋／淺水池塘／半磚尋路與交戰防發呆修復（`WarfrontSquadAiService`）**：`hasWalkableHeadroom` 嚴禁將液體（`cs.liquid()`）當成可站立淨空，避免橋旁編隊偏移踩入水底導致 `GroundPathNavigation` 拒絕過橋；`moveMobThrottled` 修正半磚樓梯座標向下取整 trap 與 0 進度 partial `Path` 假成功回圈，卡頓 `24t` 自動收攏至橋樑／公路中心線單列通行、`36t` 強制 `MoveControl` 推進、`88t` 安全跨過半磚台階；將小隊空白掃描冷卻改為每單位獨立（`UNIT_EMPTY_SCAN_TICK` / `UNIT_FOCUS_TARGET`），新增受擊反擊（`getLastHurtByMob()`）、目標超射程主動貼近、以及圓形前哨背對敵人時自動沿外環包抄掃掠（`findOpposingPerimeterSweepPoint`）；順手修正 R6 兩項 MEDIUM（`stepEnemyOutpostGarrisons` 僅回收 `<=32m` 隱形駐軍、`DawnStructureRestoreService` 跳過 `removedBoxes` 內之 `postDawnOrigList` 舊方塊）。

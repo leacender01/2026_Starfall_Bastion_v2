@@ -2,6 +2,7 @@ package com.starfall.bastion.warfront;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.mojang.authlib.GameProfile;
 import com.starfall.bastion.building.BlueprintManifest;
 import com.starfall.bastion.building.BuildingEngineManager;
 import com.starfall.bastion.building.DawnStructureRestoreService;
@@ -25,9 +26,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,6 +44,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Isolated NeoForge 1.21.1 Phase 6 real-world probe runner:
@@ -1702,6 +1707,36 @@ public final class Phase6WorldSelftest {
             }
         } catch (Throwable t) {
             r.check("rc8_bridge_pond_headroom_and_perimeter_sweep", false, t.toString());
+        }
+
+        // 26. RC9: Spectator & Creative cameras materialize squads/vehicles while excluded from combat targeting
+        try {
+            SiteAnchor hq = data.getHqAnchor();
+            FakePlayer fp = FakePlayerFactory.get(ow, new GameProfile(UUID.randomUUID(), "rc9_spec_probe"));
+            fp.setPos(hq.x() + 10.5, hq.y() + 1.0, hq.z() + 10.5);
+            fp.setGameMode(GameType.SPECTATOR);
+            boolean specObs = WarfrontSquadAiService.isOverworldObserver(fp, ow);
+            double specD2 = WarfrontSquadAiService.computeMinObserverDistSq(ow, List.of(fp), hq.x() + 30.5, hq.z() + 10.5);
+            boolean specUntargeted = !WarfrontSquadAiService.isValidOpponent(fp, false)
+                    && !WarfrontSquadAiService.isValidOpponent(fp, true);
+
+            fp.setGameMode(GameType.CREATIVE);
+            boolean creaObs = WarfrontSquadAiService.isOverworldObserver(fp, ow);
+            boolean creaUntargeted = !WarfrontSquadAiService.isValidOpponent(fp, false)
+                    && !WarfrontSquadAiService.isValidOpponent(fp, true);
+
+            fp.setGameMode(GameType.SURVIVAL);
+            boolean survObs = WarfrontSquadAiService.isOverworldObserver(fp, ow);
+            boolean survTargetableByEnemy = WarfrontSquadAiService.isValidOpponent(fp, false)
+                    && !WarfrontSquadAiService.isValidOpponent(fp, true);
+
+            boolean ok = specObs && Math.abs(specD2 - 400.0) < 1.0 && specUntargeted
+                    && creaObs && creaUntargeted && survObs && survTargetableByEnemy;
+            r.check("rc9_spectator_observer_materializes_and_untargeted", ok,
+                    String.format(Locale.ROOT, "specObs=%s specD2=%.1f specSafe=%s creaObs=%s creaSafe=%s survObs=%s survTgt=%s",
+                            specObs, specD2, specUntargeted, creaObs, creaUntargeted, survObs, survTargetableByEnemy));
+        } catch (Throwable t) {
+            r.check("rc9_spectator_observer_materializes_and_untargeted", false, t.toString());
         }
     }
 
